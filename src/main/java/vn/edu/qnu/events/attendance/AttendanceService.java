@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import jakarta.persistence.EntityManager;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -28,6 +29,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 @Service
 public class AttendanceService {
@@ -41,6 +43,7 @@ public class AttendanceService {
     private final AttendanceAttemptRepository attemptRepository;
     private final AttendanceAttemptService attemptService;
     private final QrTokenService qrTokenService;
+    private final GpsVerificationService gpsVerificationService;
     private final AuditService auditService;
     private final Clock clock;
     private final ObjectMapper objectMapper = new ObjectMapper()
@@ -61,16 +64,77 @@ public class AttendanceService {
             EntityManager entityManager,
             PlatformTransactionManager transactionManager
     ) {
+        this(
+                eventRepository,
+                registrationRepository,
+                attendanceRepository,
+                attemptRepository,
+                attemptService,
+                qrTokenService,
+                new GpsVerificationService(),
+                auditService,
+                clock,
+                entityManager,
+                transactionManager
+        );
+    }
+
+    public AttendanceService(
+            EventRepository eventRepository,
+            RegistrationRepository registrationRepository,
+            AttendanceRepository attendanceRepository,
+            AttendanceAttemptRepository attemptRepository,
+            AttendanceAttemptService attemptService,
+            QrTokenService qrTokenService,
+            GpsVerificationService gpsVerificationService,
+            AuditService auditService,
+            Clock clock,
+            EntityManager entityManager
+    ) {
+        this(
+                eventRepository,
+                registrationRepository,
+                attendanceRepository,
+                attemptRepository,
+                attemptService,
+                qrTokenService,
+                gpsVerificationService,
+                auditService,
+                clock,
+                entityManager,
+                null
+        );
+    }
+
+    @Autowired
+    public AttendanceService(
+            EventRepository eventRepository,
+            RegistrationRepository registrationRepository,
+            AttendanceRepository attendanceRepository,
+            AttendanceAttemptRepository attemptRepository,
+            AttendanceAttemptService attemptService,
+            QrTokenService qrTokenService,
+            GpsVerificationService gpsVerificationService,
+            AuditService auditService,
+            Clock clock,
+            EntityManager entityManager,
+            PlatformTransactionManager transactionManager
+    ) {
         this.eventRepository = eventRepository;
         this.registrationRepository = registrationRepository;
         this.attendanceRepository = attendanceRepository;
         this.attemptRepository = attemptRepository;
         this.attemptService = attemptService;
         this.qrTokenService = qrTokenService;
+        this.gpsVerificationService = gpsVerificationService != null
+                ? gpsVerificationService
+                : new GpsVerificationService();
         this.auditService = auditService;
         this.clock = clock;
         this.entityManager = entityManager;
-        this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.transactionTemplate = transactionManager != null
+                ? new TransactionTemplate(transactionManager)
+                : null;
     }
 
     @Transactional(readOnly = true)
@@ -159,6 +223,186 @@ public class AttendanceService {
         return processCheckIn(eventId, "DYNAMIC_QR", idempotencyKey, request, traceId);
     }
 
+    public CheckInResult checkInWithGps(
+            UUID eventId,
+            String idempotencyKey,
+            GpsCheckInRequest request,
+            String traceId
+    ) {
+        String method = "GPS";
+        CurrentUser currentUser = CurrentUserProvider.require();
+        if (!currentUser.hasRole("STUDENT")) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+
+        validateIdempotencyKey(idempotencyKey);
+
+        try {
+            gpsVerificationService.validateStudentRequest(request);
+        } catch (IllegalArgumentException ex) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, ex.getMessage());
+        }
+
+        UUID studentId = currentUser.userId();
+
+        // Chạy toàn bộ thao tác DB điểm danh trong TransactionTemplate riêng để giải phóng
+        // connection #1 TRƯỚC khi gọi auditService.record (REQUIRES_NEW), tránh nghẽn
+        // HikariCP pool khi đông sinh viên điểm danh đồng thời (A-QE8-01).
+        CheckInExecution execution = executeInTransaction(() -> {
+            Optional<AttendanceAttempt> cached = findCachedAttempt(eventId, studentId, idempotencyKey);
+            if (cached.isPresent()) {
+                return CheckInExecution.of(cachedResult(cached.get(), method));
+            }
+
+            Event event = eventRepository.findById(eventId)
+                    .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+            acquireStudentEventLock(eventId, studentId);
+
+            cached = findCachedAttempt(eventId, studentId, idempotencyKey);
+            if (cached.isPresent()) {
+                return CheckInExecution.of(cachedResult(cached.get(), method));
+            }
+
+            entityManager.refresh(event);
+            Instant now = Instant.now(clock);
+
+            if (event.getStatus() != EventStatus.PUBLISHED) {
+                return reject(
+                        eventId, studentId, method, idempotencyKey, ErrorCode.EVENT_NOT_PUBLISHED,
+                        false, "REJECTED", now, traceId, Map.of("eventId", eventId.toString())
+                );
+            }
+
+            if (event.getAttendanceMethod() != AttendanceMethod.GPS) {
+                return reject(
+                        eventId, studentId, method, idempotencyKey, ErrorCode.VALIDATION_FAILED,
+                        false, "REJECTED", now, traceId, Map.of("eventId", eventId.toString())
+                );
+            }
+
+            try {
+                gpsVerificationService.validateEventConfiguration(
+                        event.getGpsLat(), event.getGpsLng(), event.getAllowedRadiusMeters()
+                );
+            } catch (IllegalStateException ex) {
+                return reject(
+                        eventId, studentId, method, idempotencyKey, ErrorCode.GPS_NOT_CONFIGURED,
+                        false, "REJECTED", now, traceId, Map.of("eventId", eventId.toString())
+                );
+            }
+
+            if (now.isBefore(event.getAttendanceOpenAt()) || now.isAfter(event.getAttendanceCloseAt())) {
+                return reject(
+                        eventId, studentId, method, idempotencyKey, ErrorCode.ATTENDANCE_NOT_OPEN,
+                        false, "REJECTED", now, traceId, Map.of("eventId", eventId.toString())
+                );
+            }
+
+            boolean hasRegistration = registrationRepository.findActiveByEventAndStudent(eventId, studentId)
+                    .map(registration -> registration.getStatus() == RegistrationStatus.REGISTERED)
+                    .orElse(false);
+            if (!hasRegistration) {
+                return reject(
+                        eventId, studentId, method, idempotencyKey, ErrorCode.NOT_REGISTERED,
+                        false, "DENIED", now, traceId, Map.of("eventId", eventId.toString())
+                );
+            }
+
+            if (attendanceRepository.existsByEventIdAndStudentIdAndStatus(eventId, studentId, "ACCEPTED")) {
+                return reject(
+                        eventId, studentId, method, idempotencyKey, ErrorCode.ALREADY_CHECKED_IN,
+                        false, "REJECTED", now, traceId, Map.of("eventId", eventId.toString())
+                );
+            }
+
+            long failedAttempts = attemptRepository.countByEventIdAndStudentIdAndCountedTrue(eventId, studentId);
+            if (failedAttempts >= MAX_COUNTED_ATTEMPTS) {
+                return reject(
+                        eventId, studentId, method, idempotencyKey, ErrorCode.ATTEMPT_LIMIT_REACHED,
+                        false, "DENIED", now, traceId,
+                        Map.of("eventId", eventId.toString(), "failedAttempts", failedAttempts)
+                );
+            }
+
+            GpsVerificationService.VerificationResult verification = gpsVerificationService.verify(
+                    request,
+                    event.getGpsLat(),
+                    event.getGpsLng(),
+                    event.getAllowedRadiusMeters()
+            );
+
+            if (!verification.isWithinRadius()) {
+                Map<String, Object> extraDetails = Map.of(
+                        "distanceMeters", verification.distanceMeters(),
+                        "allowedRadiusMeters", verification.allowedRadiusMeters()
+                );
+                Map<String, Object> auditDetails = new HashMap<>();
+                auditDetails.put("eventId", eventId.toString());
+                auditDetails.put("distanceMeters", verification.distanceMeters());
+                auditDetails.put("allowedRadiusMeters", verification.allowedRadiusMeters());
+                auditDetails.put("accuracyMeters", request.accuracyMeters());
+                return reject(
+                        eventId, studentId, method, idempotencyKey, ErrorCode.GPS_OUT_OF_RANGE,
+                        true, "REJECTED", now, traceId, auditDetails, extraDetails
+                );
+            }
+
+            Attendance attendance = new Attendance(
+                    UUID.randomUUID(), eventId, studentId, method, "ACCEPTED", now
+            );
+            attendance.setGpsLat(request.latitude());
+            attendance.setGpsLng(request.longitude());
+            attendance.setGpsAccuracyMeters(request.accuracyMeters());
+            attendance.setGpsDistanceMeters(verification.distanceMeters());
+            attendance.setSuspiciousFlag(verification.isSuspicious());
+            attendance.setSuspiciousReason(verification.suspiciousReason());
+            attendance.setCreatedAt(now);
+            attendanceRepository.saveAndFlush(attendance);
+
+            GpsCheckInResponse response = new GpsCheckInResponse(
+                    "ACCEPTED",
+                    now,
+                    verification.distanceMeters(),
+                    verification.allowedRadiusMeters()
+            );
+            String responseBody = serialize(response);
+            AttendanceAttempt attempt = attemptService.recordAttempt(
+                    eventId, studentId, method, idempotencyKey, "ACCEPTED", null, false,
+                    HttpStatus.OK.value(), responseBody
+            );
+
+            CheckInResult result = persistedResult(attempt);
+
+            Map<String, Object> acceptAuditDetails = new HashMap<>();
+            acceptAuditDetails.put("eventId", eventId.toString());
+            acceptAuditDetails.put("distanceMeters", verification.distanceMeters());
+            acceptAuditDetails.put("allowedRadiusMeters", verification.allowedRadiusMeters());
+            acceptAuditDetails.put("accuracyMeters", request.accuracyMeters());
+            acceptAuditDetails.put("suspicious", verification.isSuspicious());
+            if (verification.suspiciousReason() != null) {
+                acceptAuditDetails.put("suspiciousReason", verification.suspiciousReason());
+            }
+
+            AuditEntry auditEntry = new AuditEntry(
+                    studentId,
+                    "STUDENT",
+                    "ATTENDANCE_GPS_ACCEPT",
+                    "ATTENDANCE",
+                    attendance.getId().toString(),
+                    "SUCCESS",
+                    null,
+                    acceptAuditDetails,
+                    traceId
+            );
+
+            return CheckInExecution.of(result, auditEntry);
+        });
+
+        recordAuditOutsideTransaction(execution.audit());
+        return execution.result();
+    }
+
     private CheckInResult processCheckIn(
             UUID eventId,
             String method,
@@ -179,154 +423,126 @@ public class AttendanceService {
 
         UUID studentId = currentUser.userId();
 
-        // Giải phóng DB connection + advisory lock #1 TRƯỚC khi auditService.record (REQUIRES_NEW)
-        // mở connection #2 để tránh cạn HikariCP pool dưới tải đồng thời.
-        CheckInOutcome outcome = transactionTemplate.execute(status ->
-                executeCheckInTransaction(eventId, studentId, method, idempotencyKey, request, traceId)
-        );
+        CheckInExecution execution = executeInTransaction(() -> {
+            Optional<AttendanceAttempt> cached = findCachedAttempt(eventId, studentId, idempotencyKey);
+            if (cached.isPresent()) {
+                return CheckInExecution.of(cachedResult(cached.get(), method));
+            }
 
-        if (outcome == null) {
-            throw new ApiException(ErrorCode.INTERNAL_ERROR);
-        }
+            Event event = eventRepository.findById(eventId)
+                    .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
 
-        if (outcome.audit() != null) {
-            AuditPayload audit = outcome.audit();
-            auditService.record(
+            // Serialize only requests for the same event/student pair. This closes the
+            // check-then-insert races for both idempotency and accepted attendance.
+            acquireStudentEventLock(eventId, studentId);
+
+            cached = findCachedAttempt(eventId, studentId, idempotencyKey);
+            if (cached.isPresent()) {
+                return CheckInExecution.of(cachedResult(cached.get(), method));
+            }
+
+            entityManager.refresh(event);
+            Instant now = Instant.now(clock);
+            String rawToken = request != null ? request.token() : null;
+
+            if (event.getStatus() != EventStatus.PUBLISHED) {
+                return reject(
+                        eventId, studentId, method, idempotencyKey, ErrorCode.EVENT_NOT_PUBLISHED,
+                        false, "REJECTED", now, traceId, Map.of("eventId", eventId.toString())
+                );
+            }
+
+            if (event.getAttendanceMethod() != AttendanceMethod.DYNAMIC_QR) {
+                return reject(
+                        eventId, studentId, method, idempotencyKey, ErrorCode.VALIDATION_FAILED,
+                        false, "REJECTED", now, traceId, Map.of("eventId", eventId.toString())
+                );
+            }
+
+            if (now.isBefore(event.getAttendanceOpenAt()) || now.isAfter(event.getAttendanceCloseAt())) {
+                return reject(
+                        eventId, studentId, method, idempotencyKey, ErrorCode.ATTENDANCE_NOT_OPEN,
+                        false, "REJECTED", now, traceId, Map.of("eventId", eventId.toString())
+                );
+            }
+
+            boolean hasRegistration = registrationRepository.findActiveByEventAndStudent(eventId, studentId)
+                    .map(registration -> registration.getStatus() == RegistrationStatus.REGISTERED)
+                    .orElse(false);
+            if (!hasRegistration) {
+                return reject(
+                        eventId, studentId, method, idempotencyKey, ErrorCode.NOT_REGISTERED,
+                        false, "DENIED", now, traceId, Map.of("eventId", eventId.toString())
+                );
+            }
+
+            if (attendanceRepository.existsByEventIdAndStudentIdAndStatus(eventId, studentId, "ACCEPTED")) {
+                return reject(
+                        eventId, studentId, method, idempotencyKey, ErrorCode.ALREADY_CHECKED_IN,
+                        false, "REJECTED", now, traceId, Map.of("eventId", eventId.toString())
+                );
+            }
+
+            long failedAttempts = attemptRepository.countByEventIdAndStudentIdAndCountedTrue(eventId, studentId);
+            if (failedAttempts >= MAX_COUNTED_ATTEMPTS) {
+                return reject(
+                        eventId, studentId, method, idempotencyKey, ErrorCode.ATTEMPT_LIMIT_REACHED,
+                        false, "DENIED", now, traceId,
+                        Map.of("eventId", eventId.toString(), "failedAttempts", failedAttempts)
+                );
+            }
+
+            QrTokenService.VerificationResult verification = qrTokenService.verify(
+                    rawToken, eventId, now, event.getQrRotationSeconds(), event.getQrGraceSeconds()
+            );
+            if (!verification.isValid()) {
+                return reject(
+                        eventId, studentId, method, idempotencyKey, verification.errorCode(),
+                        true, "REJECTED", now, traceId,
+                        Map.of(
+                                "eventId", eventId.toString(),
+                                "tokenHash", qrTokenService.fingerprint(rawToken)
+                        )
+                );
+            }
+
+            Attendance attendance = new Attendance(
+                    UUID.randomUUID(), eventId, studentId, method, "ACCEPTED", now
+            );
+            attendance.setCreatedAt(now);
+            attendanceRepository.saveAndFlush(attendance);
+
+            CheckInResponse response = new CheckInResponse("ACCEPTED", now);
+            String responseBody = serialize(response);
+            AttendanceAttempt attempt = attemptService.recordAttempt(
+                    eventId, studentId, method, idempotencyKey, "ACCEPTED", null, false,
+                    HttpStatus.OK.value(), responseBody
+            );
+
+            CheckInResult result = persistedResult(attempt);
+
+            String auditAction = "DYNAMIC_QR".equals(method) ? "ATTENDANCE_QR_ACCEPT" : "ATTENDANCE_" + method + "_ACCEPT";
+            AuditEntry auditEntry = new AuditEntry(
                     studentId,
                     "STUDENT",
-                    audit.action(),
-                    audit.targetType(),
-                    audit.targetId(),
-                    audit.outcome(),
-                    audit.reasonCode(),
-                    audit.details(),
-                    traceId
-            );
-        }
-
-        return outcome.result();
-    }
-
-    private CheckInOutcome executeCheckInTransaction(
-            UUID eventId,
-            UUID studentId,
-            String method,
-            String idempotencyKey,
-            CheckInRequest request,
-            String traceId
-    ) {
-        Optional<AttendanceAttempt> cached = findCachedAttempt(eventId, studentId, idempotencyKey);
-        if (cached.isPresent()) {
-            return CheckInOutcome.withoutAudit(cachedResult(cached.get()));
-        }
-
-        Event event = eventRepository.findById(eventId)
-                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
-
-        // Serialize only requests for the same event/student pair. This closes the
-        // check-then-insert races for both idempotency and accepted attendance.
-        acquireStudentEventLock(eventId, studentId);
-
-        cached = findCachedAttempt(eventId, studentId, idempotencyKey);
-        if (cached.isPresent()) {
-            return CheckInOutcome.withoutAudit(cachedResult(cached.get()));
-        }
-
-        entityManager.refresh(event);
-        Instant now = Instant.now(clock);
-        String rawToken = request != null ? request.token() : null;
-
-        if (event.getStatus() != EventStatus.PUBLISHED) {
-            return reject(
-                    eventId, studentId, method, idempotencyKey, ErrorCode.EVENT_NOT_PUBLISHED,
-                    false, "REJECTED", now, traceId, Map.of("eventId", eventId.toString())
-            );
-        }
-
-        if (event.getAttendanceMethod() != AttendanceMethod.DYNAMIC_QR) {
-            return reject(
-                    eventId, studentId, method, idempotencyKey, ErrorCode.VALIDATION_FAILED,
-                    false, "REJECTED", now, traceId, Map.of("eventId", eventId.toString())
-            );
-        }
-
-        if (now.isBefore(event.getAttendanceOpenAt()) || now.isAfter(event.getAttendanceCloseAt())) {
-            return reject(
-                    eventId, studentId, method, idempotencyKey, ErrorCode.ATTENDANCE_NOT_OPEN,
-                    false, "REJECTED", now, traceId, Map.of("eventId", eventId.toString())
-            );
-        }
-
-        boolean hasRegistration = registrationRepository.findActiveByEventAndStudent(eventId, studentId)
-                .map(registration -> registration.getStatus() == RegistrationStatus.REGISTERED)
-                .orElse(false);
-        if (!hasRegistration) {
-            return reject(
-                    eventId, studentId, method, idempotencyKey, ErrorCode.NOT_REGISTERED,
-                    false, "DENIED", now, traceId, Map.of("eventId", eventId.toString())
-            );
-        }
-
-        if (attendanceRepository.existsByEventIdAndStudentIdAndStatus(eventId, studentId, "ACCEPTED")) {
-            return reject(
-                    eventId, studentId, method, idempotencyKey, ErrorCode.ALREADY_CHECKED_IN,
-                    false, "REJECTED", now, traceId, Map.of("eventId", eventId.toString())
-            );
-        }
-
-        long failedAttempts = attemptRepository.countByEventIdAndStudentIdAndCountedTrue(eventId, studentId);
-        if (failedAttempts >= MAX_COUNTED_ATTEMPTS) {
-            return reject(
-                    eventId, studentId, method, idempotencyKey, ErrorCode.ATTEMPT_LIMIT_REACHED,
-                    false, "DENIED", now, traceId,
-                    Map.of("eventId", eventId.toString(), "failedAttempts", failedAttempts)
-            );
-        }
-
-        QrTokenService.VerificationResult verification = qrTokenService.verify(
-                rawToken, eventId, now, event.getQrRotationSeconds(), event.getQrGraceSeconds()
-        );
-        if (!verification.isValid()) {
-            return reject(
-                    eventId, studentId, method, idempotencyKey, verification.errorCode(),
-                    true, "REJECTED", now, traceId,
+                    auditAction,
+                    "ATTENDANCE",
+                    attendance.getId().toString(),
+                    "SUCCESS",
+                    null,
                     Map.of(
                             "eventId", eventId.toString(),
+                            "epoch", verification.epoch(),
                             "tokenHash", qrTokenService.fingerprint(rawToken)
-                    )
+                    ),
+                    traceId
             );
-        }
 
-        Attendance attendance = new Attendance(
-                UUID.randomUUID(), eventId, studentId, method, "ACCEPTED", now
-        );
-        attendance.setCreatedAt(now);
-        attendanceRepository.saveAndFlush(attendance);
+            return CheckInExecution.of(result, auditEntry);
+        });
 
-        CheckInResponse response = new CheckInResponse("ACCEPTED", now);
-        String responseBody = serialize(response);
-        AttendanceAttempt attempt = attemptService.recordAttempt(
-                eventId, studentId, method, idempotencyKey, "ACCEPTED", null, false,
-                HttpStatus.OK.value(), responseBody
-        );
-
-        CheckInResult result = persistedResult(attempt);
-
-        String auditAction = "DYNAMIC_QR".equals(method) ? "ATTENDANCE_QR_ACCEPT" : "ATTENDANCE_" + method + "_ACCEPT";
-        AuditPayload audit = new AuditPayload(
-                auditAction,
-                "ATTENDANCE",
-                attendance.getId().toString(),
-                "SUCCESS",
-                null,
-                Map.of(
-                        "eventId", eventId.toString(),
-                        "epoch", verification.epoch(),
-                        "tokenHash", qrTokenService.fingerprint(rawToken)
-                )
-        );
-
-        return new CheckInOutcome(result, audit);
+        recordAuditOutsideTransaction(execution.audit());
+        return execution.result();
     }
 
     private void validateIdempotencyKey(String idempotencyKey) {
@@ -351,7 +567,13 @@ public class AttendanceService {
         );
     }
 
-    private CheckInResult cachedResult(AttendanceAttempt attempt) {
+    private CheckInResult cachedResult(AttendanceAttempt attempt, String expectedMethod) {
+        if (!expectedMethod.equals(attempt.getMethod())) {
+            throw new ApiException(
+                    ErrorCode.VALIDATION_FAILED,
+                    "Idempotency-Key đã được sử dụng cho phương thức điểm danh khác."
+            );
+        }
         HttpStatus status = HttpStatus.resolve(attempt.getHttpStatus());
         if (status == null) {
             throw new IllegalStateException("HTTP status đã lưu không hợp lệ: " + attempt.getHttpStatus());
@@ -359,7 +581,7 @@ public class AttendanceService {
         return new CheckInResult(status, attempt.getResponseBody());
     }
 
-    private CheckInOutcome reject(
+    private CheckInExecution reject(
             UUID eventId,
             UUID studentId,
             String method,
@@ -370,6 +592,25 @@ public class AttendanceService {
             Instant now,
             String traceId,
             Map<String, Object> auditDetails
+    ) {
+        return reject(
+                eventId, studentId, method, idempotencyKey, errorCode,
+                counted, auditOutcome, now, traceId, auditDetails, Map.of()
+        );
+    }
+
+    private CheckInExecution reject(
+            UUID eventId,
+            UUID studentId,
+            String method,
+            String idempotencyKey,
+            ErrorCode errorCode,
+            boolean counted,
+            String auditOutcome,
+            Instant now,
+            String traceId,
+            Map<String, Object> auditDetails,
+            Map<String, Object> extraErrorDetails
     ) {
         long currentFailed = attemptRepository.countByEventIdAndStudentIdAndCountedTrue(eventId, studentId);
         long totalFailedAfterThis = counted ? currentFailed + 1 : currentFailed;
@@ -387,6 +628,9 @@ public class AttendanceService {
             errorDetails.put("maxAttempts", MAX_COUNTED_ATTEMPTS);
             errorDetails.put("remainingAttempts", remainingAttempts);
             errorDetails.put("canRetry", canRetry);
+        }
+        if (extraErrorDetails != null && !extraErrorDetails.isEmpty()) {
+            errorDetails.putAll(extraErrorDetails);
         }
 
         ApiError error = new ApiError(
@@ -415,16 +659,69 @@ public class AttendanceService {
         Map<String, Object> safeDetails = new HashMap<>(auditDetails);
         safeDetails.put("reasonCode", errorCode.name());
         String auditAction = "DYNAMIC_QR".equals(resolvedMethod) ? "ATTENDANCE_QR_REJECT" : "ATTENDANCE_" + resolvedMethod + "_REJECT";
-        AuditPayload audit = new AuditPayload(
+        AuditEntry auditEntry = new AuditEntry(
+                studentId,
+                "STUDENT",
                 auditAction,
                 "EVENT",
                 eventId.toString(),
                 auditOutcome,
                 errorCode.name(),
-                safeDetails
+                safeDetails,
+                traceId
         );
 
-        return new CheckInOutcome(result, audit);
+        return CheckInExecution.of(result, auditEntry);
+    }
+
+    private <T> T executeInTransaction(Supplier<T> action) {
+        if (transactionTemplate == null) {
+            return action.get();
+        }
+        T value = transactionTemplate.execute(status -> action.get());
+        if (value == null) {
+            throw new ApiException(ErrorCode.INTERNAL_ERROR);
+        }
+        return value;
+    }
+
+    private void recordAuditOutsideTransaction(AuditEntry audit) {
+        if (audit == null) {
+            return;
+        }
+        auditService.record(
+                audit.actorId(),
+                audit.actorRole(),
+                audit.action(),
+                audit.targetType(),
+                audit.targetId(),
+                audit.outcome(),
+                audit.reasonCode(),
+                audit.details(),
+                audit.requestId()
+        );
+    }
+
+    private record AuditEntry(
+            UUID actorId,
+            String actorRole,
+            String action,
+            String targetType,
+            String targetId,
+            String outcome,
+            String reasonCode,
+            Map<String, Object> details,
+            String requestId
+    ) {}
+
+    private record CheckInExecution(CheckInResult result, AuditEntry audit) {
+        static CheckInExecution of(CheckInResult result) {
+            return new CheckInExecution(result, null);
+        }
+
+        static CheckInExecution of(CheckInResult result, AuditEntry audit) {
+            return new CheckInExecution(result, audit);
+        }
     }
 
     private CheckInResult persistedResult(AttendanceAttempt attempt) {
@@ -432,7 +729,7 @@ public class AttendanceService {
         entityManager.detach(attempt);
         AttendanceAttempt stored = attemptRepository.findById(attempt.getId())
                 .orElseThrow(() -> new IllegalStateException("Không tìm thấy attempt vừa lưu"));
-        return cachedResult(stored);
+        return cachedResult(stored, stored.getMethod());
     }
 
     private void acquireStudentEventLock(UUID eventId, UUID studentId) {
@@ -451,22 +748,6 @@ public class AttendanceService {
             return objectMapper.writeValueAsString(value);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Không thể lưu response điểm danh", e);
-        }
-    }
-
-    private record AuditPayload(
-            String action,
-            String targetType,
-            String targetId,
-            String outcome,
-            String reasonCode,
-            Map<String, Object> details
-    ) {
-    }
-
-    private record CheckInOutcome(CheckInResult result, AuditPayload audit) {
-        static CheckInOutcome withoutAudit(CheckInResult result) {
-            return new CheckInOutcome(result, null);
         }
     }
 }
