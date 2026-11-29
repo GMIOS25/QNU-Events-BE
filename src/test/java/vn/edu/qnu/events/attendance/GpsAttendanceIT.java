@@ -203,8 +203,7 @@ class GpsAttendanceIT {
         assertThat(saved.getMethod()).isEqualTo("GPS");
         assertThat(saved.getGpsLat()).isCloseTo(studentLat, within(1e-7));
         assertThat(saved.getGpsLng()).isCloseTo(QNU_LON, within(1e-7));
-        assertThat(saved.getGpsAccuracyMeters()).isEqualTo(14.5);
-        assertThat(saved.getGpsDistanceMeters()).isCloseTo(11.12, within(0.2));
+        assertThat(saved.getGpsAccuracy()).isEqualTo(14.5);
         assertThat(saved.isSuspiciousFlag()).isFalse();
         assertThat(saved.getSuspiciousReason()).isNull();
 
@@ -214,6 +213,8 @@ class GpsAttendanceIT {
         assertThat(logs).isNotEmpty();
         assertThat(logs.getFirst().getAction()).isEqualTo("ATTENDANCE_GPS_ACCEPT");
         assertThat(logs.getFirst().getOutcome()).isEqualTo("SUCCESS");
+        assertThat(((Number) logs.getFirst().getDetails().get("distanceMeters")).doubleValue())
+                .isCloseTo(11.12, within(0.2));
     }
 
     @Test
@@ -545,7 +546,7 @@ class GpsAttendanceIT {
     }
 
     @Test
-    @DisplayName("11. Luồng End-to-End từ tạo Event GPS qua POST /api/v1/events (mặc định bán kính 60m) -> Preview -> Publish -> Check-in GPS -> GET /attendance/me")
+    @DisplayName("11. Luồng End-to-End từ tạo Event GPS qua POST /api/v1/events (mặc định bán kính 50m) -> Preview -> Publish -> Check-in GPS -> GET /attendance/me")
     void fullEndToEndGpsEventCreationPublishAndCheckIn() throws Exception {
         Instant now = Instant.now();
         Map<String, Object> createPayload = new java.util.HashMap<>();
@@ -573,7 +574,7 @@ class GpsAttendanceIT {
                 .andExpect(jsonPath("$.attendanceMethod").value("GPS"))
                 .andExpect(jsonPath("$.gpsLat").value(QNU_LAT))
                 .andExpect(jsonPath("$.gpsLng").value(QNU_LON))
-                .andExpect(jsonPath("$.allowedRadiusMeters").value(60))
+                .andExpect(jsonPath("$.allowedRadiusMeters").value(50))
                 .andReturn();
 
         JsonNode createdNode = objectMapper.readTree(createdResult.getResponse().getContentAsString());

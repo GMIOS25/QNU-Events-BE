@@ -144,8 +144,8 @@ public class EventValidator {
                 fieldErrors.put("gpsLng", "Kinh độ tâm sự kiện (gpsLng) phải là số hữu hạn trong khoảng [-180, 180].");
             }
             if ((requireRadiusForGps && allowedRadiusMeters == null)
-                    || (allowedRadiusMeters != null && (allowedRadiusMeters < 10 || allowedRadiusMeters > 1000))) {
-                fieldErrors.put("allowedRadiusMeters", "Bán kính điểm danh GPS phải nằm trong khoảng từ 10 đến 1000 mét.");
+                    || (allowedRadiusMeters != null && (allowedRadiusMeters < 10 || allowedRadiusMeters > 500))) {
+                fieldErrors.put("allowedRadiusMeters", "Bán kính điểm danh GPS phải nằm trong khoảng từ 10 đến 500 mét.");
             }
         } else {
             if (gpsLat != null && (!Double.isFinite(gpsLat)
@@ -157,8 +157,8 @@ public class EventValidator {
                 fieldErrors.put("gpsLng", "Kinh độ tâm sự kiện (gpsLng) phải nằm trong khoảng [-180, 180].");
             }
             if (allowedRadiusMeters != null
-                    && (allowedRadiusMeters < 10 || allowedRadiusMeters > 1000)) {
-                fieldErrors.put("allowedRadiusMeters", "Bán kính điểm danh GPS phải nằm trong khoảng từ 10 đến 1000 mét.");
+                    && (allowedRadiusMeters < 10 || allowedRadiusMeters > 500)) {
+                fieldErrors.put("allowedRadiusMeters", "Bán kính điểm danh GPS phải nằm trong khoảng từ 10 đến 500 mét.");
             }
         }
     }

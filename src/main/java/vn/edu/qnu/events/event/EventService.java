@@ -23,7 +23,7 @@ import java.util.stream.Collectors;
 @Service
 public class EventService {
 
-    public static final int DEFAULT_GPS_RADIUS_METERS = 60;
+    public static final int DEFAULT_GPS_RADIUS_METERS = 50;
 
     private final EventRepository eventRepository;
     private final EventValidator eventValidator;
@@ -60,7 +60,7 @@ public class EventService {
             Clock clock,
             RegistrationRepository registrationRepository,
             OrgClassRepository orgClassRepository,
-            @org.springframework.beans.factory.annotation.Value("${app.gps.default-radius-meters:60}") int defaultGpsRadiusMeters
+            @org.springframework.beans.factory.annotation.Value("${app.gps.default-radius-meters:50}") int defaultGpsRadiusMeters
     ) {
         this.eventRepository = eventRepository;
         this.eventValidator = eventValidator;
@@ -379,6 +379,11 @@ public class EventService {
                 .map(c -> new EventDetail.EventAudienceClass(c.getId(), c.getCode(), c.getName()))
                 .toList();
 
+        // Không trả tọa độ tâm gpsLat/gpsLng thô cho vai trò STUDENT để tránh lộ tọa độ giả lập GPS
+        boolean exposeExactGpsCoordinates = currentUser == null
+                || !currentUser.roles().contains("STUDENT")
+                || currentUser.roles().contains("EVENT_OWNER");
+
         return new EventDetail(
                 e.getId(),
                 e.getTitle(),
@@ -408,8 +413,8 @@ public class EventService {
                 e.getPublishedAt(),
                 audienceClasses,
                 eligible,
-                e.getGpsLat(),
-                e.getGpsLng(),
+                exposeExactGpsCoordinates ? e.getGpsLat() : null,
+                exposeExactGpsCoordinates ? e.getGpsLng() : null,
                 e.getAllowedRadiusMeters()
         );
     }
