@@ -352,8 +352,7 @@ public class AttendanceService {
             );
             attendance.setGpsLat(request.latitude());
             attendance.setGpsLng(request.longitude());
-            attendance.setGpsAccuracyMeters(request.accuracyMeters());
-            attendance.setGpsDistanceMeters(verification.distanceMeters());
+            attendance.setGpsAccuracy(request.accuracyMeters());
             attendance.setSuspiciousFlag(verification.isSuspicious());
             attendance.setSuspiciousReason(verification.suspiciousReason());
             attendance.setCreatedAt(now);

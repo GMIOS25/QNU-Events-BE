@@ -226,7 +226,7 @@ class EventServiceAndValidatorTest {
     }
 
     @Test
-    @DisplayName("EventValidator từ chối tọa độ GPS không hợp lệ hoặc bán kính ngoài [10, 1000] (QE-55)")
+    @DisplayName("EventValidator từ chối tọa độ GPS không hợp lệ hoặc bán kính ngoài [10, 500] (QE-55 / A-QE8-06)")
     void validatorRejectsInvalidGpsCoordinatesAndRadiusBounds() {
         UUID classId = UUID.randomUUID();
         when(orgClassRepository.existsById(classId)).thenReturn(true);
@@ -237,14 +237,14 @@ class EventServiceAndValidatorTest {
                 start, start.plusSeconds(3600),
                 start.minusSeconds(3600), start.minusSeconds(600), start.plusSeconds(4200),
                 AttendanceMethod.GPS, 50, Set.of(classId), "Thể thao", 5, null,
-                95.0, 109.2183, 60
+                95.0, 109.2183, 50
         );
         EventUpsert nanLng = new EventUpsert(
                 "Sự kiện GPS", "Mô tả", "QNU",
                 start, start.plusSeconds(3600),
                 start.minusSeconds(3600), start.minusSeconds(600), start.plusSeconds(4200),
                 AttendanceMethod.GPS, 50, Set.of(classId), "Thể thao", 5, null,
-                13.7589, Double.NaN, 60
+                13.7589, Double.NaN, 50
         );
         EventUpsert radiusTooSmall = new EventUpsert(
                 "Sự kiện GPS", "Mô tả", "QNU",
@@ -258,7 +258,7 @@ class EventServiceAndValidatorTest {
                 start, start.plusSeconds(3600),
                 start.minusSeconds(3600), start.minusSeconds(600), start.plusSeconds(4200),
                 AttendanceMethod.GPS, 50, Set.of(classId), "Thể thao", 5, null,
-                13.7589, 109.2183, 1001
+                13.7589, 109.2183, 501
         );
 
         for (EventUpsert invalid : List.of(badLat, nanLng, radiusTooSmall, radiusTooLarge)) {
@@ -270,8 +270,8 @@ class EventServiceAndValidatorTest {
     }
 
     @Test
-    @DisplayName("EventValidator chấp nhận bán kính GPS tại đúng hai biên 10m và 1000m (QE-55)")
-    void validatorAcceptsGpsRadiusExactBoundaries10And1000() {
+    @DisplayName("EventValidator chấp nhận bán kính GPS tại đúng hai biên 10m và 500m (QE-55 / A-QE8-06)")
+    void validatorAcceptsGpsRadiusExactBoundaries10And500() {
         UUID classId = UUID.randomUUID();
         when(orgClassRepository.existsById(classId)).thenReturn(true);
         Instant start = Instant.parse("2026-12-01T08:00:00Z");
@@ -284,11 +284,11 @@ class EventServiceAndValidatorTest {
                 13.7589, 109.2183, 10
         );
         EventUpsert maxRadius = new EventUpsert(
-                "Sự kiện GPS 1000m", "Mô tả", "QNU",
+                "Sự kiện GPS 500m", "Mô tả", "QNU",
                 start, start.plusSeconds(3600),
                 start.minusSeconds(3600), start.minusSeconds(600), start.plusSeconds(4200),
                 AttendanceMethod.GPS, 50, Set.of(classId), "Thể thao", 5, null,
-                13.7589, 109.2183, 1000
+                13.7589, 109.2183, 500
         );
 
         assertThatCode(() -> eventValidator.validate(minRadius)).doesNotThrowAnyException();
@@ -296,8 +296,8 @@ class EventServiceAndValidatorTest {
     }
 
     @Test
-    @DisplayName("create() sự kiện GPS khi allowedRadiusMeters=null tự áp dụng bán kính mặc định 60m (QE-55)")
-    void createGpsEventWithNullRadiusAppliesDefault60Meters() {
+    @DisplayName("create() sự kiện GPS khi allowedRadiusMeters=null tự áp dụng bán kính mặc định 50m (QE-55 / A-QE8-06)")
+    void createGpsEventWithNullRadiusAppliesDefault50Meters() {
         UUID ownerId = UUID.randomUUID();
         UUID classId = UUID.randomUUID();
         Instant start = Instant.parse("2026-12-01T08:00:00Z");
@@ -328,7 +328,44 @@ class EventServiceAndValidatorTest {
         assertThat(created.attendanceMethod()).isEqualTo(AttendanceMethod.GPS);
         assertThat(created.gpsLat()).isEqualTo(13.7589);
         assertThat(created.gpsLng()).isEqualTo(109.2183);
-        assertThat(created.allowedRadiusMeters()).isEqualTo(60);
+        assertThat(created.allowedRadiusMeters()).isEqualTo(50);
+    }
+
+    @Test
+    @DisplayName("toDetail() ẩn tọa độ tâm gpsLat/gpsLng với vai trò STUDENT nhưng vẫn trả bán kính và trả đầy đủ cho EVENT_OWNER (QE-55)")
+    void toDetailHidesCenterCoordinatesForStudentRole() {
+        UUID ownerId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID classId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-11-24T12:00:00Z");
+        when(orgClassRepository.findAllById(any())).thenReturn(List.of());
+
+        Event gpsEvent = new Event(
+                UUID.randomUUID(), ownerId, "Sự kiện GPS", "Mô tả", "Sân vận động",
+                now.plusSeconds(7200), now.plusSeconds(14400),
+                now.plusSeconds(3600), now.plusSeconds(7000), now.plusSeconds(15000),
+                AttendanceMethod.GPS, 10, 3, 50, "Thể thao", 5, Set.of(classId)
+        );
+        gpsEvent.setGpsLat(13.7589);
+        gpsEvent.setGpsLng(109.2183);
+        gpsEvent.setAllowedRadiusMeters(50);
+
+        vn.edu.qnu.events.common.CurrentUser studentUser = new vn.edu.qnu.events.common.CurrentUser(
+                studentId, UUID.randomUUID(), List.of("STUDENT"), classId
+        );
+        vn.edu.qnu.events.common.CurrentUser ownerUser = new vn.edu.qnu.events.common.CurrentUser(
+                ownerId, UUID.randomUUID(), List.of("EVENT_OWNER"), null
+        );
+
+        EventDetail studentDetail = eventService.toDetail(gpsEvent, null, studentUser);
+        assertThat(studentDetail.gpsLat()).isNull();
+        assertThat(studentDetail.gpsLng()).isNull();
+        assertThat(studentDetail.allowedRadiusMeters()).isEqualTo(50);
+
+        EventDetail ownerDetail = eventService.toDetail(gpsEvent, null, ownerUser);
+        assertThat(ownerDetail.gpsLat()).isEqualTo(13.7589);
+        assertThat(ownerDetail.gpsLng()).isEqualTo(109.2183);
+        assertThat(ownerDetail.allowedRadiusMeters()).isEqualTo(50);
     }
 
     @Test
