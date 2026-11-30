@@ -42,7 +42,7 @@ Mọi phản hồi lỗi (HTTP status ≥ 400) đều trả về cấu trúc Api
 | 422 | `QR_FROM_FUTURE` | Mã QR mang epoch tương lai |
 | 500 | `INTERNAL_ERROR` | Lỗi máy chủ (không để lộ stack trace hay thông tin nhạy cảm) |
 
-> **Mở rộng Sprint 2–3:** Danh mục mã lỗi chuẩn thống nhất toàn dự án (bao gồm `CANCELLATION_CUTOFF_PASSED`, `GPS_OUT_OF_RANGE`, `INVALID_EVIDENCE_FILE`, `OFFLINE_SYNC_WINDOW_EXPIRED`, `STUDENT_PENALIZED`, `OAUTH_*`, `SESSION_EXPIRED`) xem tại [`error-codes.md`](error-codes.md).
+> **Mở rộng Sprint 2–3:** Danh mục mã lỗi chuẩn thống nhất toàn dự án (bao gồm `CANCELLATION_CUTOFF_PASSED`, `GPS_NOT_CONFIGURED`, `GPS_OUT_OF_RANGE`, `INVALID_EVIDENCE_FILE`, `OFFLINE_SYNC_WINDOW_EXPIRED`, `STUDENT_PENALIZED`, `OAUTH_*`, `SESSION_EXPIRED`) xem tại [`error-codes.md`](error-codes.md), và đặc tả endpoint Sprint 2–3 xem tại [`sprint2-contract.md`](sprint2-contract.md).
 
 ---
 
@@ -50,7 +50,7 @@ Mọi phản hồi lỗi (HTTP status ≥ 400) đều trả về cấu trúc Api
 
 | Method | Endpoint | Quyền hạn | Request Body / Headers | Phản hồi thành công | Ghi chú |
 |---|---|---|---|---|---|
-| `POST` | `/api/v1/auth/login` | Public | `{loginId, password}` | 200 `{accessToken, expiresAt, user:{id,fullName,roles,classId}}` | TTL 8 giờ |
+| `POST` | `/api/v1/auth/login` | Public | `{loginId, password}` | 200 `{accessToken, expiresAt, user:{id,loginId,fullName,studentCode,roles,classId}}` | TTL 8 giờ |
 | `POST` | `/api/v1/auth/logout` | Authenticated | — | 204 No Content | Thu hồi phiên làm việc tức thì |
 | `GET` | `/api/v1/auth/me` | Authenticated | — | 200 `{id, loginId, fullName, studentCode, roles, classId}` | Lấy thông tin người dùng từ JWT |
 | `GET` | `/api/v1/classes` | EVENT_OWNER | — | 200 `[{id, code, name, facultyName}]` | Lấy danh sách lớp để chọn audience |
@@ -102,8 +102,8 @@ interface EventSummary {
   quotaTotal: number;
   registeredCount: number;
   remainingQuota: number;        // server tính: max(0, quotaTotal - registeredCount)
-  registrationOpen: boolean;     // server tính: now <= registrationDeadline && remainingQuota > 0
-  attendanceOpen: boolean;       // server tính: attendanceOpenAt <= now <= attendanceCloseAt
+  registrationOpen: boolean;     // server tính: status === "PUBLISHED" && now <= registrationDeadline && remainingQuota > 0
+  attendanceOpen: boolean;       // server tính: status === "PUBLISHED" && attendanceOpenAt <= now <= attendanceCloseAt (V2: && attendanceManualState !== "CLOSED")
   myRegistrationStatus?: "REGISTERED" | "CANCELLED" | null;
   status: "DRAFT" | "PUBLISHED" | "CANCELLED";
   activityType: string;
@@ -144,11 +144,14 @@ interface HistoryItem {
   title: string;
   startAt: string;
   location: string;
-  registrationStatus: "REGISTERED" | "CANCELLED";
+  // Khớp CHECK constraint của bảng registrations (V1); WAITING_LIST/NO_SHOW dùng từ Sprint 2.
+  registrationStatus: "REGISTERED" | "WAITING_LIST" | "CANCELLED" | "NO_SHOW";
   registeredAt: string;
-  attendanceStatus: "NOT_CHECKED_IN" | "ACCEPTED";
+  // Sprint 1 trả NOT_CHECKED_IN | ACCEPTED; Sprint 2 (QE-58) mở rộng thêm PENDING | REJECTED.
+  attendanceStatus: "NOT_CHECKED_IN" | "PENDING" | "ACCEPTED" | "REJECTED";
   attendanceAt?: string;
-  method: "DYNAMIC_QR";
+  // Khớp CHECK constraint của bảng attendances (V1).
+  method: "DYNAMIC_QR" | "GPS" | "EVIDENCE" | "OFFLINE_QR" | "OFFLINE_GPS" | "PROXY_EVIDENCE";
   activityType: string;
   activityPoints: number;
 }

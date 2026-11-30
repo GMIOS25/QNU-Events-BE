@@ -45,7 +45,8 @@
 | `409` | `PREVIEW_OUTDATED` | Sprint 1+ | `false` | Nội dung/cấu hình sự kiện đã đổi sau lần preview cuối |
 | `409` | `VERSION_CONFLICT` | Sprint 1+ | `false` | Lệch `@Version`, sai trạng thái chuyển tiếp, hoặc sửa trường bị khóa sau khi có người đăng ký (`A-EVT-01`) |
 | `409` | `CANCELLATION_CUTOFF_PASSED` | Sprint 2 | `false` | Sinh viên `REGISTERED` hủy đăng ký tại/sau mốc `startAt - 12h` (**thay thế `400 Bad Request`** trong `SRS UC011 3a.1` và **`CANCELLATION_DEADLINE_PASSED`** ở `QE-25`) |
-| `409` | `ATTENDANCE_NOT_OPEN` | Sprint 1+ | `false` | Ngoài cửa sổ `[attendanceOpenAt, attendanceCloseAt]` |
+| `409` | `ATTENDANCE_NOT_OPEN` | Sprint 1+ | `false` | Ngoài cửa sổ `[attendanceOpenAt, attendanceCloseAt]` hoặc `attendance_manual_state = 'CLOSED'` |
+| `409` | `GPS_NOT_CONFIGURED` | Sprint 2+ | `false` | Sự kiện chưa được cấu hình tọa độ GPS để điểm danh (`QE-55`) |
 | `409` | `ALREADY_CHECKED_IN` | Sprint 1+ | `false` | Sinh viên đã có bản ghi `attendances.status = 'ACCEPTED'` |
 | `409` | `ATTEMPT_LIMIT_REACHED` | Sprint 1+ | `false` | Đã tiêu tốn hết 3 lượt thất bại (`counted = true`) trên các kênh tự động; lần thử thứ 4+ trả `409` với `counted = false` (**thay thế `429 Too Many Requests`** trong `SRS UC015 5a`) |
 | `422` | `QR_MALFORMED` | Sprint 1+ | `true` | Token QR sai cấu trúc 4 phần |
@@ -58,4 +59,4 @@
 | `422` | `OFFLINE_SYNC_WINDOW_EXPIRED` | Sprint 3 | `true` | Bản ghi offline đồng bộ sau `attendanceCloseAt + 24h` (`OFFLINE_SYNC_MAX_WINDOW`) |
 | `500` | `INTERNAL_ERROR` | Sprint 1+ | `false` | Lỗi máy chủ không xác định (không lộ stack trace) |
 
-> **Mã lỗi chuyên biệt cho luồng Import CSV/Excel (`QE-26`, `UC025–026`):** Danh mục lỗi cấp tệp (`FILE_*`: HTTP `400`/`413`/`415`/`422`) và lỗi cấp dòng (`ROW_*` trong `ImportReport` HTTP `200`) được quy chuẩn riêng tại [`../import-contract/student-import-contract.md`](../import-contract/student-import-contract.md) §6.3.
+> **Mã lỗi chuyên biệt cho luồng Import CSV/Excel (`QE-62`, `QE-104`, `UC025–026`):** Danh mục lỗi cấp tệp (`FILE_*`: HTTP `400`/`413`/`415`/`422`) và lỗi cấp dòng (`ROW_*` trong `ImportReport` HTTP `200`) được quy chuẩn riêng tại [`../import-contract/student-import-contract.md`](../import-contract/student-import-contract.md) §6.3.

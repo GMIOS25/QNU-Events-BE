@@ -28,11 +28,11 @@
 
 | Agent | Thành viên (Owner) | Nhiệm vụ chính (Sprint 1 → Sprint 2+) | Phạm vi file được phép sửa đổi |
 |---|---|---|---|
-| **A0** | **Trần Thanh Cường** (`@GMIOS25`) | Duy nhất tạo migration `V2__sprint2_core_extensions.sql` (`R6`), `Auth` hardening & Google OAuth (`QE-30`, `QE-74`), `Outbox`, hạ tầng `EvidenceStoragePort`, CI/CD | `config/`, `auth/` (`QE-30`, `QE-74`), `common/`, `outbox/`, `db/migration/`, root FE scaffold & `src/features/auth/`, `.github/`, `docs/agent/` |
-| **A1** | **Nguyễn Huy Hoàng** (`@hoangkq157`) | Quản lý Sự kiện (`QE-65`, `QE-66`, `QE-12`, `QE-32`), quản trị tài khoản & cấp TK SV (`QE-35`, `QE-73` phối hợp A0), phối hợp A2 (`QE-39`, `QE-40`) | `event/`, phối hợp `auth/`/`admin/` & `registration/`, `FE src/features/events/` |
-| **A2** | **Khánh Dương Nguyễn** (`@YangKlee`) | Giữ suất, Waiting List & Hủy (`QE-71`, `QE-39`, `QE-40`), Chế tài No-show (`QE-14`), CSV/Excel Import (`QE-26`, `QE-62`) & QA (`QE-28`) | `registration/`, `importer/`, `FE src/features/registration/` & FE import, `src/test/**/e2e/`, `docs/test/` |
-| **A3** | **Huỳnh Hữu Đan** (`@Dan28-05`) | Dynamic QR & Điểm danh (`QE-56`, `QE-57`, `QE-54`), GPS (`QE-55`), Offline Sync (`QE-33`, `QE-76..78`), Upload/Proxy Evidence & BCS duyệt (`QE-19`, `QE-42`, `QE-43`) | `attendance/`, `evidence/` *(đồng sở hữu với A4)*, `FE src/features/attendance/`, `FE src/features/evidence/` |
-| **A4** | **Nguyễn Nhật Khánh** (`@KHANHSKY0808`) | Lịch sử (`QE-72`, `QE-58`), Audit log (`QE-61`), Khiếu nại 2 vòng (`QE-59`, `QE-60`), Evidence visibility/retention (`QE-24`, `QE-47`) & Tài liệu (`QE-80`) | `audit/`, `student/` (history), `appeal/`, `evidence/` *(đồng sở hữu với A3)*, `FE src/features/history/`, `FE src/features/appeal/`, `docs/` |
+| **A0** | **Trần Thanh Cường** (`@GMIOS25`) | Duy nhất tạo migration `V2__sprint2_core_extensions.sql` (`R6`), `V2` + `Outbox` + `Notifications` + `EvidenceStoragePort` + P0 (`QE-101`), `Auth` hardening & Google OAuth (`QE-30`, `QE-74`), CI/CD & OpenAPI (`QE-84`) | `config/`, `auth/` (`QE-30`, `QE-74`), `common/`, `outbox/`, `notification/`, `evidence/EvidenceStoragePort*` & `LocalPrivateFsEvidenceStorage*`, `db/migration/`, root FE scaffold & `src/features/auth/`, `.github/`, `docs/agent/` |
+| **A1** | **Nguyễn Huy Hoàng** (`@hoangkq157`) | Quản lý Sự kiện (`QE-65`, `QE-66`, `QE-12`, `QE-32`, `QE-102` / `UC005–UC007`, `QE-75`, `QE-105`), quản trị tài khoản, phân công BCS/CVHT & cấp TK SV (`QE-35`, `QE-73`, `QE-103` phối hợp A0), phối hợp A2 (`QE-39`, `QE-40`) | `event/`, `admin/` (user/role & class assignments), phối hợp `auth/` & `registration/`, `FE src/features/events/` & `admin/` |
+| **A2** | **Khánh Dương Nguyễn** (`@YangKlee`) | Giữ suất, Waiting List & Hủy (`QE-71`, `QE-39`, `QE-40`), Chế tài No-show (`QE-14`), CSV/Excel Import (`QE-104`, `QE-62` / `UC025–UC026`) & Export (`QE-63`), QA & Load/E2E (`QE-28`, `QE-85`, `QE-46`, `QE-51`) | `registration/`, `importer/`, `FE src/features/registration/` & FE import, `src/test/**/e2e/`, `docs/test/` |
+| **A3** | **Huỳnh Hữu Đan** (`@Dan28-05`) | Dynamic QR & Điểm danh (`QE-56`, `QE-57`, `QE-54`), GPS (`QE-55`), Offline Sync (`QE-33`, `QE-76..78`), Upload/Proxy Evidence & BCS duyệt (`QE-19`, `QE-42`, `QE-43`) | `attendance/`, `evidence/` *(đồng sở hữu với A4; không sửa `EvidenceStoragePort*` của A0)*, `FE src/features/attendance/`, `FE src/features/evidence/` |
+| **A4** | **Nguyễn Nhật Khánh** (`@KHANHSKY0808`) | Lịch sử (`QE-72`, `QE-58`), Audit log & tra cứu (`QE-61`, `QE-23` / `UC028`), Khiếu nại 2 vòng (`QE-59`, `QE-60`), Evidence visibility/retention (`QE-24`, `QE-47`), Backup & Security/Docs (`QE-48`, `QE-49`, `QE-10`, `QE-80`) | `audit/`, `student/` (history), `appeal/`, `evidence/` *(đồng sở hữu với A3; không sửa `EvidenceStoragePort*` của A0)*, `FE src/features/history/`, `FE src/features/appeal/`, `docs/` |
 
 ---
 
@@ -46,8 +46,8 @@
 # Chạy toàn bộ Unit test + Integration test (cần PostgreSQL 17 đang chạy)
 .\mvnw.cmd -B -ntp verify -Pintegration
 
-# Format code và kiểm tra style
-.\mvnw.cmd spotless:check
+# Kiểm tra compile, style & verify (Lưu ý: pom.xml không cài spotless plugin; không chạy spotless:check)
+.\mvnw.cmd -B -ntp verify
 ```
 
 ### Frontend (React 19 + TypeScript + Vite)
