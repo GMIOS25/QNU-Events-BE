@@ -242,7 +242,7 @@ Chuẩn WCAG chính thức nếu áp dụng chưa chốt (`TBD-NFR-04`) — brie
 |---|---|---|
 | G-1 | Figma `01 · login` thiếu: nút **Google SSO**, **Quên mật khẩu?**, màn **Đổi mật khẩu bắt buộc**, màn **Logout/Session timeout** | Bổ sung frame (S3) |
 | G-2 | Figma thiếu **chuyển vai trò** cho user nhiều role; nhãn vai trò FE thiếu **Cố vấn học tập** | Thêm frame + `ROLE_LABELS.CVHT` |
-| G-3 | Nav Figma có `Hồ sơ của tôi`, `Xuất dữ liệu`, `Cấu hình hệ thống` nhưng **chưa có frame chi tiết** | Thiết kế |
+| G-3 | Nav Figma có `Hồ sơ của tôi`, `Xuất dữ liệu`, `Cấu hình hệ thống` nhưng **chưa có frame chi tiết** *(MVP đọc cấu hình qua env/`application.yml`, chưa dựng `system_settings` DB)* | Thiết kế (`Cấu hình hệ thống` để Phase sau) |
 | G-4 | Cụm CRUD **Khoa/Ngành/Lớp/Học kỳ + Import SV** đang nằm nhánh `ADMIN/EVENT OWNER` trong Figma — phải chuyển sang **SYSTEM_ADMIN** (`D-3`) | Di chuyển trong Figma |
 | G-5 | Ghi chú GPS **60 m** trong Figma chỉ là ví dụ; mặc định hệ thống **50 m** (10–500) | Sửa ghi chú |
 | G-6 | Nút Đăng xuất trên **mobile nav < 640px** chưa có trong Figma | Bổ sung |

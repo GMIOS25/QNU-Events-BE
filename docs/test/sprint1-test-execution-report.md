@@ -210,3 +210,15 @@
 | **QE-98** | FE `#8` (`BUG-09`) | `EventQrPage` hardcode 9.5s/10s, không dừng poll khi 409, lỗi clipboard | Đan | Đã fix trên FE `fix/QE-70-sprint1-fe-bugfixes` |
 | **QE-99** | FE `#9` (`BUG-10`) | Lệch DTO `cached`/`faculty` & `RegistrationSlot` mặc định mở khi loading | Dương | Đã fix trên FE `fix/QE-70-sprint1-fe-bugfixes` |
 | **QE-100** | FE `#10` (trùng `#12`, `#13`, `BUG-13`) | UUID `classId` ở sidebar, mất query/hash login, validate deadline, `/unauthorized` | Cường | Đã fix trên FE `fix/QE-70-sprint1-fe-bugfixes` (cần đóng 2 issue trùng FE `#12`, `#13`) |
+
+---
+
+## 6. Kết quả Chốt Nghiệm thu Sprint 1 trên `main` & `develop` (`30/11/2026` — Đã xác minh trực tiếp)
+
+> Tuân thủ **`R1`** và **`R2`**, toàn bộ số liệu dưới đây được kiểm chứng từ lần chạy thật trước khi đóng Sprint 41 (`closed`, `42/42 Done`, `100 SP`):
+
+- **Backend (`QNU-Events-BE`):** `.\mvnw.cmd -B -ntp verify -Pintegration` → **151/151 PASS (`BUILD SUCCESS`)**, `0` failures, `0` errors, `0` skipped:
+  - **Unit Tests (`40`):** `QrTokenServiceTest` (13), `SecurityConfigurationTest` (8), `AttendanceServiceTest` (5), `EventServiceAndValidatorTest` (4), `GlobalExceptionHandlerTest` (3), `SessionJwtValidatorTest` (3), `RegistrationServiceTest` (2), `HistoryServiceTest` (2).
+  - **Integration Tests (`111` trên PostgreSQL `16.4`/`17`):** `AttendanceIT` (25), `EventIT` (21), `HistoryIT` (15), `RegistrationIT` (12), `BusinessStateTransitionIT` (11), `AuthIT` (8), `MigrationIT` (7), `SharedKernelSecurityIT` (5), `ApplicationIT` (4), `AuditIT` (3).
+- **Frontend (`QNU-Events-FE`):** `npm run lint` (`0 warnings`, `0 errors` trên 39 files), `npm run typecheck` PASS, `npm run test -- --run` → **12/12 files (`45/45` Vitest tests) PASS**, `npm run build` PASS.
+- **Defect Closure:** Toàn bộ **15/15 Jira Bugs (`QE-86`–`QE-100`)** đã hoàn tất vá trên `main`/`develop` (`BE PR #48–#52`, `FE PR #4`, `#14–#19`) và chuyển **`Done`** trước khi hoàn tất Sprint 41 (`30/11/2026`).

@@ -1,5 +1,8 @@
 # Báo cáo Kiểm thử Tự động Trình duyệt (Browser QA Test Report)
 
+> [!NOTE]
+> **Bản chụp lịch sử (Historical Snapshot Notice — 30/11/2026):** Đây là biên bản phát hiện lỗi gốc trên giao diện trước khi các bug `QE-86..QE-100` được khắc phục và hợp nhất lên `main` (`PR #48–#52` BE, `PR #4, #14–#19` FE). Số liệu nghiệm thu sau khi vá lỗi xem tại [`docs/test/sprint1-test-execution-report.md`](../test/sprint1-test-execution-report.md) §6.
+
 - **Dự án:** QNU-Events (Hệ thống Quản lý và Điểm danh Sự kiện Đại học Quy Nhơn)
 - **Phạm vi:** Sprint 1 — 4.1. Xác thực & Quản lý phiên đăng nhập (Các Test Case giao diện Web / Browser E2E)
 - **Môi trường kiểm thử:**

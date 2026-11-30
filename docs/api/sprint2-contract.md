@@ -1,6 +1,6 @@
 # Hợp đồng API Sprint 2–3 (Frozen Contract - v2)
 
-> **Trạng thái:** ✅ **APPROVED (30/11/2026 — Đồng bộ `SRS v1.2`, [`../decisions.md`](../decisions.md), [`../Design/v2-schema-blueprint.md`](../Design/v2-schema-blueprint.md) và [`error-codes.md`](error-codes.md))**
+> **Trạng thái:** ✅ **APPROVED (30/11/2026 — Đồng bộ `SRS v1.2`, `docs/decisions.md`, `docs/Design/v2-schema-blueprint.md` và [`error-codes.md`](error-codes.md))**
 > **Mục tiêu:** Đóng băng method, đường dẫn REST, header bắt buộc, payload JSON, quy tắc phân quyền 5 vai trò và mã lỗi cho toàn bộ tính năng Sprint 2–3 để Backend và Frontend phát triển song song không lệch chuẩn.
 > **Quy ước chung:** Mọi lỗi HTTP ≥ 400 tuân theo envelope `ApiError` trong [`error-codes.md`](error-codes.md) kèm `X-Request-Id` / `X-Trace-Id`. Các endpoint điểm danh tự động/nộp minh chứng bắt buộc header `Idempotency-Key`.
 
@@ -126,10 +126,10 @@ interface NotificationPageResponse {
 
 | Method | Endpoint | Quyền hạn | Request | Response | Tham chiếu |
 |---|---|---|---|---|---|
-| `POST` | `/api/v1/admin/imports/departments` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | [`../import-contract/department-import-contract.md`](../import-contract/department-import-contract.md) |
-| `POST` | `/api/v1/admin/imports/specializations` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | [`../import-contract/specialization-import-contract.md`](../import-contract/specialization-import-contract.md) |
-| `POST` | `/api/v1/admin/imports/intake-programs` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | [`../import-contract/intake-program-import-contract.md`](../import-contract/intake-program-import-contract.md) |
-| `POST` | `/api/v1/admin/imports/classes` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | [`../import-contract/class-import-contract.md`](../import-contract/class-import-contract.md) |
-| `POST` | `/api/v1/admin/imports/students` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | [`../import-contract/student-import-contract.md`](../import-contract/student-import-contract.md) |
+| `POST` | `/api/v1/admin/imports/departments` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/department-import-contract.md` |
+| `POST` | `/api/v1/admin/imports/specializations` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/specialization-import-contract.md` |
+| `POST` | `/api/v1/admin/imports/intake-programs` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/intake-program-import-contract.md` |
+| `POST` | `/api/v1/admin/imports/classes` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/class-import-contract.md` |
+| `POST` | `/api/v1/admin/imports/students` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/student-import-contract.md` |
 | `GET` | `/api/v1/events/{id}/export` | `EVENT_OWNER` / `SYSTEM_ADMIN` | Query: `format=csv\|xlsx` | File stream (`UTF-8 BOM` / `.xlsx`) | Chống Formula Injection (`'=`, `'+`, `'-`, `'@`), **không** xuất URL ảnh Evidence (`QE-63`). |
 | `GET` | `/api/v1/admin/audit-logs` | `SYSTEM_ADMIN` | Query: `actorId?`, `action?`, `targetType?`, `from?`, `to?`, `page`, `size` | `200 Page<AuditLogDto>` | Phân trang & lọc đa tiêu chí (`QE-23`). |

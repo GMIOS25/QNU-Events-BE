@@ -7,7 +7,7 @@
 - **Môi trường đối soát:** Spring Boot 4.1.2 (Java 21 LTS), PostgreSQL 17, React 19 / TypeScript 5.7
 - **Tài liệu nền tảng:**
   - [`docs/spec/QNU_Event_Participation_Management_Project_Proposal_v2.docx`](../spec/QNU_Event_Participation_Management_Project_Proposal_v2.docx) (`BR-ATT-01..10`)
-  - [`docs/spec/QNU_Event_SRS.docx`](../spec/QNU_Event_SRS.docx) (`v1.1`: `REQ-ATT-001..024`, `NFR-SEC-010`, `NFR-PERF-008`)
+  - [`docs/spec/QNU_Event_SRS.docx`](../spec/QNU_Event_SRS.docx) (`v1.2`: `REQ-ATT-001..024`, `NFR-SEC-010`, `NFR-PERF-008`)
   - [`docs/api/error-codes.md`](../api/error-codes.md) · [`docs/decisions.md`](../decisions.md) · [`docs/agent/sprint1-rescue-plan.md`](../agent/sprint1-rescue-plan.md) (§8, §9)
 
 ---
@@ -98,8 +98,9 @@ Gọi $T$ là chu kỳ xoay vòng (10s), $G$ là thời gian ân hạn (3s). Gi�
 | $t = 10k$ | Bắt đầu Epoch $k$ | **Hợp lệ** ($\text{epoch} == \text{currentEpoch}$) | 200 `ACCEPTED` | `QrTokenService.java:74` |
 | $t = 10k + 9.999$s | Cuối Epoch $k$ | **Hợp lệ** ($\text{epoch} == \text{currentEpoch}$) | 200 `ACCEPTED` | `QrTokenService.java:74` |
 | $t = 10k + 10.000$s | Bắt đầu Epoch $k+1$ ($0$s vào epoch mới) | **Hợp lệ** ($\text{secondsIntoEpoch} = 0 \le 3$) | 200 `ACCEPTED` (Grace Period) | `QrTokenService.java:78-83` |
-| $t = 10k + 12.999$s | Epoch $k+1$ ($2.999$s vào epoch mới) | **Hợp lệ** ($\text{secondsIntoEpoch} \le 3$) | 200 `ACCEPTED` (Grace Period) | `QrTokenService.java:78-83` |
-| $t = 10k + 13.001$s | Epoch $k+1$ ($3.001$s vào epoch mới) | **Hết hạn** ($\text{secondsIntoEpoch} > 3$) | 422 `QR_EXPIRED` | `QrTokenService.java:82` |
+| $t = 10k + 12.999$s | Epoch $k+1$ (giây nguyên thứ `2` vào epoch mới) | **Hợp lệ** ($\text{secondsIntoEpoch} = 2 \le 3$) | 200 `ACCEPTED` (Grace Period) | `QrTokenService.java:78-83` |
+| $t = 10k + 13.999$s | Epoch $k+1$ (giây nguyên thứ `3` vào epoch mới — biên cuối hợp lệ) | **Hợp lệ** ($\text{secondsIntoEpoch} = 3 \le 3$) | 200 `ACCEPTED` (Grace Period) | `QrTokenService.java:78-83` |
+| $t = 10k + 14.000$s | Epoch $k+1$ (giây nguyên thứ `4` vào epoch mới — bắt đầu hết hạn) | **Hết hạn** ($\text{secondsIntoEpoch} = 4 > 3$) | 422 `QR_EXPIRED` | `QrTokenService.java:82` |
 | $t = 10k + 20.000$s | Bước sang Epoch $k+2$ | **Hết hạn** ($\text{epoch} < \text{currentEpoch}-1$) | 422 `QR_EXPIRED` | `QrTokenService.java:85` |
 | $t = 10k - 0.001$s | Trước khi Epoch $k$ bắt đầu (Clock lệch) | **Không hợp lệ** ($\text{epoch} > \text{currentEpoch}$) | 422 `QR_FROM_FUTURE` | `QrTokenService.java:70` |
 
@@ -163,19 +164,18 @@ Gọi $T$ là chu kỳ xoay vòng (10s), $G$ là thời gian ân hạn (3s). Gi�
 
 ### 3.2 Nhóm Quy tắc Sprint 2 (Đặc tả Sẵn sàng để Triển khai Code & Test)
 
-#### BR-ATT-06 & BR-ATT-07: GPS Radius & Xử lý Tín hiệu Đáng ngờ (Mock Location)
+#### BR-ATT-06 & BR-ATT-07: GPS Radius & Xử lý Độ chính xác Tín hiệu Thấp (`LOW_GPS_ACCURACY`, Web MVP bỏ `isMocked`)
 * **Thuật toán máy chủ:**
-  * Khoảng cách Haversine trên máy chủ:
-    $$d = 2R \arcsin \left( \sqrt{\sin^2\left(\frac{\Delta \varphi}{2}\right) + \cos(\varphi_1)\cos(\varphi_2)\sin^2\left(\frac{\Delta \lambda}{2}\right)} \right)$$
-  * Tiêu chí chấp nhận: $d \le \text{events.allowed\_radius\_meters}$ (cấu hình $10\text{–}500\text{m}$, mặc định **$50\text{m}$** theo `SRS REQ-EVT-009` — `D-7`).
-  * MVP Rule BR-ATT-07: Nếu **trong bán kính** nhưng client gửi cờ `isMocked = true` hoặc độ chính xác bất thường ($\text{accuracy} > \text{threshold}$ — `TBD-ATT-03`), máy chủ **vẫn chấp nhận** (`ACCEPTED`) nhưng gắn `suspicious_flag = TRUE`. Ngoài bán kính luôn từ chối `422 GPS_OUT_OF_RANGE` (`counted = true`).
+  * Khoảng cách Haversine trên máy chủ (`409 GPS_NOT_CONFIGURED` nếu sự kiện chưa cấu hình `gps_lat`/`gps_lng`, `counted = false`).
+  * Tiêu chí chấp nhận: $d \le \text{events.allowed\_radius\_meters}$ (cấu hình $10\text{–}500\text{m}$, mặc định **$50\text{m}$** theo `SRS REQ-EVT-009` — `D-7`, `A-QE55-01`).
+  * MVP Rule `BR-ATT-07` (`A-QE55-02`): Trình duyệt Web (`navigator.geolocation`) không có cờ `isMocked` nên loại khỏi payload API; nếu **trong bán kính** nhưng `accuracyMeters > 100.0 m`, máy chủ **vẫn chấp nhận** (`ACCEPTED`) nhưng gắn `suspicious_flag = TRUE`, `suspicious_reason = 'LOW_GPS_ACCURACY'` (không lộ về client). Ngoài bán kính luôn từ chối `422 GPS_OUT_OF_RANGE` (`counted = true`).
 
 | Test ID | Kịch bản kiểm thử | Dữ liệu đầu vào & Tọa độ | Kỳ vọng Kỹ thuật | Kế hoạch thực hiện |
 |---|---|---|---|---|
-| **TC-ATT-06-01** | Tọa độ GPS nằm trong bán kính sự kiện | Tọa độ sinh viên cách tâm sự kiện $25\text{m}$ (radius mặc định $50\text{m}$) | HTTP 200 `ACCEPTED`, tạo record `attendances(method='GPS', status='ACCEPTED')` | Roadmap Sprint 2 (QE-55) |
+| **TC-ATT-06-01** | Tọa độ GPS nằm trong bán kính sự kiện | Tọa độ sinh viên cách tâm sự kiện $25\text{m}$ (radius mặc định $50\text{m}$, `accuracyMeters: 15`) | HTTP 200 `ACCEPTED`, tạo record `attendances(method='GPS', status='ACCEPTED', checkin_distance_meters ≈ 25)` | Roadmap Sprint 2 (QE-55) |
 | **TC-ATT-06-02** | Tọa độ GPS nằm ngoài bán kính sự kiện | Tọa độ sinh viên cách tâm sự kiện $120\text{m}$ (radius $50\text{m}$) | HTTP 422 `GPS_OUT_OF_RANGE`, ghi attempt `counted=true`, không tạo attendance | Roadmap Sprint 2 (QE-55) |
-| **TC-ATT-06-03** | Tọa độ GPS không hợp lệ (NaN / Vượt cực) | Lat: $95.0$, Lng: $200.0$ | HTTP 400 `VALIDATION_FAILED`, ghi attempt `counted=false` | Roadmap Sprint 2 (QE-55) |
-| **TC-ATT-07-01** | GPS giả lập (Mock Location) được chấp nhận kèm cờ cảnh báo | Payload kèm `isMocked: true` hoặc độ chính xác bất thường, khoảng cách $d \le \text{radius}$ | • HTTP 200 `ACCEPTED`<br>• Ghi `attendances(status='ACCEPTED')`<br>• `audit_logs`: Ghi nhận `suspicious_flag: true`, `reason: "MOCK_LOCATION_DETECTED"` | Roadmap Sprint 2 (QE-55) |
+| **TC-ATT-06-03** | Tọa độ GPS không hợp lệ hoặc sự kiện chưa cấu hình GPS | Lat: $95.0$, Lng: $200.0$ hoặc sự kiện thiếu `gps_lat`/`gps_lng` | HTTP 400 `VALIDATION_FAILED` hoặc 409 `GPS_NOT_CONFIGURED`, `counted=false` | Roadmap Sprint 2 (QE-55) |
+| **TC-ATT-07-01** | Độ chính xác tín hiệu thấp (`accuracyMeters > 100.0 m`) trong bán kính | Payload có `accuracyMeters: 150.0`, khoảng cách $d \le \text{radius}$ (không dùng `isMocked`) | • HTTP 200 `ACCEPTED` (không trả cờ nghi ngờ về SV)<br>• Ghi `attendances(status='ACCEPTED', suspicious_flag=true, suspicious_reason='LOW_GPS_ACCURACY')` | Roadmap Sprint 2 (QE-55) |
 
 ---
 
@@ -183,14 +183,14 @@ Gọi $T$ là chu kỳ xoay vòng (10s), $G$ là thời gian ân hạn (3s). Gi�
 * **Quy trình Duyệt thủ công (`D-2`, `D-8`):**
   * Lưu trữ: Ảnh upload qua `EvidenceStoragePort` (mặc định Local Private Filesystem ngoài public root, tên file UUID, retention `150 ngày` từ `events.end_at`, pluggable MinIO/S3), gắn với `attendances(status='PENDING', method='EVIDENCE'/'PROXY_EVIDENCE')` và `attendance_evidences`.
   * Ràng buộc tệp (REQ-ATT-009): Kiểm tra magic bytes `image/jpeg` hoặc `image/png`, kích thước $< 5\text{MB}$ (`5 * 1024 * 1024` bytes).
-  * Proxy Attendance (BR-ATT-09): Chỉ định rõ sinh viên được điểm danh $A$ và người nộp thay $B$, ảnh chụp nhận diện cả hai người (`submitted_by`, `is_proxy = true`).
+  * Proxy Attendance (BR-ATT-09): Chỉ định rõ sinh viên được điểm danh $A$ và người nộp thay $B$ (`submitted_by != student_id`), ảnh chụp nhận diện cả hai người (`is_proxy = true`, luôn `PENDING`).
 
 | Test ID | Kịch bản kiểm thử | Dữ liệu đầu vào | Kỳ vọng Kỹ thuật | Kế hoạch thực hiện |
 |---|---|---|---|---|
-| **TC-ATT-08-01** | Nộp ảnh minh chứng hợp lệ | File PNG $2.4\text{MB}$, trong hạn `evidence_deadline` | HTTP 201/202, tạo `attendances(status='PENDING')` + `attendance_evidences`, chưa cộng điểm | Roadmap Sprint 2 (QE-42) |
+| **TC-ATT-08-01** | Nộp ảnh minh chứng hợp lệ | File PNG $2.4\text{MB}$, trong hạn `evidence_deadline` | HTTP 201/200, tạo `attendances(status='PENDING')` + `attendance_evidences`, chưa cộng điểm | Roadmap Sprint 2 (QE-42) |
 | **TC-ATT-08-02** | Nộp file sai định dạng hoặc quá dung lượng | File PDF hoặc ảnh JPEG $5.2\text{MB}$ | HTTP 422 `INVALID_EVIDENCE_FILE`, không tạo bản ghi trong `attendances` (`counted = false`) | Roadmap Sprint 2 (QE-42) |
-| **TC-ATT-08-03** | Ban cán sự phê duyệt (Approve) minh chứng | **`CLASS_REPRESENTATIVE (BCS)`** đúng lớp phân công gọi `POST /api/v1/attendances/{id}/approve` | • HTTP 200 OK<br>• Cập nhật `attendances.status = 'ACCEPTED'`<br>• Cộng điểm rèn luyện; user ngoài lớp hoặc `EVENT_OWNER`/`SYSTEM_ADMIN` gọi trả `403 FORBIDDEN` (`D-2`) | Roadmap Sprint 2 (QE-43) |
-| **TC-ATT-08-04** | Ban cán sự từ chối (Reject) minh chứng | **`CLASS_REPRESENTATIVE (BCS)`** đúng lớp phân công gọi `POST /api/v1/attendances/{id}/reject` kèm `reason: "Ảnh mờ"` (`<= 255` ký tự) | • HTTP 200 OK<br>• Cập nhật `attendances.status = 'REJECTED'`<br>• Ghi lý do từ chối & đặt `T0 = reviewed_at` cho quyền nộp Appeal Vòng 1 lên `CVHT` | Roadmap Sprint 2 (QE-43) |
+| **TC-ATT-08-03** | Ban cán sự phê duyệt (Approve) minh chứng | **`CLASS_REPRESENTATIVE (BCS)`** đúng lớp phân công gọi `POST /api/v1/review/evidences/{id}/approve` | • HTTP 200 OK<br>• Cập nhật `attendances.status = 'ACCEPTED'`<br>• Cộng điểm rèn luyện; user ngoài lớp hoặc `EVENT_OWNER`/`SYSTEM_ADMIN` gọi trả `403 FORBIDDEN` (`D-2`) | Roadmap Sprint 2 (QE-43) |
+| **TC-ATT-08-04** | Ban cán sự từ chối (Reject) minh chứng | **`CLASS_REPRESENTATIVE (BCS)`** đúng lớp phân công gọi `POST /api/v1/review/evidences/{id}/reject` kèm `reason: "Ảnh mờ"` (`<= 255` ký tự) | • HTTP 200 OK<br>• Cập nhật `attendances.status = 'REJECTED'`<br>• Ghi lý do từ chối & đặt `T0 = reviewed_at` cho quyền nộp Appeal Vòng 1 lên `CVHT` | Roadmap Sprint 2 (QE-43) |
 | **TC-ATT-09-01** | Nộp hồ sơ điểm danh hộ qua minh chứng | Sinh viên B nộp thay cho A kèm ảnh chụp chung | Tạo hồ sơ `attendances` cho A (`method='PROXY_EVIDENCE'`, `status='PENDING'`) và `attendance_evidences(submitted_by=B, is_proxy=true)` | Roadmap Sprint 2 (QE-19) |
 | **TC-ATT-09-02** | Ngăn chặn điểm danh hộ qua QR/GPS | Sinh viên B gửi request QR nhưng chèn mã sinh viên A | Bị triệt tiêu: Máy chủ bắt buộc đọc danh tính từ JWT Claims (`CurrentUser.userId`), bỏ qua client body (`R9`) | Đã bảo vệ bởi kiến trúc Core Sprint 1 |
 
@@ -205,7 +205,7 @@ Gọi $T$ là chu kỳ xoay vòng (10s), $G$ là thời gian ân hạn (3s). Gi�
 |---|---|---|---|---|
 | **TC-ATT-10-01** | Tiến trình quét tự động phát hiện No-show | Cron job đối soát chạy sau `MAX(attendance_close_at + 24h, COALESCE(evidence_deadline, attendance_close_at))` | • Xác định danh sách `REGISTERED` vắng (miễn `PENDING` Evidence)<br>• Tạo/cập nhật `student_restrictions(student_id, banned_until = MAX(current, now() + 7 days))` | Roadmap Sprint 3 (QE-14) |
 | **TC-ATT-10-02** | Sinh viên đang trong hạn phạt cố tình đăng ký mới | Sinh viên đang chịu án phạt gọi `POST /api/v1/events/{id}/registrations` | • HTTP 403 Forbidden, `code: "STUDENT_PENALIZED"`<br>• Response trả về thời điểm hết hạn phạt `bannedUntil` | Roadmap Sprint 3 (QE-14) |
-| **TC-ATT-10-03** | Sinh viên đã hết thời hạn 7 ngày phạt (hoặc được `EVENT_OWNER` gỡ sau Appeal R2) | Đăng ký sau thời điểm `bannedUntil` hoặc sau khi gỡ phạt | Cho phép đăng ký sự kiện mới bình thường | Roadmap Sprint 3 (QE-14, QE-60) |
+| **TC-ATT-10-03** | Sinh viên đã hết thời hạn 7 ngày phạt (hoặc được gỡ qua Appeal / `NO_SHOW_WAIVER` / Owner lift) | Đăng ký sau thời điểm `bannedUntil`, hoặc sau khi `CVHT` chấp thuận đơn chứng minh R1 / `EVENT_OWNER` duyệt R2 & `NO_SHOW_WAIVER` | Cho phép đăng ký sự kiện mới bình thường | Roadmap Sprint 3 (QE-14, QE-60) |
 
 ---
 
@@ -221,6 +221,7 @@ Bảng chuẩn hóa khớp hoàn toàn với [`docs/api/error-codes.md`](../api/
 | | `STUDENT_PENALIZED` | 403 Forbidden | `false` | Tài khoản đang bị tạm đình chỉ đăng ký do vắng mặt sự kiện trước đó. |
 | **Trạng thái Sự kiện** | `EVENT_NOT_PUBLISHED` | 409 Conflict | `false` | Sự kiện chưa được công bố. |
 | | `ATTENDANCE_NOT_OPEN`| 409 Conflict | `false` | Chưa đến hoặc đã hết thời gian điểm danh. |
+| | `GPS_NOT_CONFIGURED`| 409 Conflict | `false` | Sự kiện chưa được cấu hình tọa độ GPS để điểm danh. |
 | **Xung đột Nghiệp vụ**| `ALREADY_CHECKED_IN` | 409 Conflict | `false` | Bạn đã điểm danh sự kiện này rồi. |
 | | `ATTEMPT_LIMIT_REACHED`| 409 Conflict | `false` | Bạn đã vượt quá số lần thử xác thực tự động cho phép (tối đa 3 lần). |
 | **Dữ liệu Điểm danh** | `QR_MALFORMED` | 422 Unprocessable | `true` | Mã QR không đúng định dạng chuẩn. |

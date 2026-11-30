@@ -59,4 +59,4 @@
 | `422` | `OFFLINE_SYNC_WINDOW_EXPIRED` | Sprint 3 | `true` | Bản ghi offline đồng bộ sau `attendanceCloseAt + 24h` (`OFFLINE_SYNC_MAX_WINDOW`) |
 | `500` | `INTERNAL_ERROR` | Sprint 1+ | `false` | Lỗi máy chủ không xác định (không lộ stack trace) |
 
-> **Mã lỗi chuyên biệt cho luồng Import CSV/Excel (`QE-62`, `QE-104`, `UC025–026`):** Danh mục lỗi cấp tệp (`FILE_*`: HTTP `400`/`413`/`415`/`422`) và lỗi cấp dòng (`ROW_*` trong `ImportReport` HTTP `200`) được quy chuẩn riêng tại [`../import-contract/student-import-contract.md`](../import-contract/student-import-contract.md) §6.3.
+> **Mã lỗi chuyên biệt cho luồng Import CSV/Excel (`QE-62`, `QE-104`, `UC025–026`):** Danh mục lỗi cấp tệp (`FILE_*`: HTTP `400`/`413`/`415`/`422`) và lỗi cấp dòng (`ROW_*` trong `ImportReport` HTTP `200`) được quy chuẩn riêng tại `QNU-Events-BE/docs/import-contract/student-import-contract.md` §6.3.

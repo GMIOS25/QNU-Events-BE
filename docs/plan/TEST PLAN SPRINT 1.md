@@ -288,7 +288,7 @@ Equivalence Partitioning và Boundary Value Analysis:
 
 - Kiểm tra phân vùng token hợp lệ thuộc epoch hiện tại và phân vùng token thuộc epoch ngay trước đó khi thời gian lệch vẫn nằm trong biên ân hạn 3 giây. 
 
-- Kiểm tra giá trị biên thời gian ân hạn bằng MutableClock: ở mốc lệch 2.9 giây nhỏ hơn grace period thì chấp nhận hợp lệ; đúng tại mốc lệch 3.0 giây bằng hoặc lớn hơn grace period thì từ chối với mã HTTP 422 QR_EXPIRED. 
+- Kiểm tra giá trị biên thời gian ân hạn bằng MutableClock (tính theo giây nguyên `secondsIntoEpoch <= graceSeconds`): tại `10k + 12.999s` (`2s`) và `10k + 13.999s` (`3s`) vẫn chấp nhận hợp lệ; kể từ mốc `10k + 14.000s` (`4s > 3s`) mới từ chối với mã HTTP 422 `QR_EXPIRED`.
 
 - Kiểm tra các phân vùng token không hợp lệ gồm chuỗi sai định dạng 4 phần hoặc epoch không phải số trả về QR_MALFORMED; token bị sửa chữ ký trả về QR_BAD_SIGNATURE; token của sự kiện B đem quét tại sự kiện A trả về QR_WRONG_EVENT; token mang epoch tương lai trả về QR_FROM_FUTURE. 
 
@@ -308,7 +308,7 @@ Integration Testing và Security Testing trên cơ sở dữ liệu PostgreSQL 1
 
 - Concurrency Testing trên PostgreSQL 17: 
 
-   - Kiểm tra kịch bản 10 luồng song song của cùng một sinh viên gửi yêu cầu điểm danh hợp lệ đồng thời với các khóa khác nhau hoặc giống nhau: kết quả chỉ tạo duy nhất 1 bản ghi ACCEPTED trong bảng attendances nhờ chỉ mục duy nhất uq_attendances_valid kết hợp khóa tuần tự SELECT FOR UPDATE. 
+   - Kiểm tra kịch bản 10 luồng song song của cùng một sinh viên gửi yêu cầu điểm danh hợp lệ đồng thời với các khóa khác nhau hoặc giống nhau: kết quả chỉ tạo duy nhất 1 bản ghi ACCEPTED trong bảng attendances nhờ chỉ mục duy nhất `uq_attendances_valid` kết hợp khóa tuần tự `pg_advisory_xact_lock` theo cặp `(event_id, student_id)`.
 
 End-to-End Testing và UAT trên thiết bị di động: 
 
@@ -322,7 +322,7 @@ End-to-End Testing và UAT trên thiết bị di động:
 
 Phạm vi kiểm thử: 
 
-- Backend gồm HistoryController, HistoryService, DTO HistoryItem và dữ liệu kết nối từ các bảng registrations, attendances và events. 
+- Backend gồm `HistoryController`, `HistoryService`, `Page<HistoryItem>` và dữ liệu kết nối từ các bảng `registrations`, `attendances` và `events`. 
 
 - Frontend gồm trang HistoryPage tại đường dẫn /history cùng các thành phần StatusBadge và EmptyState. 
 
@@ -368,7 +368,7 @@ C. Luồng khiếu nại điểm danh Appeal cùng quy trình phê duyệt của
 
 D. Tích hợp xác thực bên thứ ba qua Google OAuth2 và tính năng nhập danh sách tài khoản hàng loạt từ tệp Excel hoặc CSV. Mặc dù thư viện spring-boot-starter-securityoauth2-client và Apache POI đã được khai báo trong tệp cấu hình dự án, Sprint 1 chỉ kiểm thử luồng đăng nhập nội bộ qua app_user và dữ liệu mẫu DemoDataSeeder. Các luồng SSO và import hàng loạt sẽ được kiểm thử riêng khi tính năng hoàn thiện. 
 
-E. Giao diện tra cứu Audit Log dành cho SYSTEM_ADMIN và kiểm thử tải quy mô lớn QE-46. Tính đúng đắn của bảng audit_logs trong Sprint 1 chỉ được kiểm chứng gián tiếp thông qua các luồng Publish, Registration, QR Check-in và trigger bất biến dưới cơ sở dữ liệu; màn hình tra cứu của quản trị viên cùng bộ kịch bản kiểm thử chịu tải diện rộng bằng k6 hoặc JMeter sẽ được triển khai ở giai đoạn sau. 
+E. Giao diện tra cứu Audit Log dành cho SYSTEM_ADMIN và kiểm thử tải quy mô lớn QE-46. Tính đúng đắn của bảng audit_logs trong Sprint 1 chỉ được kiểm chứng gián tiếp thông qua các luồng Publish, Registration, QR Check-in và trigger bất biến dưới cơ sở dữ liệu; màn hình tra cứu của quản trị viên cùng bộ kịch bản kiểm thử chịu tải diện rộng bằng JMeter sẽ được triển khai ở giai đoạn sau. 
 
 # **6.Phương pháp kiểm thử** 
 
@@ -392,11 +392,11 @@ Toàn bộ Unit Testing và System & Integration Testing ban đầu được th�
 
 A. Git, GitHub Pull Request, CODEOWNERS và GitHub Actions CI được sử dụng làm công cụ quản lý cấu hình phiên bản mã nguồn, kết hợp cơ chế kiểm soát phê duyệt trước khi hợp nhất nhánh nhằm bảo đảm tính nhất quán giữa môi trường phát triển và môi trường kiểm thử. 
 
-B. Figma với tệp thiết kế jVs22zFVUQjDbYQ5d0pwmU được sử dụng để xây dựng nguyên mẫu giao diện ban đầu, giúp đối chiếu bố cục và nội dung các màn hình với bộ phận nghiệp vụ trước khi tiến hành lập trình và kiểm thử giao diện trên React 19. 
+B. Figma với tệp thiết kế `HX4313AoLQX4zNidDz2Ixo` (`https://www.figma.com/design/HX4313AoLQX4zNidDz2Ixo/QNU-Event---Attendance-MVP`) được sử dụng để xây dựng nguyên mẫu giao diện ban đầu, giúp đối chiếu bố cục và nội dung các màn hình với bộ phận nghiệp vụ trước khi tiến hành lập trình và kiểm thử giao diện trên React 19. 
 
 C. Bộ công cụ phát triển, biên dịch và kiểm thử tự động lõi gồm Maven Wrapper, Java 21, JUnit 5, Spring Boot Test MockMvc và AssertJ cho phía Backend; kết hợp cùng Vite, TypeScript, oxlint, Vitest, React Testing Library và Playwright cho việc kiểm tra tĩnh, gỡ lỗi và kiểm thử tự động phía Frontend. 
 
-D. Bộ công cụ kiểm thử chuyên dụng bổ sung gồm Postman, Selenium và k6. Trong đó, Postman được sử dụng để kiểm thử nhanh các REST API endpoint theo hợp đồng contract-v1, kiểm tra mã lỗi ApiError và xác thực JWT; Selenium được sử dụng để hỗ trợ kiểm thử tự động hóa thao tác trình duyệt trên các luồng giao diện trọng tâm bên cạnh Playwright; và k6 được sử dụng để hỗ trợ kiểm thử hiệu năng, giả lập tải truy cập đồng thời vào các điểm nóng như đăng ký giữ suất và điểm danh QR. 
+D. Bộ công cụ kiểm thử chuyên dụng bổ sung gồm **Bruno API**, **Selenium** và **Apache JMeter**. Trong đó, Bruno (`src/test/AutomationTest/ApiTest/`) được sử dụng để kiểm thử tự động REST API endpoint theo hợp đồng `sprint1-contract.md`, kiểm tra mã lỗi `ApiError` và xác thực JWT; Selenium (`src/test/AutomationTest/SeleniumTest/`) hỗ trợ kiểm thử tự động hóa trình duyệt trên các luồng giao diện trọng tâm bên cạnh Playwright; và JMeter (`src/test/AutomationTest/PerformanceTest/JMeterTest/plans/`) hỗ trợ kiểm thử hiệu năng, giả lập tải truy cập đồng thời vào các điểm nóng như đăng ký giữ suất và điểm danh QR. 
 
 E. Công cụ quản lý cơ sở dữ liệu và tạo dữ liệu kiểm thử gồm PostgreSQL 17 trên Docker WSL2, Flyway Migration V1, psql, DBeaver, DemoDataSeeder, TestUsers, TestAuth và MutableClock. Dữ liệu kiểm thử được khởi tạo cô lập hoặc nhân bản từ bộ dữ liệu mẫu để mô phỏng nhiều sinh viên đăng ký tranh suất đồng thời qua ExecutorService và CountDownLatch, bảo đảm tuyệt đối không gây ảnh hưởng hay làm sai lệch dữ liệu trên môi trường trình diễn chính thức. 
 
@@ -412,11 +412,11 @@ Các bài automated test được tập trung sâu nhất vào hai luồng có r
 
 # **7.2. Chiến lược thực thi** 
 
-Functional Testing áp dụng các kỹ thuật Black-box Testing gồm Equivalence Partitioning, Boundary Value Analysis và Decision Table Testing để kiểm chứng toàn bộ 15 REST API endpoint và các màn hình giao diện Frontend. Ít nhất 40% tổng số kịch bản kiểm thử tập trung vào các trường hợp biên, dữ liệu sai định dạng và vi phạm trạng thái nghiệp vụ, giúp đảm bảo thông báo lỗi tiếng Việt trả về đúng theo chuẩn ApiError. 
+Functional Testing áp dụng các kỹ thuật Black-box Testing gồm Equivalence Partitioning, Boundary Value Analysis và Decision Table Testing để kiểm chứng toàn bộ **16 REST API endpoint** (`sprint1-contract.md`) và các màn hình giao diện Frontend. Ít nhất 40% tổng số kịch bản kiểm thử tập trung vào các trường hợp biên, dữ liệu sai định dạng và vi phạm trạng thái nghiệp vụ, giúp đảm bảo thông báo lỗi tiếng Việt trả về đúng theo chuẩn ApiError. 
 
 Về Security Testing, các bài kiểm thử rà soát việc băm mật khẩu bằng BCrypt cost factor 12, chống dò quét tài khoản bằng dummy hash và thu hồi ngay AuthSession khi đăng xuất. Hệ thống cũng được kiểm tra kiểm soát truy cập theo vai trò RBAC và chống truy cập ngang IDOR ở các API xem sự kiện hoặc lịch sử cá nhân. Song song đó, nhóm kiểm chứng việc so sánh chữ ký HMAC-SHA256 bằng MessageDigest.isEqual để chống Timing Attack, đảm bảo không lưu mật khẩu, JWT hay chuỗi QR đầy đủ vào bảng audit_logs, và xác minh trigger cơ sở dữ liệu chặn mọi thao tác UPDATE hoặc DELETE trên nhật ký kiểm toán. 
 
-Với Concurrency và Performance Testing, hệ thống dùng ExecutorService kết hợp CountDownLatch để giả lập các đợt truy cập đồng thời cao trực tiếp vào PostgreSQL 17. Các kịch bản gồm 2 luồng tranh 1 suất cuối, 30 luồng tranh 5 suất và 10 luồng gửi lặp của cùng 1 sinh viên, đảm bảo không xảy ra Overbooking hay phát sinh bản ghi mồ côi. Ngoài ra, Postman và k6 cũng được dùng để kiểm tra độ ổn định phản hồi của API dưới tải thử nghiệm. 
+Với Concurrency và Performance Testing, hệ thống dùng ExecutorService kết hợp CountDownLatch để giả lập các đợt truy cập đồng thời cao trực tiếp vào PostgreSQL 17. Các kịch bản gồm 2 luồng tranh 1 suất cuối, 30 luồng tranh 5 suất và 10 luồng gửi lặp của cùng 1 sinh viên, đảm bảo không xảy ra Overbooking hay phát sinh bản ghi mồ côi. Ngoài ra, Bruno và JMeter cũng được dùng để kiểm tra độ ổn định phản hồi của API dưới tải thử nghiệm. 
 
 Ở giai đoạn End-to-End và UAT Testing, bộ kiểm thử tự động Playwright trên trình duyệt Chromium cho các luồng giao diện chính được kết hợp với buổi kiểm thử chấp nhận UAT theo kịch bản 8 bước. Quá trình UAT chạy trên cả máy tính trình chiếu của Ban tổ chức lẫn điện thoại thật của Sinh viên qua kết nối HTTPS Tunnel cloudflared, nhằm xác minh luồng quét camera bằng html5-qrcode và phương án dán chuỗi token dự phòng. 
 

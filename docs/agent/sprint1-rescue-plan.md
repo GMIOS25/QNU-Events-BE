@@ -1,5 +1,8 @@
 # Kế hoạch cứu Sprint 1 — QNU-Events (09/11 → 11/11/2026)
 
+> [!NOTE]
+> **Bản chụp lịch sử (Historical Snapshot Notice — 30/11/2026):** Kế hoạch giải cứu Sprint 1 (`09/11/2026`), đã hoàn tất và đóng Sprint 41 (`42/42 Done`, `100 SP`). Các quyết định kỹ thuật hiện hành tiền Sprint 2 xem tại [`docs/decisions.md`](../decisions.md) và [`docs/spec/QNU_Event_SRS.docx`](../spec/QNU_Event_SRS.docx) (`v1.2`).
+
 > Soạn lúc 09/11/2026 08:40 (UTC+7). Dữ liệu đọc trực tiếp từ: Jira `QE` + `PROD` (qua TWG), `docs/` của BE (proposal v2, SRS, rubric, `backlog_solutions.md`), mã nguồn + git của `QNU-Events BE`, thư mục `QNU-Events FE`, và chạy thử `mvnw verify`.
 
 ## 0. Kết luận nhanh

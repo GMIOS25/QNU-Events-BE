@@ -1,5 +1,8 @@
 # Giải pháp chi tiết sửa Product Backlog (project QE)
 
+> [!NOTE]
+> **Bản chụp lịch sử (Historical Snapshot Notice — 30/11/2026):** Tài liệu đề xuất tái cấu trúc backlog ban đầu trước đợt đồng bộ tiền Sprint 2 (`30/11/2026`). Trạng thái Jira Board 4 hiện hành đã được cập nhật và đóng băng tại [`docs/scrum/jira-change-log.md`](scrum/jira-change-log.md) và [`docs/traceability-matrix.md`](traceability-matrix.md).
+
 Mỗi mục dưới đây tương ứng một vấn đề đã nêu. Các con số (point, ngày) là **đề xuất** để nhóm duyệt, không phải quyết định đã chốt.
 
 ---
@@ -195,6 +198,3 @@ Quy ước để điểm cá nhân công bằng, vì công thức Sprint 1 tính
 | 7 | Gán sprint và due date | Scrum Master |
 | 8 | Thiết lập workflow Bug và bảng truy vết | QA |
 | 9 | Dọn PROD | Người sở hữu PROD |
-
-> [!NOTE]
-> Tôi có thể thực hiện bước 2, 3, 5 (phần ghi point sau khi bạn duyệt bảng 1.1) và 7 bằng TWG. Các bước tạo item mới (3, 4) nên duyệt từng nhóm trước khi tạo, vì một khi tạo sẽ sinh nhiều key mới.

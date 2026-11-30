@@ -20,7 +20,7 @@
 | **5** | **Sinh viên** (`Student` / `AppUser`) | `app_user` + `user_role` (V1) + mở rộng `V2` | `student/sv_k46..k49.csv` (6.435 dòng) | [`student-import-contract.md`](./student-import-contract.md) | [`student-valid-sample.csv`](./samples/student-valid-sample.csv) | [`student-invalid-sample.csv`](./samples/student-invalid-sample.csv) |
 
 > [!NOTE]
-> - **Phân tách phạm vi `QE-26` vs `QE-73`:** `QE-26` phụ trách luồng parse, validate và nhập/đồng bộ **hồ sơ sinh viên** cùng danh mục lớp/khoa/ngành; `QE-73` phụ trách việc `SYSTEM_ADMIN` **cấp phát tài khoản đăng nhập** (`app_user` + `user_role = STUDENT`) với credential ngẫu nhiên/token kích hoạt một lần (không dùng mật khẩu mặc định chung, không log plaintext theo `R7`). Chi tiết xem [`student-import-contract.md`](./student-import-contract.md) (§2.1–§2.2).
+> - **Phân tách phạm vi `QE-62` (`UC025`) / `QE-104` (`UC026`) vs `QE-73`:** `QE-62` & `QE-104` (Sprint 2) phụ trách luồng parse, validate và nhập/đồng bộ **hồ sơ sinh viên** cùng danh mục lớp/khoa/ngành; `QE-73` (Sprint 3) phụ trách việc `SYSTEM_ADMIN` **cấp phát tài khoản đăng nhập** (`app_user` + `user_role = STUDENT`) với credential ngẫu nhiên/token kích hoạt một lần (không dùng mật khẩu mặc định chung, không log plaintext theo `R7`). *(Các Ticket Task cũ `QE-26`/`QE-45` đã hợp nhất vào `QE-62` trên Jira `30/11/2026`.)* Chi tiết xem [`student-import-contract.md`](./student-import-contract.md) (§2.1–§2.2).
 > - **Quy tắc Flyway Migration (`R6`):** Mọi bảng/cột gắn nhãn `(V2)` trong bộ tài liệu này là đặc tả thiết kế mục tiêu. Theo quy tắc **R6** ([`AGENTS.md`](../../AGENTS.md)), chỉ Agent **A0** tạo migration và sẽ tổng hợp đồng bộ thành migration `V2__...` chung cho Sprint 2 thay vì từng module tự tách file riêng.
 
 ---

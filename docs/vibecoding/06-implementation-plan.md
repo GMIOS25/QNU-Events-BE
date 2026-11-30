@@ -15,10 +15,10 @@
 | Mục | Trạng thái |
 |---|---|
 | **Sprint 1** (đến 20/11/2026) | ✅ **DONE** — 41/41 item theo Scrum doc: auth JWT + `auth_session`, event draft→preview→publish (+filter, `audienceClasses`, `eligible`), đăng ký nguyên tử đơn quota, QR động HMAC + attempts + `Idempotency-Key` + `/attendance/me`, `/me/history`, `audit_logs` bất biến, `GlobalExceptionHandler`/`ApiError`, fail-fast secret |
-| **Sprint 2** (`42`) | **23/11 → 06/12/2026** · 20 item · 87 SP · *đang diễn ra tại thời điểm soạn (30/11)* |
-| **Sprint 3** (`43`) | **07/12 → 20/12/2026** · 18 item · 85 SP |
-| **Migration** | `db/migration/` hiện **chỉ có `V1`** (đã kiểm tra). `V2__sprint2_core_extensions.sql` **chưa merge** ⇒ là **cổng chặn đầu tiên** của Sprint 2 |
-| **PR dở dang** | `#10` (QE-12), `#11` (QE-39), `#12` (QE-40) cần **rebase sau khi A0 merge `V2`**; mỗi PR phải **xóa** file `V2__event_pools.sql` riêng (vi phạm `R6`) |
+| **Sprint 2** (`42`) | **23/11 → 06/12/2026** · 20 Stories · **89 SP** · *đang chuẩn hóa tiền Sprint 2 (30/11)* |
+| **Sprint 3** (`43`) | **07/12 → 20/12/2026** · 18 Stories · **78 SP** |
+| **Migration** | `db/migration/` chuẩn bị hợp nhất **`V2__sprint2_core_extensions.sql` duy nhất (`QE-101`, A0)** — là **cổng chặn đầu tiên** của Sprint 2 |
+| **PR dở dang** | Các PR nháp cũ trước `30/11` (`BE #10/#11/#12/#53` và `QE-55`, `FE #20`) cần đóng hoặc làm mới trên `develop` sau khi `A0` (`QE-101`) hợp nhất `V2` (xóa mọi file `V2__*.sql` tự tạo vi phạm `R6`) |
 | **Stub** | `evidence/`, `appeal/` BE chỉ có `package-info.java`; FE chưa có `features/{evidence,appeal,admin,importer}` |
 
 ---
@@ -78,98 +78,98 @@ flowchart TD
 
 ## 4. Kế hoạch theo Phase
 
-> **Cột Agent** theo `AGENTS.md` §2 (A0 Cường · A1 Hoàng · A2 Dương · A3 Đan · A4 Khánh). **Cột Sprint** là *gợi ý bám Scrum doc*; QE-30 hiện **chưa gán sprint** — xem §6.
+> **Cột Agent** theo `AGENTS.md` §2 (A0 Cường · A1 Hoàng · A2 Dương · A3 Đan · A4 Khánh). Toàn bộ backlog Sprint 2 (`QE-101..104`, `QE-30`, `QE-60`) & Sprint 3 (`QE-48`, `QE-105`, `QE-23`...) đã đồng bộ 100% Story + Subtask trên Jira Board 4 (`30/11/2026`).
 
-### PHASE 1 — Cổng nền (A0) · *Sprint 2, tuần đầu — **chặn mọi phase khác***
+### PHASE 1 — Cổng nền (A0) · *Sprint 2 (`QE-101`), tuần đầu — **chặn mọi phase khác***
 
 | ID | Việc | Agent | Phụ thuộc | Sản phẩm bàn giao | Tiêu chí hoàn thành |
 |---|---|---|---|---|---|
-| 1.1 | Tạo **một** `V2__sprint2_core_extensions.sql` theo [`v2-schema-blueprint.md`](../Design/v2-schema-blueprint.md) + xử lý `GAP-01..06` đã được duyệt ([05 §9](05-backend-schema.md)) | A0 | — | File migration + cập nhật `erd.md` | Chạy Flyway trên DB sạch **và** trên DB đã có dữ liệu demo V1; `ddl-auto: validate` xanh; `-Pintegration` xanh; **không** sửa V1 |
-| 1.2 | Rebase PR `#10/#11/#12` lên `develop` sau `V2`; xóa `V2__event_pools.sql` rời | A0 phối hợp A1/A2 | 1.1 | PR cập nhật | Build xanh, không còn migration trùng |
-| 1.3 | `outbox` module: ghi `outbox_events` cùng giao dịch + `@Scheduled` poller `SKIP LOCKED` + DEAD_LETTER | A0 | 1.1 | `OutboxPublisher`, `OutboxPoller`, test | Test: lỗi worker không rollback nghiệp vụ; 2 poller không xử lý trùng; retry/backoff |
-| 1.4 | `EvidenceStoragePort` + `LocalPrivateFsEvidenceStorage` (UUID key, ngoài web root, chống path traversal) | A0 | — | Port + adapter + test | Không ghi ra ngoài thư mục gốc; `put/get/delete/exists`; thay adapter không đổi nghiệp vụ |
-| 1.5 | `ErrorCode` mở rộng đủ catalog [`error-codes.md`](../api/error-codes.md) (`CANCELLATION_CUTOFF_PASSED`, `GPS_OUT_OF_RANGE`, `INVALID_EVIDENCE_FILE`, `SESSION_EXPIRED`, …) | A0 | — | `common/ErrorCode.java` | Mỗi mã có test `ApiError` envelope; FE mirror |
-| 1.6 | **Contract Sprint 2** (`events` mở rộng enum `attendanceMethod`, pools, `PATCH /state`, cancel, registrations DELETE, calendar…) — đóng băng trước khi code | A1 + A2 + A3 + A4, A0 duyệt | — | `docs/api/sprint2-contract.md` `[Đề xuất tên]` | Mọi agent ký xác nhận trong PR; thay đổi sau đó phải ghi lý do |
-| 1.7 | FE nền: hợp nhất **design tokens** (`@theme` Tailwind 4), sửa lệch `Button/Field` (G-8/G-9), thêm component thiếu (`TextArea/Select/DateTimePicker/DataTable/ImageUploader`…), `ROLE_LABELS.CVHT`, trang 403/404 | A0 (+A1) | — | `src/components/` | `npm run lint/test/build` xanh; vitest cho component; axe/kiểm bàn phím cơ bản |
-| 1.8 | Cập nhật `.env.example` (khóa mới: Google allowlist, evidence dir, offline window) — **chỉ giá trị mẫu** | A0 | — | `.env.example` | Không bí mật thật |
+| 1.1 | Tạo **một** `V2__sprint2_core_extensions.sql` theo [`v2-schema-blueprint.md`](../Design/v2-schema-blueprint.md) (đã chốt toàn bộ GAP-01..10: `notifications`, `activity_category` 8 seed, `credential_tokens`, `appeals.assigned_role`, `events.title varchar(255)`) | A0 | — | File migration + cập nhật `erd.md` | Chạy Flyway trên DB sạch **và** trên DB đã có dữ liệu demo V1; `ddl-auto: validate` xanh; `-Pintegration` xanh; **không** sửa V1 |
+| 1.2 | Dọn PR nháp cũ (`#10/#11/#12/#53`, `QE-55`, FE `#20`): đóng hoặc làm lại sạch trên `develop` sau khi `QE-101` merge `V2`; xóa mọi `V2__*.sql` vi phạm `R6` | A0 phối hợp nhóm | 1.1 | Nhánh mới sạch trên `develop` | Build xanh, không còn migration trùng |
+| 1.3 | `outbox/` + `notification/`: `OutboxPublisher`, `@Scheduled` `OutboxPoller` `SKIP LOCKED` + `DEAD_LETTER`, `NotificationOutboxHandler`, `GET/PATCH /api/v1/me/notifications*` | A0 | 1.1 | `outbox/`, `notification/`, Unit + IT | Test: lỗi worker không rollback nghiệp vụ; 2 poller không xử lý trùng; chỉ đọc/sửa thông báo của chính mình |
+| 1.4 | `EvidenceStoragePort` + `LocalPrivateFsEvidenceStorage` (UUID key, ngoài web root, chống path traversal & symlink) | A0 | — | Port + adapter + test | Không ghi ra ngoài thư mục gốc; `put/get/delete/exists`; thay adapter không đổi nghiệp vụ |
+| 1.5 | `ErrorCode` mở rộng đủ catalog [`error-codes.md`](../api/error-codes.md) (+ `GPS_NOT_CONFIGURED`) & `GlobalExceptionHandler` (`DataIntegrityViolationException`) | A0 | — | `common/ErrorCode.java` + test | Mỗi mã có test `ApiError` envelope; FE mirror |
+| 1.6 | **Contract Sprint 2** — đã đóng băng tại [`docs/api/sprint2-contract.md`](../api/sprint2-contract.md) & mirror sang FE | A0 + nhóm | — | `docs/api/sprint2-contract.md` | Đồng bộ 100% BE ↔ FE trước khi mở PR tính năng |
+| 1.7 | Vá P0 sẵn có & FE nền (`QE-101`): `AttendanceService` dùng `TransactionTemplate`; gỡ `/api/v1/test*` khỏi `SecurityConfiguration`; CORS trace headers & `SESSION_EXPIRED`; `@ConditionalOnProperty` trên `DemoDataSeeder`; FE `Field` (`useId`), `client.ts` (`VITE_API_URL`, safe `401`), `AuthContext` (không lưu JWT thô vào `localStorage`) | A0 | — | PR 2 (`QE-101`) | Full BE `-Pintegration` + FE `lint && typecheck && test && build` xanh; test mới chứng minh P0 |
+| 1.8 | Cập nhật `.env.example` (Google allowlist, evidence dir, offline window) — **chỉ giá trị mẫu** | A0 | — | `.env.example` | Không bí mật thật |
 
-### PHASE 2 — Sự kiện (A1) · *Sprint 2*
+### PHASE 2 — Sự kiện (A1) · *Sprint 2 (`QE-12`, `QE-32`, `QE-102`) & Sprint 3 (`QE-75`, `QE-105`)*
 
 | ID | QE | Việc | Phụ thuộc | Tiêu chí hoàn thành / Test bắt buộc |
 |---|---|---|---|---|
-| 2.1 | QE-12, QE-38 | **Pools:** CRUD `event_pools` trong `EventUpsert`; `EventValidator` (`capacity≥1`, `Σ≤quotaTotal`, mandatory⇒`allowOverflow=false`, `scopeRef` LOP ∈ `org_class` ∧ ∈ audience — **C7**); `EventDetail` trả pools | 1.1, 1.6 | IT: tạo/sửa pool hợp lệ & mọi nhánh lỗi `400 VALIDATION_FAILED`; unit validator |
-| 2.2 | QE-65/UC013 | Mở rộng cấu hình điểm danh: `GPS` (tâm, bán kính 10–500, mặc định 50), `EVIDENCE` (`evidence_deadline ≥ close`, mặc định +24h), QR (10s/3s); publish **chặn cấu hình thiếu** | 2.1 | IT: publish thiếu tâm GPS/hạn Evidence bị từ chối; preview vô hiệu khi đổi |
-| 2.3 | QE-15, QE-32, UC008 | `PATCH /events/{id}/state` (`OPEN_REG/CLOSE_REG/OPEN_ATT/CLOSE_ATT`), `POST /events/{id}/cancel` (lý do 10–500, đóng 2 cổng, enqueue thông báo, **không no-show**), idempotent, audit | 1.1(GAP-01), 1.3 | IT: lặp thao tác trả trạng thái hiện tại; hủy giữ lịch sử; outbox có bản ghi; audit `before/after` |
-| 2.4 | UC005 `A-EVT-01` | Sửa sau publish: chỉ `title`,`description`,`quota_total`/capacity (≥ used); cấm giờ/địa điểm/audience (`409 VERSION_CONFLICT`); tăng sức chứa ⇒ **auto-promote** (gọi cổng service của registration, P3) | 2.1, P3.2 | IT: tăng capacity có WL ⇒ đôn đúng thứ tự cùng giao dịch; giảm `< used` bị chặn |
-| 2.5 | UC006 | Xóa **chỉ Draft** chưa đăng ký (xác nhận); `PUBLISHED` ⇒ hủy | — | IT: xóa lặp, sai trạng thái |
-| 2.6 | UC007 (**cần tạo Story Jira**) | `GET /events/calendar?view=WEEK|MONTH&from&to` + lọc theo phạm vi STUDENT/OWNER/CVHT; FE `/calendar` | — | IT: không trả sự kiện ngoài quyền kể cả gọi trực tiếp; sự kiện hủy được đánh dấu |
-| 2.7 | FE Event | Form pools (`PoolEditor`/`QuotaMeter`), cấu hình GPS/Evidence, dashboard Owner (O-04), hủy sự kiện, khóa trường sau publish | 2.1–2.5 | Vitest + Playwright luồng tạo→preview→publish→hủy; 320px |
+| 2.1 | QE-12, QE-38 | **Pools, danh mục & mở rộng DTO:** `GET /activity-categories`, CRUD `event_pools` trong `EventUpsert`, 4 trường tùy chọn `REQ-EVT-003`, nới validation `EventUpsert.title` `3–255` (+ `08-TC-EVT-007`), `EventDetail` trả pools | 1.1, 1.6 | IT: tạo/sửa pool hợp lệ & mọi nhánh lỗi `400 VALIDATION_FAILED`; unit validator |
+| 2.2 | QE-12, UC013 | Mở rộng cấu hình điểm danh: `GPS` (tâm, bán kính 10–500, mặc định 50), `EVIDENCE` (`evidence_deadline ≥ close`, mặc định +24h), QR (10s/3s); publish **chặn cấu hình thiếu** | 2.1 | IT: publish thiếu tâm GPS/hạn Evidence bị từ chối; preview vô hiệu khi đổi |
+| 2.3 | QE-32, UC008 | `PATCH /events/{id}/state` (`OPEN_REG/CLOSE_REG/OPEN_ATT/CLOSE_ATT/AUTO_ATT` với `OPEN_ATT`/`AUTO_ATT` chỉ hợp lệ trong `[attendance_open_at, attendance_close_at]`), `POST /events/{id}/cancel` (lý do 10–500, enqueue outbox, **không no-show**), idempotent, audit | 1.1, 1.3 | IT: lặp thao tác trả trạng thái hiện tại; chặn ngoài khung điểm danh; hủy giữ lịch sử; outbox có bản ghi; audit `before/after` |
+| 2.4 | QE-102, UC005 | Sửa sau publish (`A-EVT-01`): chỉ `title`,`description`,`quota_total`/capacity (≥ used); cấm giờ/địa điểm/audience (`409 VERSION_CONFLICT`); tăng sức chứa ⇒ **auto-promote**; vá dual-role `EventService` (`EVENT_OWNER + STUDENT`) | 2.1, P3.2 | IT: tăng capacity có WL ⇒ đôn đúng thứ tự cùng giao dịch; giảm `< used` bị chặn; user 2 role không mất góc nhìn SV |
+| 2.5 | QE-102, UC006 | Xóa **chỉ Draft** chưa đăng ký (xác nhận); `PUBLISHED` ⇒ hủy | — | IT: xóa lặp, sai trạng thái |
+| 2.6 | QE-105, UC007 | `GET /events/calendar?view=WEEK|MONTH&from&to` + lọc theo phạm vi STUDENT/OWNER/CVHT; FE `/calendar` | — | IT: không trả sự kiện ngoài quyền kể cả gọi trực tiếp; sự kiện hủy được đánh dấu |
+| 2.7 | FE Event | Form pools (`PoolEditor`/`QuotaMeter`), dropdown danh mục từ API, cấu hình GPS/Evidence, dashboard Owner (O-04), hủy sự kiện, khóa trường sau publish, cập nhật biên 255 ký tự | 2.1–2.5 | Vitest + Playwright luồng tạo→preview→publish→hủy; 320px |
 
 ### PHASE 3 — Đăng ký & Waiting List (A2, phối hợp A1) · *Sprint 2*
 
 | ID | QE | Việc | Phụ thuộc | Tiêu chí / Test bắt buộc |
 |---|---|---|---|---|
-| 3.1 | QE-39, UC010/012 | **Phân bổ theo pool** (quota-rules A1–A9): `claimSeat` nguyên tử, overflow, mandatory dừng đúng pool, quota tổng đầy ⇒ **WAITING_LIST (không 409)**, `wait_order` từ `next_wait_order`, `reserved_until`; query lớp 1 lần trước vòng lặp | 2.1 | Test C1 (tranh suất cuối ⇒ 1 REG + 1 WL), C4, C5, C6; `used ≤ capacity` không bao giờ vi phạm |
-| 3.2 | QE-40, UC011 | `DELETE /events/{id}/registrations/me`: `REGISTERED` chặn tại `now ≥ start−12h` (`409 CANCELLATION_CUTOFF_PASSED`), hoàn suất **đúng pool**; WL miễn mốc; **promote** `FOR UPDATE SKIP LOCKED` + re-check (ACTIVE/ban/scope), skip + audit; đăng ký lại sau `CANCELLED`; `Idempotency-Key` tùy chọn (`A-QE8-03`) | 3.1 | Test C2 (2 hủy song song ⇒ 2 người chờ **khác nhau**), C3 (đúng mốc bị chặn), tiếp tục đôn sau `registration_deadline` miễn trước `start−12h`; audit **ngoài** giao dịch giữ khóa (`A-QE8-01`) |
+| 3.1 | QE-39, UC010/012 | **Phân bổ theo pool** (quota-rules A1–A9): `claimSeat` nguyên tử, overflow, mandatory dừng đúng pool, quota tổng đầy ⇒ **WAITING_LIST (không 409)**, `wait_order` từ `next_wait_order`, `reserved_until`; query lớp 1 lần trước vòng lặp; vá `BUG-02` audit ngoài TX | 2.1 | Test C1 (tranh suất cuối ⇒ 1 REG + 1 WL), C4, C5, C6; `used ≤ capacity` không bao giờ vi phạm |
+| 3.2 | QE-40, UC011 | `DELETE /events/{id}/registrations/me`: `REGISTERED` chặn tại `now ≥ start−12h` (`409 CANCELLATION_CUTOFF_PASSED`), hoàn suất **đúng pool**; WL miễn mốc; **promote** `FOR UPDATE SKIP LOCKED` + re-check (ACTIVE/ban/scope), skip (`WAITLIST_PROMOTE_SKIPPED`) + promote (`WAITLIST_PROMOTED` + Outbox); đăng ký lại sau `CANCELLED` | 3.1 | Test C2 (2 hủy song song ⇒ 2 người chờ **khác nhau**), C3 (đúng mốc bị chặn), tiếp tục đôn sau `registration_deadline` miễn trước `start−12h`; audit **ngoài** giao dịch giữ khóa |
 | 3.3 | UC012 | `GET …/registrations/me` trả `status`, `waitOrder`, `poolId`; FE khối đăng ký theo bảng trạng thái ([03 §4.3](03-app-flow.md)) | 3.1 | Vitest các nhánh nút; Playwright double-click/F5 |
-| 3.4 | REG-019 | `GET /me/restrictions` (đọc) + banner FE (logic ban ghi ở P8) | P1 | Test hiển thị hạn |
+| 3.4 | QE-14 | `GET /me/restrictions` (đọc) + banner FE (logic ban ghi ở P8) | P1 | Test hiển thị hạn |
 
 ### PHASE 4 — Điểm danh Sprint 2 (A3, đồng sở hữu `evidence/` với A4) · *Sprint 2*
 
 | ID | QE | Việc | Phụ thuộc | Tiêu chí / Test bắt buộc |
 |---|---|---|---|---|
-| 4.1 | QE-54 | **Hardening attempts:** bỏ `REQUIRES_NEW` audit trong giao dịch nóng (`ARCH-A06`), `CheckInResult`, test đồng thời; **`payload_hash`** ⇒ `400` khi tái dùng key sai payload; trần 3 dùng chung `DYNAMIC_QR/GPS/OFFLINE_*` | 1.1 | Test attempts 0–4; 2 request cùng key ⇒ 1 kết quả; không connection lồng (test pool) |
-| 4.2 | QE-17, QE-55, UC016 | `POST /events/{id}/attendance/gps`: Haversine, bán kính theo sự kiện, `suspicious_flag` (**ngưỡng là cấu hình**, `TBD-ATT-03` Open), không auto-reject; FE `GeoPermissionPrompt` | 2.2, 4.1 | Test GPS tại **biên bán kính**, từ chối quyền, tọa độ NaN/ngoài miền; `422 GPS_OUT_OF_RANGE` `counted=true` |
-| 4.3 | QE-42, QE-18, UC017 | `POST …/attendance/evidence` (multipart): magic bytes JPEG/PNG, `<5MB` (`5.242.880`), lưu qua port ⇒ `attendances.PENDING` + `attendance_evidences`; cổng nộp theo `evidence_deadline`; QR/GPS `ACCEPTED` ghi đè `PENDING` ⇒ `REJECTED(SUPERSEDED_BY_ACCEPTED)` | 1.4, 4.1 | Test: ảnh giả mạo (đổi đuôi), đúng 5MB, hạn nộp; không tạo Pending khi sai; không URL công khai |
-| 4.4 | QE-19 | **Proxy:** A (được điểm danh), B (nộp), `is_proxy`, nhãn; luôn `PENDING`; cấm proxy qua QR/GPS | 4.3 | Test: không tự `ACCEPTED`; ghi đủ `submitted_by` |
-| 4.5 | QE-43, UC020 | **BCS duyệt:** hàng chờ theo `bcs_class_assignment`; Approve/Reject (lý do 1–255); chỉ 1 quyết định thắng (đồng thời); phục vụ ảnh qua BE `Cache-Control: private, no-store`; audit | 4.3, A0 phân công BCS | Test **2 reviewer đồng thời**, ngoài lớp ⇒ 403, hồ sơ đã quyết không đổi (`REV-005`) |
-| 4.6 | FE Attendance/Evidence | `AttendanceSlot` mở rộng (GPS/Evidence), `ImageUploader`, màn S-05, màn BCS B-01/B-02, `AttemptCounter` | 4.2–4.5 | Vitest + Playwright; 320px; bàn phím; trạng thái `Pending` **không** xanh |
+| 4.1 | QE-54 | **Hardening attempts:** giữ `TransactionTemplate` (A0 vá tại P1.7), `CheckInResult`, test đồng thời; **`payload_hash`** ⇒ `400` khi tái dùng key sai payload; trần 3 dùng chung `DYNAMIC_QR/GPS/OFFLINE_*` | 1.1, 1.7 | Test attempts 0–4; 2 request cùng key ⇒ 1 kết quả; không connection lồng |
+| 4.2 | QE-55, UC016 | `POST /events/{id}/attendance/gps`: Haversine, `409 GPS_NOT_CONFIGURED` nếu thiếu tọa độ, bán kính theo sự kiện (10–500m, mặc định 50m), `accuracyMeters > 100.0` ⇒ `suspicious_flag=true` (ẩn với SV, bỏ `isMocked` trên Web MVP); FE `GeoPermissionPrompt` | 2.2, 4.1 | Test GPS tại **biên bán kính**, thiếu tọa độ, `accuracy > 100m`, `422 GPS_OUT_OF_RANGE` `counted=true` |
+| 4.3 | QE-42, UC017 | `POST …/attendance/evidence` (multipart): magic bytes JPEG/PNG, `<5MB` (`5.242.880`), lưu qua `EvidenceStoragePort` ⇒ `attendances.PENDING` + `attendance_evidences`; cổng nộp theo `evidence_deadline`; QR/GPS `ACCEPTED` ghi đè `PENDING` ⇒ `REJECTED(SUPERSEDED_BY_ACCEPTED)` | 1.4, 4.1 | Test: ảnh giả mạo (đổi đuôi), đúng 5MB, hạn nộp; không tạo Pending khi sai; không URL công khai |
+| 4.4 | QE-19 | **Proxy:** A (được điểm danh), B (nộp), `is_proxy`, nhãn; luôn `PENDING`; cấm proxy qua QR/GPS | 4.3 | Test: không tự `ACCEPTED`; ghi đủ `submitted_by != student_id` |
+| 4.5 | QE-43, UC020 | **BCS duyệt:** hàng chờ theo `bcs_class_assignment`; Approve/Reject (lý do 1–255); chỉ 1 quyết định thắng (đồng thời); phục vụ ảnh qua BE `Cache-Control: private, no-store` (`QE-24`); audit | 4.3, `QE-103` | Test **2 reviewer đồng thời**, ngoài lớp ⇒ 403, hồ sơ đã quyết không đổi (`REV-005`) |
+| 4.6 | FE Attendance/Evidence | `AttendanceSlot` mở rộng (GPS/Evidence), `ImageUploader`, vá reuse `Idempotency-Key` & `EventQrPage`, màn BCS B-01/B-02, `AttemptCounter` | 4.2–4.5 | Vitest + Playwright; 320px; bàn phím; trạng thái `Pending` **không** xanh |
 
 ### PHASE 5 — Khiếu nại & Lịch sử (A4) · *Sprint 2*
 
 | ID | QE | Việc | Phụ thuộc | Tiêu chí / Test bắt buộc |
 |---|---|---|---|---|
-| 5.1 | QE-41 | Chốt công thức `T0`, `deadline_at` (R1: +5d; R2: +3d, trần 30d 23:59:59 GMT+7) + bảng `[Đề xuất]` `status/category` ([05 §9 GAP-03](05-backend-schema.md)) | 1.1 | Unit test tính hạn tại biên (ngày, múi giờ) |
-| 5.2 | QE-59, UC022/023 | `POST …/appeals` (R1), `POST /appeals/{id}/escalate` (R2); điều kiện (lý do bắt buộc, còn hạn, vòng 1 đã quyết, chưa có vòng 2); `GET /me/appeals` | 5.1, 4.x | IT: mọi nhánh từ chối của `REQ-REV-011/012` |
-| 5.3 | QE-60, UC024 | Hàng & quyết định: CVHT (R1, lớp cố vấn), OWNER (R2, quyết định cuối); chấp nhận ⇒ attendance→`ACCEPTED` + gỡ no-show (**chỉ OWNER**) **một giao dịch** + audit before/after; lặp ⇒ kết quả cũ; quá SLA chỉ cảnh báo | 5.2, `advisor_class_assignment` | Test rollback khi lỗi giữa chừng (`REV-019`); quyết định đồng thời; System Admin ⇒ 403 |
-| 5.4 | QE-58, QE-72, UC021 | Lịch sử mở rộng: Evidence `Pending/Rejected` + lý do, Appeal, **không** hiển thị Pending như Accepted; giữ phân trang/lọc | P4, 5.2 | Test projection; Vitest không crash khi reload/320px (xác nhận đã sửa lỗi evidence `TC-4.6-*`) |
-| 5.5 | FE Appeal | S-08, V-01/02, O-06, `Timeline`, `CountdownBadge` | 5.2–5.3 | Playwright luồng R1→R2 |
+| 5.1 | QE-41 | Công thức `T0`, `deadline_at` (R1: +5d; R2: +3d, trần 30d 23:59:59 GMT+7) + CHECK `status/category/assigned_role` từ `V2` | 1.1 | Unit test tính hạn tại biên (ngày, múi giờ) |
+| 5.2 | QE-59, UC022/023 | `POST …/appeals` (R1 — phân luồng `assigned_role = 'CVHT'` hoặc `'EVENT_OWNER'` cho `NO_SHOW_WAIVER`), `POST /appeals/{id}/escalate` (R2, cấm escalate `NO_SHOW_WAIVER`); `GET /me/appeals` | 5.1, 4.x | IT: mọi nhánh từ chối của `REQ-REV-011/012` và biên `NO_SHOW_WAIVER` |
+| 5.3 | QE-60, UC024 | Hàng & quyết định: CVHT (`assigned_role = 'CVHT'`, R1 lớp cố vấn), OWNER (`assigned_role = 'EVENT_OWNER'`, gồm R2 & `NO_SHOW_WAIVER` thẳng); CVHT chấp nhận ⇒ attendance→`ACCEPTED` + tự động gỡ `student_restrictions` sự kiện đó + thông báo `EVENT_OWNER` **trong một giao dịch** + audit before/after; lặp ⇒ kết quả cũ; quá SLA chỉ cảnh báo | 5.2, `advisor_class_assignment` | Test rollback khi lỗi giữa chừng (`REV-019`); quyết định đồng thời; System Admin ⇒ 403 |
+| 5.4 | QE-58, QE-72, UC021 | Lịch sử mở rộng: Evidence `Pending/Rejected` + lý do, Appeal, sửa KPI bỏ đếm `CANCELLED` & Asia/Ho_Chi_Minh, **không** hiển thị Pending như Accepted; giữ phân trang/lọc | P4, 5.2 | Test projection; Vitest không crash khi reload/320px |
+| 5.5 | FE Appeal | S-08, V-01/02, O-06, `Timeline`, `CountdownBadge` | 5.2–5.3 | Playwright luồng R1→R2 & `NO_SHOW_WAIVER` |
 
-### PHASE 6 — Dữ liệu nền (A2) · *Sprint 2 (QE-26, QE-62) / QE-45*
+### PHASE 6 — Dữ liệu nền (A2 & A1) · *Sprint 2 (`QE-104`, `QE-62`, `QE-103`)*
 
 | ID | QE | Việc | Tiêu chí / Test bắt buộc |
 |---|---|---|---|
-| 6.1 | QE-26, UC025/026 | `importer/`: Khoa → Ngành → CTĐT → Lớp (CSV/Excel), chỉ SYSTEM_ADMIN, lỗi cấp tệp `FILE_*`/cấp dòng `ROW_*`, `ImportReport` (tạo/cập nhật/không đổi/lỗi), cha–con cùng tệp không phụ thuộc thứ tự (`DATA-009`) | Test theo [`import-contract/samples/*`](../import-contract/samples/) (valid/invalid mỗi loại) |
-| 6.2 | QE-62, QE-45 | Import **Sinh viên** (profile QNU 45 cột & Template 12 cột): MSSV chuỗi (số 0 đầu), `allowClassTransfer=false`, mật khẩu tạm ngẫu nhiên/activation token **1 lần** + `must_change_password=true` (**không log/lộ mật khẩu**) | Test import lại idempotent; tiếng Việt có dấu; mã trùng; **P3: 3.000 dòng ≤ 60s `[Đề xuất]`** (đo, không giả định) |
-| 6.3 | UC026 (**cần tạo Story Jira**) | Gán **BCS/CVHT theo lớp** (`bcs_/advisor_class_assignment`) — API + màn M-03 | Test thu hồi (`revoked_at`) có hiệu lực ngay |
-| 6.4 | FE importer | M-02 (kéo-thả, tiến độ, `ImportReport`, tải báo cáo lỗi) | Vitest + Playwright |
+| 6.1 | QE-104, UC026 | `importer/` (`A2`): Khoa → Ngành → CTĐT → Lớp (CSV/Excel), chỉ SYSTEM_ADMIN, lỗi cấp tệp `FILE_*`/cấp dòng `ROW_*`, `ImportReport` (tạo/cập nhật/không đổi/lỗi), cha–con cùng tệp không phụ thuộc thứ tự (`DATA-009`) | Test theo [`import-contract/samples/*`](../import-contract/samples/) (valid/invalid mỗi loại) |
+| 6.2 | QE-62 | Import **Sinh viên** (`A2`, profile QNU 45 cột & Template 12 cột): MSSV chuỗi (số 0 đầu), `allowClassTransfer=false`, email cá nhân → `student_profile.personal_email`, tự sinh email QNU `<ten-khong-dau><mssv>@st.qnu.edu.vn` (+ cột `QnuEmail` tùy chọn `A-DATA-01`) | Test import lại idempotent; tiếng Việt NFC; mã trùng/QnuEmail trùng; P3: 3.000 dòng ≤ 60s (đo thật) |
+| 6.3 | QE-103, UC002 | Gán **BCS/CVHT theo lớp** (`A1` phối hợp `A0` — `bcs_/advisor_class_assignment`) — API + màn M-03 | Test chỉ `SYSTEM_ADMIN` gọi được; thu hồi (`revoked_at`) có hiệu lực ngay |
+| 6.4 | FE importer | M-02 (`A2`: kéo-thả, tiến độ, `ImportReport`, tải báo cáo lỗi) | Vitest + Playwright |
 
-### PHASE 7 — Xác thực & Quản trị tài khoản (A0) · *QE-30 chưa gán sprint; QE-35/73/74 ở Sprint 3*
+### PHASE 7 — Xác thực & Quản trị tài khoản (A0 & A1) · *Sprint 2 (`QE-30` A0) & Sprint 3 (`QE-35/73` A1, `QE-74` A0)*
 
 | ID | QE | Việc | Phụ thuộc | Tiêu chí / Test bắt buộc |
 |---|---|---|---|---|
-| 7.1 | QE-30 | `AuthService`: BCrypt match **trước** xét `LOCKED` (`A-AUTH-03`); lockout 5 sai/15 phút (`failed_login_attempts`,`locked_until`) + audit; thông báo chung; Refresh Token 7d cookie `HttpOnly; Secure; SameSite=Lax` (lưu SHA-256), CSRF, tối đa 5 phiên, `auth_version`, `SESSION_EXPIRED` | 1.1, 1.5 | `AuthIT`: không thể dò tài khoản (so sánh thông báo/thời gian), phiên cũ bị từ chối sau khóa/đổi quyền; FE bỏ `sessionStorage` cho refresh |
-| 7.2 | QE-73 | Cấp tài khoản SV từ import: activation/mật khẩu tạm, đổi mật khẩu bắt buộc, quên/đặt lại mật khẩu qua email QNU (**cần `GAP-06`** + kênh email = `TBD-NFR-05` Open ⇒ hỏi người) | 6.2, GAP-06 | Token dùng 1 lần, hết hạn, chỉ lưu hash |
-| 7.3 | QE-35, UC002 | Admin API: cấp/khóa/mở khóa/thu hồi vai trò + `unit_id` + **lý do** + audit + thu hồi phiên tức thì | 7.1 | Test: thao tác ngoài quyền/phạm vi sai ⇒ từ chối, không đổi; thu hồi không tự khôi phục |
-| 7.4 | QE-74, UC001 | Google OIDC: verify JWKS/`aud`/`exp`/`email_verified`; allowlist **khớp chính xác** `APP_GOOGLE_ALLOWED_DOMAINS`; map `email` + `google_sub`; `OAUTH_*` | 7.1; **`Q-AUTH-03` Open** (Client ID/Secret) | Test: miền con giả mạo (`evil.st.qnu.edu.vn`, `st.qnu.edu.vn.evil.com`) bị từ chối; chưa cấp ⇒ `OAUTH_ACCOUNT_NOT_PROVISIONED` |
-| 7.5 | FE auth | Google SSO, Quên MK, Đổi MK, session-timeout, RoleSwitcher, logout mobile (G-1/G-2/G-6) | 7.1–7.4 | Playwright; deep link `returnTo` |
+| 7.1 | QE-30 (`A0`, S2) | `AuthService`: BCrypt match **trước** xét `LOCKED` (`A-AUTH-03`); lockout 5 sai/15 phút (`failed_login_attempts`,`last_failed_at`,`locked_until`) + audit; Refresh Token 7d cookie `HttpOnly; Secure; SameSite=Lax` (lưu SHA-256), CSRF, tối đa 5 phiên, `auth_version`, `SESSION_EXPIRED` | 1.1, 1.5 | `AuthIT`: không thể dò tài khoản, phiên cũ bị từ chối sau khóa/đổi quyền; FE mở lại `"Lưu đăng nhập"` qua Refresh Cookie |
+| 7.2 | QE-73 (`A1`, S3) | Cấp tài khoản SV từ import: activation/mật khẩu tạm (`credential_tokens`), đổi mật khẩu bắt buộc, quên/đặt lại mật khẩu qua email QNU (**không lộ plaintext trong log, `R7`**) | 6.2, 7.1 | Token dùng 1 lần, hết hạn, chỉ lưu hash |
+| 7.3 | QE-35 (`A1`, S3), UC002 | Admin API: cấp/khóa/mở khóa/thu hồi 5 vai trò + `unit_id` + **lý do** + audit + thu hồi phiên tức thì (`auth_version + 1`) | 7.1 | Test: thao tác ngoài quyền/phạm vi sai ⇒ từ chối, không đổi; thu hồi không tự khôi phục |
+| 7.4 | QE-74 (`A0`, S3), UC001 | Google OIDC: verify JWKS/`aud`/`exp`/`email_verified`; allowlist **khớp chính xác** `APP_GOOGLE_ALLOWED_DOMAINS`; map `email` + `google_sub`; `OAUTH_*` | 7.1; **`Q-AUTH-03` Open** (Client ID/Secret) | Test: miền con giả mạo (`evil.st.qnu.edu.vn`, `st.qnu.edu.vn.evil.com`) bị từ chối; chưa cấp ⇒ `OAUTH_ACCOUNT_NOT_PROVISIONED` |
+| 7.5 | FE auth | Google SSO (`A0`), Quên/Đổi MK (`A1`), trang 403 `/unauthorized` (`A0`), RoleSwitcher (`A1`), logout mobile | 7.1–7.4 | Playwright; deep link `returnTo` |
 
 ### PHASE 8 — Offline & No-show (A3 / A2) · *Sprint 3*
 
 | ID | QE | Việc | Phụ thuộc | Tiêu chí / Test bắt buộc |
 |---|---|---|---|---|
-| 8.1 | QE-76, QE-77, UC019 | **Server sync:** `POST /attendance/sync` (batch, idempotent); verify HMAC/epoch hoặc Haversine; `allow_offline_sync`; `is_offline_late_sync`; `422 OFFLINE_SYNC_WINDOW_EXPIRED` (>24h); method `OFFLINE_QR/OFFLINE_GPS`; Evidence offline ⇒ `PENDING` | P4 | Test: mục bị sửa, token sai/tương lai, lùi đồng hồ client, **sync lặp**, đúng mốc 24h, ngoài mốc; counted đúng |
+| 8.1 | QE-33, QE-76, QE-77, QE-78, UC019 | **Server sync:** `POST /api/v1/events/{id}/attendance/offline-sync` (batch, idempotent); verify HMAC/epoch hoặc Haversine; `allow_offline_sync`; `is_offline_late_sync`; `422 OFFLINE_SYNC_WINDOW_EXPIRED` (>24h); method `OFFLINE_QR/OFFLINE_GPS`; Evidence offline ⇒ `PENDING` | P4 | Test: mục bị sửa, token sai/tương lai, lùi đồng hồ client, **sync lặp**, đúng mốc 24h, ngoài mốc; counted đúng |
 | 8.2 | QE-33, QE-78 | **Client queue:** IndexedDB theo `userId`, ghi thành công mới hiện "Chờ đồng bộ", sync ≤ 10s khi online, **không prefetch**; `OfflineQueueBar`; xử lý mục bị từ chối | 8.1 | Vitest (fake-indexeddb) + Playwright offline/online; đóng–mở app còn mục; đổi tài khoản không lẫn |
-| 8.3 | QE-14, UC014 | **Job no-show** (`@Scheduled`+outbox): điều kiện `MAX(close+24h, COALESCE(evidence_deadline, close))`; loại trừ (hủy sự kiện, WL, đã hủy, Evidence `PENDING`, Appeal R1 mở); ban `MAX(current, now+7d)`; audit; **idempotent**; đăng ký bị ban ⇒ `403 STUDENT_PENALIZED` | P3, P5 | Test với dữ liệu có Pending/offline chưa giải quyết/Cancelled/WL (`NFR-SAFE-002`); chạy lại không nhân đôi ban; **chỉ bật chế tài thật sau khi test xanh** |
+| 8.3 | QE-14, UC014 | **Job no-show** (`@Scheduled`+outbox, dùng `events.noshow_processed`): điều kiện `MAX(close+24h, COALESCE(evidence_deadline, close))`; loại trừ (hủy sự kiện, WL, đã hủy, Evidence `PENDING`, Appeal R1 mở); ban `MAX(current, now+7d)` + `POST /restrictions/{id}/lift`; audit; **idempotent**; đăng ký bị ban ⇒ `403 STUDENT_PENALIZED` | P3, P5 | Test với dữ liệu có Pending/offline chưa giải quyết/Cancelled/WL (`NFR-SAFE-002`); chạy lại không nhân đôi ban |
 
-### PHASE 9 — Báo cáo & Vận hành dữ liệu (A4 / A2 / A0) · *Sprint 3*
+### PHASE 9 — Báo cáo & Vận hành dữ liệu (A2 / A4 / A0) · *Sprint 3*
 
 | ID | QE | Việc | Tiêu chí / Test bắt buộc |
 |---|---|---|---|
-| 9.1 | QE-34, QE-63, UC027 | **Export** CSV (UTF-8)/Excel: phạm vi quyền, lọc ở server, số dòng khớp, cột tối thiểu, chống **formula injection**, không ảnh/URL; tập rỗng theo chính sách (**`TBD-DATA-02` Open ⇒ hỏi người**) | Test payload `=cmd|…`, tiếng Việt, MSSV số 0 đầu, export ngoài phạm vi ⇒ 403; P3 ≤ 30s `[Đề xuất]` |
-| 9.2 | QE-47, QE-24, QE-48, UC029 | **Retention:** 150d từ `end_at`, loại trừ Appeal mở, backup + **đọc lại xác minh** trước xóa, lỗi ⇒ giữ nguyên + alert, idempotent | Test: backup thiếu/hỏng, job bị ngắt & chạy lại, Appeal mở |
-| 9.3 | QE-23, QE-61, UC028 | API & UI tra cứu `audit_logs` (SYSTEM_ADMIN): lọc, phân trang, `before/after` | Test: người khác ⇒ 403; không UPDATE/DELETE |
-| 9.4 | Thông báo | Hiển thị thông báo trong ứng dụng (cần `GAP-04`/AS-02 được duyệt) | Mục tiêu ≥95% ≤60s `[Đề xuất]` |
+| 9.1 | QE-63, UC027 | **Export** CSV (UTF-8)/Excel (`A2`): phạm vi quyền, lọc ở server, số dòng khớp, cột tối thiểu, chống **formula injection**, không ảnh/URL; tập rỗng theo chính sách (**`TBD-DATA-02` Open ⇒ hỏi người**) | Test payload `=cmd|…`, tiếng Việt, MSSV số 0 đầu, export ngoài phạm vi ⇒ 403; P3 ≤ 30s `[Đề xuất]` |
+| 9.2 | QE-47, QE-24, QE-48, UC029 | **Retention & Backup** (`A4`): 150d từ `end_at`, loại trừ Appeal mở, backup + **đọc lại xác minh** trước xóa, lỗi ⇒ giữ nguyên + alert, idempotent; diễn tập Backup/Restore RPO ≤ 15p / RTO ≤ 4h | Test: backup thiếu/hỏng, job bị ngắt & chạy lại, Appeal mở |
+| 9.3 | QE-23, QE-61, UC028 | API & UI tra cứu `audit_logs` (`A4`, `SYSTEM_ADMIN`): lọc, phân trang, `before/after` | Test: người khác ⇒ 403; không UPDATE/DELETE |
+| 9.4 | QE-101 (`A0`, S2) | Thông báo trong ứng dụng đã sẵn sàng qua bảng `notifications` + `NotificationOutboxHandler` + API `/api/v1/me/notifications*` | IT chứng minh `Outbox` ghi `notifications` và user chỉ đọc/đánh dấu của mình |
 
 ### PHASE 10 — Chất lượng & Phát hành (A0 + cả nhóm) · *cuối Sprint 3*
 
@@ -209,20 +209,20 @@ Công cụ: JUnit/IT (`-Pintegration`, PostgreSQL 17), Bruno, Vitest, Playwright
 
 | # | Vấn đề | Loại | Hành động |
 |---|---|---|---|
-| R-1 | **`V2` chưa merge** trong khi Sprint 2 đã chạy (từ 23/11) — chặn P2–P8 | Rủi ro lịch | A0 ưu tiên số 1; các agent làm phần không phụ thuộc DB mới (FE component, contract, validator thuần) trong lúc chờ |
-| R-2 | **QE-30 (Auth hardening, 5 SP) chưa gán Sprint** nhưng `QE-73/74/35` & FE refresh phụ thuộc | Lập kế hoạch | Đề xuất kéo vào Sprint 2/3 ngay; **người quyết định** |
-| R-3 | **UC005, UC006, UC007, UC026** chưa có Story Jira riêng | Quản trị Jira | Tạo Story theo `R10` (lô ≤10, ghi `jira-change-log.md`) |
-| R-4 | **GAP-01…06** (blueprint V2) | Thiết kế | A0 + nhóm duyệt; ghi `decisions.md` (Assumption) |
+| R-1 | **Tiến độ V2 (`QE-101`)** | Rủi ro lịch | A0 hợp nhất `V2__sprint2_core_extensions.sql` thống nhất trước (`PR 2`); mọi PR nháp cũ làm mới trên `develop` sạch |
+| R-2 | **`QE-30` (Auth hardening, 5 SP)** | Đã xử lý | Đã kéo `QE-30` vào **Sprint 2 (`42`)** làm tiền đề cho `QE-73/74/35` & FE Refresh Cookie |
+| R-3 | **`UC005, UC006, UC007, UC026`** | Đã xử lý | Đã tạo đủ Stories **`QE-102`, `QE-103`, `QE-104`, `QE-105`** trên Jira Board 4 (`30/11/2026`) |
+| R-4 | **`GAP-01..10` (`V2` blueprint)** | Đã đóng | Đã duyệt & đóng hoàn toàn trong [`v2-schema-blueprint.md`](../Design/v2-schema-blueprint.md) và [`decisions.md`](../decisions.md) (`30/11/2026`) |
 | R-5 | `Q-AUTH-03` Google Cloud Console/Client ID chưa có | Hạ tầng | **Dừng & hỏi** trước 7.4 (`R12`) |
-| R-6 | `TBD-NFR-05` kênh thông báo/email chưa chốt | Quyết định | Mặc định chỉ trong ứng dụng; reset mật khẩu qua email cần quyết định |
-| R-7 | `TBD-ATT-03` ngưỡng GPS suspicious; `TBD-DATA-02` cột export | Điều chỉnh thực địa | Đặt cấu hình, **không hard-code**; chốt khi chạy thử |
+| R-6 | `TBD-NFR-05` kênh thông báo ngoài (Email/Push) chưa chốt | Quyết định | In-app notifications (`notifications` + `Outbox`) đã dựng ở `QE-101`; reset MK qua email chốt ở `QE-73` |
+| R-7 | `TBD-ATT-03` tinh chỉnh vận tốc GPS suspicious (`accuracy > 100.0 m` đã chốt ở `A-QE55-02`); `TBD-DATA-02` cột export | Điều chỉnh thực địa | Đặt cấu hình qua `application.yml`, **không hard-code** |
 | R-8 | `TBD-NFR-01..04` ngưỡng hiệu năng/uptime/ma trận thiết bị chưa phê duyệt | Nghiệm thu | Chỉ báo "đạt" sau khi chốt + có số đo thật |
 | R-9 | `TBD-SEC-03/04` pháp lý dữ liệu cá nhân, MFA quản trị | Pháp lý | **Cổng chặn** trước khi dùng dữ liệu thật |
-| R-10 | Mâu thuẫn **C-1** độ dài tên sự kiện (3–200 vs 5–255) | Thiết kế | Quyết định; nếu đổi ⇒ migration A0 + contract |
-| R-11 | Figma chưa có thiết kế cho phần lớn màn S2–S3 (G-7) | Thiết kế | Người phụ trách UI bổ sung; agent **không tự bịa Figma** |
-| R-12 | Lỗi UI từng ghi nhận ở test evidence S1 (`TC-4.6-*`, `TC-4.3-23`) — chưa xác nhận đã sửa hết | Chất lượng | Chạy lại các TC liên quan trước khi mở rộng History/Events |
-| R-13 | Tải đột biến P1: pool Hikari mặc định 30; `REQUIRES_NEW` lồng | Hiệu năng | 4.1 + đo bằng JMeter |
-| R-14 | Phụ thuộc Google Fonts (mạng ngoài) trong hội trường | UX | Cân nhắc tự host Inter |
+| R-10 | Độ dài tên sự kiện (`C-1`) | Đã đóng | Đã chốt **`3–255` ký tự** (`A-EVT-05`: `V2` mở cột ở `QE-101`, `EventUpsert`/FE mở ở `QE-12`) |
+| R-11 | Figma chưa có thiết kế cho phần lớn màn S2–S3 (G-7) | Thiết kế | Người phụ trách UI bổ sung (`HX4313AoLQX4zNidDz2Ixo`); agent **không tự bịa Figma** |
+| R-12 | Lỗi UI từng ghi nhận ở test evidence S1 (`TC-4.6-*`, `TC-4.3-23`) — đã xử lý trước mở rộng | Chất lượng | `HistoryPage` reload & responsive đã xanh `45/45` Vitest |
+| R-13 | Tải đột biến P1: pool Hikari & `REQUIRES_NEW` lồng | Đã vá (`1.7`) | `AttendanceService` dùng `TransactionTemplate` ở `QE-101`; đo thêm tải bằng JMeter ở `QE-46` |
+| R-14 | Phụ thuộc Google Fonts (mạng ngoài) trong hội trường | UX | Cân nhắc tự host font nếu cần offline UI |
 
 ---
 

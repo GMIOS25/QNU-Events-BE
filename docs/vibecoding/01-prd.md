@@ -53,8 +53,8 @@ Một tài khoản có thể giữ **nhiều vai trò** (bảng `user_role`); m�
 |---|---|---|---|---|---|
 | **Sinh viên** `STUDENT` | ~3.000 SV của khoa | Không đều; **đột biến** khi mở đăng ký / mở điểm danh; chủ yếu điện thoại | Tìm & đăng ký sự kiện, hủy đúng hạn, theo dõi Waiting List, điểm danh, nộp minh chứng, xem lịch sử, khiếu nại | **Chỉ dữ liệu của chính mình** | Xem điểm danh/ảnh của người khác; tự sửa trạng thái |
 | **Ban cán sự** `CLASS_REPRESENTATIVE` (BCS) | Lớp trưởng/lớp phó | Định kỳ sau sự kiện có Evidence | Duyệt/từ chối ảnh minh chứng (Approve/Reject + lý do ≤ 255 ký tự) | **Chỉ lớp được phân công** (`bcs_class_assignment`) | Xem lớp khác; xử lý khiếu nại |
-| **Ban tổ chức** `EVENT_OWNER` | Đoàn trường, Hội SV, BCN khoa, CLB được ủy quyền | Thường xuyên | Tạo/sửa/preview/publish/hủy sự kiện, cấu hình quota & điểm danh, mở/đóng cổng, xuất báo cáo, **giải quyết phúc khảo vòng 2 (quyết định cuối)**, gỡ chế tài no-show | Sự kiện trong `unit_id` của mình | Quản trị tài khoản; duyệt Evidence |
-| **Cố vấn học tập** `CVHT` *(vai trò thứ 5, mới ở V2)* | Giảng viên cố vấn | Theo đợt khi có khiếu nại | Tiếp nhận & quyết định **khiếu nại vòng 1** (hạn 5 ngày lịch) | Lớp cố vấn (`advisor_class_assignment`) | Duyệt Evidence; xử lý vòng 2 |
+| **Ban tổ chức** `EVENT_OWNER` | Đoàn trường, Hội SV, BCN khoa, CLB được ủy quyền | Thường xuyên | Tạo/sửa/preview/publish/hủy sự kiện, cấu hình quota & điểm danh, mở/đóng cổng, xuất báo cáo, **giải quyết phúc khảo vòng 2 & đơn `NO_SHOW_WAIVER` (quyết định cuối)**, gỡ chế tài no-show | Sự kiện trong `unit_id` của mình | Quản trị tài khoản; duyệt Evidence |
+| **Cố vấn học tập** `CVHT` *(vai trò thứ 5, mới ở V2)* | Giảng viên cố vấn | Theo đợt khi có khiếu nại | Tiếp nhận & quyết định **khiếu nại vòng 1** cho đơn chứng minh có tham gia (hạn 5 ngày lịch; nếu `ACCEPTED` tự động cập nhật `attendances` & gỡ chế tài sự kiện đó + thông báo `EVENT_OWNER`) | Lớp cố vấn (`advisor_class_assignment`) | Duyệt Evidence; xử lý vòng 2 & `NO_SHOW_WAIVER` |
 | **Quản trị hệ thống** `SYSTEM_ADMIN` | Đội kỹ thuật | Theo nhu cầu | Cấp/khóa/thu hồi tài khoản & quyền, **import dữ liệu nền**, cấu hình hệ thống, tra audit, giám sát retention | Toàn hệ thống (kỹ thuật) | **Không** duyệt Evidence/Appeal, không là người quyết định nghiệp vụ (`NFR-SEC-002`) |
 
 > **Phân cấp thẩm quyền 3 tầng (`D-2`, `REQ-REV-014`):** BCS (Evidence) → CVHT (Khiếu nại vòng 1) → EVENT_OWNER (Phúc khảo vòng 2 — quyết định cuối). Người ngoài phạm vi nhận `403 FORBIDDEN`.
@@ -112,12 +112,12 @@ Một tài khoản có thể giữ **nhiều vai trò** (bảng `user_role`); m�
 
 | ID | Là… | Tôi muốn… | Tiêu chí chấp nhận chính | UC / REQ |
 |---|---|---|---|---|
-| US-07 | Event Owner | tạo sự kiện **Draft** | Tên 5–255 ký tự*, thời gian bắt đầu < kết thúc & ở tương lai, địa điểm, audience, `quota_total`, hạn đăng ký, cơ chế điểm danh, loại hoạt động & điểm; trường tùy chọn (banner, phí, đơn vị hiển thị, điều kiện) có thể trống; Draft **không hiện** với sinh viên. *(\*Hợp đồng S1 hiện giới hạn 3–200 ký tự — xem §10, mâu thuẫn A-01.)* | UC004 · EVT-001..004 |
+| US-07 | Event Owner | tạo sự kiện **Draft** | Tên **3–255 ký tự** *(đã chốt chuẩn hóa tiền Sprint 2, `A-EVT-05`)*, thời gian bắt đầu < kết thúc & ở tương lai, địa điểm, audience, `quota_total`, hạn đăng ký, cơ chế điểm danh, loại hoạt động (chọn từ 8 danh mục `activity_category`) & điểm; trường tùy chọn (banner, phí, đơn vị hiển thị, điều kiện) có thể trống; Draft **không hiện** với sinh viên | UC004 · EVT-001..004 |
 | US-08 | Event Owner | cấu hình audience + **quota nhiều tầng** | `Σ capacity ≤ quota_total`; mỗi pool `capacity ≥ 1`; `1 seat = 1 pool`; pool `is_mandatory` ⇒ `allow_overflow=false`; `scopeRef` LOP phải tồn tại trong `org_class` (case C7) → sai thì `400 VALIDATION_FAILED` | UC013 · EVT-005/006 |
 | US-09 | Event Owner | chọn cơ chế điểm danh | QR: chu kỳ 10s/grace 3s mặc định; GPS: tâm + bán kính **10–500 m (mặc định 50 m)** + cửa sổ; Evidence: bắt buộc `evidence_deadline ≥ attendance_close_at` (mặc định +24h) trước khi publish | UC013 · EVT-007..010 |
 | US-10 | Event Owner | **Xem trước** rồi xuất bản | Chỉ publish khi đã preview **đúng phiên bản hiện tại** (`PREVIEW_REQUIRED`/`PREVIEW_OUTDATED`); publish lặp trả trạng thái hiện tại; không có duyệt cấp 2 | UC004 · EVT-011..013, 022 |
 | US-11 | Event Owner | sửa sự kiện đã publish theo chính sách | Có đăng ký: chỉ sửa `title`, `description` và **tăng/giảm** `quota_total`/capacity (≥ `used`, `Σ ≤ total`; tăng sức chứa ⇒ auto-promote cùng giao dịch); cấm đổi giờ/địa điểm/audience (`409 VERSION_CONFLICT`); lệch `version` → từ chối, không ghi đè âm thầm | UC005 · EVT-014 · `A-EVT-01` |
-| US-12 | Event Owner | mở/đóng đăng ký & điểm danh | `OPEN_REG/CLOSE_REG/OPEN_ATT/CLOSE_ATT`; đóng không xóa Registered/Waiting List/Accepted/Pending; lặp lại trả trạng thái hiện tại | UC008 · EVT-016..019 |
+| US-12 | Event Owner | mở/đóng đăng ký & điểm danh | `OPEN_REG/CLOSE_REG/OPEN_ATT/CLOSE_ATT/AUTO_ATT` (`OPEN_ATT`/`AUTO_ATT` chỉ hợp lệ trong `[attendance_open_at, attendance_close_at]`, không nới mốc +24h); đóng không xóa Registered/Waiting List/Accepted/Pending; lặp lại trả trạng thái hiện tại | UC008 · EVT-016..019 · `A-EVT-04` |
 | US-13 | Event Owner | **hủy** sự kiện | Lý do bắt buộc **10–500 ký tự** + xác nhận; → `CANCELLED`, đóng 2 cổng, thông báo SV `REGISTERED`/`WAITING_LIST`, **không phạt no-show**, giữ lịch sử | UC008 · EVT-020/024 |
 | US-14 | Event Owner | xóa **Draft** chưa có đăng ký | Có hộp xác nhận; trạng thái khác không xóa (`PUBLISHED` → hủy) | UC006 · EVT-015 |
 | US-15 | Mọi người dùng đã đăng nhập | xem lịch tuần/tháng | Lọc theo phạm vi: STUDENT thấy `PUBLISHED` đúng lớp; EVENT_OWNER thấy sự kiện mình quản lý; CVHT thấy các lớp phụ trách; sự kiện đã hủy được đánh dấu, không có nút đăng ký | UC007 · EVT-021 |
@@ -151,9 +151,9 @@ Một tài khoản có thể giữ **nhiều vai trò** (bảng `user_role`); m�
 |---|---|---|---|---|
 | US-29 | BCS | duyệt/từ chối Evidence của lớp | Thấy họ tên SV, sự kiện, ảnh, thời điểm nộp; Approve → `ACCEPTED`; Reject bắt buộc lý do **≤ 255 ký tự**; chỉ lớp được giao; nhiều người duyệt đồng thời ⇒ chỉ 1 quyết định có hiệu lực; không ghi đè hồ sơ đã quyết | UC020 · REV-001..007 |
 | US-30 | Sinh viên | xem **lịch sử** của mình | Hiển thị riêng **trạng thái đăng ký** và **trạng thái điểm danh**; `Pending`/`Chờ đồng bộ` không bao giờ hiện như Accepted; có lý do bị từ chối; phân trang & bộ lọc | UC021 · REV-008/009 |
-| US-31 | Sinh viên | gửi **khiếu nại vòng 1** | Lý do bắt buộc + minh chứng bổ sung tùy chọn; hạn **5 ngày lịch** từ `T0` (`reviewed_at` / `attendance_close_at` / thời điểm no-show); CVHT của lớp quyết định | UC022 · REV-010/011/014 |
-| US-32 | Sinh viên | gửi **phúc khảo vòng 2** | Chỉ khi vòng 1 đã có quyết định, chưa có vòng 2, còn hạn **3 ngày lịch**; trần tổng **30 ngày** từ `T0` (23:59:59 GMT+7) | UC023 · REV-012 |
-| US-33 | CVHT / Event Owner | quyết định khiếu nại | Xem được sự kiện/đăng ký/điểm danh/minh chứng/lịch sử liên quan; chấp nhận ⇒ attendance → `ACCEPTED` + gỡ/điều chỉnh no-show (**chỉ EVENT_OWNER gỡ chế tài**), commit nhất quán hoặc rollback; lưu riêng từng vòng; lặp lại trả kết quả cũ; **quá SLA chỉ cảnh báo, không tự duyệt/từ chối** | UC024 · REV-015..021 · `D-9` |
+| US-31 | Sinh viên | gửi **khiếu nại vòng 1** | Lý do bắt buộc + minh chứng bổ sung tùy chọn; hạn **5 ngày lịch** từ `T0` (`reviewed_at` / `attendance_close_at` / thời điểm no-show); đơn chứng minh có tham gia tới **CVHT** lớp; đơn `NO_SHOW_WAIVER` tuyến thẳng **EVENT_OWNER** (`A-REV-02`) | UC022 · REV-010/011/014 |
+| US-32 | Sinh viên | gửi **phúc khảo vòng 2** | Chỉ khi vòng 1 đã do **CVHT** quyết định, chưa có vòng 2 (cấm escalate `NO_SHOW_WAIVER`), còn hạn **3 ngày lịch**; trần tổng **30 ngày** từ `T0` (23:59:59 GMT+7) | UC023 · REV-012 |
+| US-33 | CVHT / Event Owner | quyết định khiếu nại | Xem được sự kiện/đăng ký/điểm danh/minh chứng/lịch sử liên quan; CVHT chấp nhận đơn có tham gia ⇒ attendance → `ACCEPTED` + tự động gỡ `student_restrictions` sự kiện đó + thông báo `EVENT_OWNER`; `NO_SHOW_WAIVER` tuyến thẳng `EVENT_OWNER` (`round=1`); commit nhất quán hoặc rollback; lặp lại trả kết quả cũ; **quá SLA chỉ cảnh báo, không tự duyệt/từ chối** | UC024 · REV-015..021 · `D-9` · `A-REV-02` |
 
 ### 5.6 Dữ liệu nền, báo cáo, kiểm toán (F6)
 
@@ -268,19 +268,19 @@ Một tài khoản có thể giữ **nhiều vai trò** (bảng `user_role`); m�
 | ID | Giả định | Lý do | Tác động nếu sai |
 |---|---|---|---|
 | AS-01 | Mã `US-xx` ở §5 là ID nội bộ của bộ tài liệu này, **không** trùng `US 1.1–5.x` trong Proposal/Jira | Proposal/Backlog dùng mã khác chưa đối chiếu hết | Đổi mã khi đồng bộ Jira |
-| AS-02 | Thông báo MVP = **thông báo trong ứng dụng** dựa trên `outbox_events`; chưa có bảng `notifications` trong `V2` blueprint | Blueprint chưa định nghĩa; `TBD-NFR-05` còn Open | Cần thêm bảng/endpoint — **chỉ A0 được tạo migration (R6)** |
-| AS-03 | Màn hình lịch (UC007) là một trang riêng `/calendar` dùng chung component lịch | SRS chỉ nêu "tuần/tháng", không rõ UI | Điều chỉnh khi có Figma |
-| AS-04 | Người nhiều vai trò dùng **bộ chuyển vai trò** trên shell | Figma chưa có (ghi nhận trong `mvp-architecture-and-boundaries.md` §3.3) | Thay đổi điều hướng |
+| AS-02 | Thông báo MVP = **thông báo trong ứng dụng** qua bảng `notifications` (`GET/PATCH /api/v1/me/notifications*`) nhận đẩy từ `outbox_events`; kênh ngoài (Email/Push) còn giữ ở `TBD-NFR-05` | Đã chốt & dựng ở `QE-101` (Sprint 2) — chỉ `A0` tạo migration (`R6`) | `APPROVED (30/11/2026)` |
+| AS-03 | Màn hình lịch (UC007) là một trang riêng `/calendar` dùng chung component lịch (`QE-105`) | SRS chỉ nêu "tuần/tháng", không rõ UI | Điều chỉnh khi có Figma |
+| AS-04 | Người nhiều vai trò dùng **bộ chuyển vai trò** trên shell (`QE-102`) | Figma chưa có (ghi nhận trong `mvp-architecture-and-boundaries.md` §3.3) | Thay đổi điều hướng |
 | AS-05 | Export Excel dùng Apache POI; cột/thứ tự chốt ở `QE-63` (S3) | `TBD-DATA-02` còn Open | Đổi mẫu tệp |
 
-### 10.2 Mâu thuẫn cần xử lý khi xây (đã quan sát)
+### 10.2 Mâu thuẫn đã chuẩn hóa (`SRS v1.2`, `30/11/2026`)
 
-| # | Mâu thuẫn | Nguồn | Hướng xử lý đề xuất |
+| # | Mâu thuẫn | Nguồn | Trạng thái xử lý |
 |---|---|---|---|
-| C-1 | Tên sự kiện: SRS UC004 = **5–255** ký tự; hợp đồng Sprint 1/ERD = **3–200** | `sprint1-contract.md`, `erd.md` vs SRS | Chốt giá trị cuối; nếu theo SRS cần migration mở rộng cột (**A0**) |
+| C-1 | Tên sự kiện: SRS cũ 5–255 vs Sprint 1 `3–200` | `sprint1-contract.md`, `erd.md` vs `SRS` | **Đã chốt `3–255`** (`A-EVT-05`: `V2` mở `varchar(255)` ở `QE-101`, `EventUpsert`/FE mở tại `QE-12`) |
 | C-2 | Thời gian sự kiện "ở tương lai" (UC004) vs preview/test với dữ liệu mẫu | SRS | Server kiểm tra khi tạo/sửa `DRAFT`, giữ nguyên hành vi hiện có |
 | C-3 | SRS "Admin/Event Owner" gộp tên; code/DB dùng `EVENT_OWNER`, `SYSTEM_ADMIN` tách biệt | SRS vs V1 | Dùng mã vai trò trong code, ghi chú thuật ngữ |
-| C-4 | `EventUpsert.attendanceMethod` hiện chỉ `"DYNAMIC_QR"` | `sprint1-contract.md` | Mở rộng enum `GPS`, `EVIDENCE` ở Sprint 2 (contract v2) |
+| C-4 | `EventUpsert.attendanceMethod` ở Sprint 1 chỉ `"DYNAMIC_QR"` | `sprint1-contract.md` vs [`sprint2-contract.md`](../api/sprint2-contract.md) | Mở rộng enum `GPS`, `EVIDENCE` trong `sprint2-contract.md` (`QE-12` / `QE-55` / `QE-42`) |
 
 ### 10.3 Điểm mở còn giữ (SRS Appendix C — không tự quyết)
 
@@ -294,8 +294,8 @@ Một tài khoản có thể giữ **nhiều vai trò** (bảng `user_role`); m�
 
 | Mốc | Thời gian | Nội dung chính | Trạng thái |
 |---|---|---|---|
-| **Sprint 1** | đến 20/11/2026 | Lát cắt dọc nền: auth JWT, event CRUD/preview/publish, đăng ký atomic, QR động, `/history`, audit | ✅ DONE (41/41 item) |
-| **Sprint 2** (`42`) | 23/11 → 06/12/2026 · 20 item · 87 SP | Quota pools, Waiting List, hủy+đôn, GPS, Evidence, Proxy, BCS duyệt, khiếu nại 2 vòng, Import SV CSV, lifecycle | 🔲 Kế hoạch |
-| **Sprint 3** (`43`) | 07/12 → 20/12/2026 · 18 item · 85 SP | Offline & Sync, No-show, Google OAuth + quản trị tài khoản, Export, Retention, tải cao, Staging/CI-CD | 🔲 Kế hoạch |
+| **Sprint 1** | đến 20/11/2026 | Lát cắt dọc nền: auth JWT, event CRUD/preview/publish, đăng ký atomic, QR động, `/history`, audit | ✅ DONE (42/42 item, 100 SP, đóng 30/11) |
+| **Sprint 2** (`42`) | 23/11 → 06/12/2026 · 20 Stories · 89 SP | V2/Outbox/Notifications, RBAC 5 roles (`QE-30`), Quota pools, Waiting List, hủy+đôn, GPS, Evidence, Proxy, BCS duyệt, khiếu nại 2 vòng, Import SV & tổ chức, lifecycle | 🔲 Đang chạy |
+| **Sprint 3** (`43`) | 07/12 → 20/12/2026 · 18 Stories · 78 SP | Offline & Sync, No-show, Google OAuth + quản trị tài khoản, Lịch tuần/tháng, Export, Audit Logs UI, Retention, tải cao, Staging/CI-CD | 🔲 Kế hoạch |
 
 Chi tiết tác vụ, phụ thuộc và Definition of Done: [06 · Implementation Plan](06-implementation-plan.md).

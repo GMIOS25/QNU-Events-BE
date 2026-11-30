@@ -46,7 +46,7 @@
 # Chạy toàn bộ Unit test + Integration test (cần PostgreSQL 17 đang chạy)
 .\mvnw.cmd -B -ntp verify -Pintegration
 
-# Kiểm tra compile, style & verify (Lưu ý: pom.xml không cài spotless plugin; không chạy spotless:check)
+# Kiểm tra compile và unit tests (Lưu ý: pom.xml chưa cấu hình plugin định dạng tự động)
 .\mvnw.cmd -B -ntp verify
 ```
 
