@@ -66,9 +66,17 @@ class SecurityConfigurationTest {
         mockMvc.perform(options("/api/v1/events")
                         .header("Origin", "http://localhost:5173")
                         .header("Access-Control-Request-Method", "POST")
-                        .header("Access-Control-Request-Headers", "authorization,content-type,idempotency-key"))
+                        .header("Access-Control-Request-Headers", "authorization,content-type,idempotency-key,x-request-id,x-trace-id"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"));
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void unmappedTestRoutesDeniedByProductionFilterChain() throws Exception {
+        mockMvc.perform(get("/api/v1/test-nonexistent"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
     @Test

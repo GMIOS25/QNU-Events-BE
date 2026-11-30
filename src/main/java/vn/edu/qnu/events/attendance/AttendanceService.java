@@ -6,7 +6,9 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import jakarta.persistence.EntityManager;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import vn.edu.qnu.events.audit.AuditService;
 import vn.edu.qnu.events.common.ApiError;
 import vn.edu.qnu.events.common.ApiException;
@@ -45,6 +47,7 @@ public class AttendanceService {
             .findAndRegisterModules()
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     private final EntityManager entityManager;
+    private final TransactionTemplate transactionTemplate;
 
     public AttendanceService(
             EventRepository eventRepository,
@@ -55,7 +58,8 @@ public class AttendanceService {
             QrTokenService qrTokenService,
             AuditService auditService,
             Clock clock,
-            EntityManager entityManager
+            EntityManager entityManager,
+            PlatformTransactionManager transactionManager
     ) {
         this.eventRepository = eventRepository;
         this.registrationRepository = registrationRepository;
@@ -66,6 +70,7 @@ public class AttendanceService {
         this.auditService = auditService;
         this.clock = clock;
         this.entityManager = entityManager;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     @Transactional(readOnly = true)
@@ -145,7 +150,6 @@ public class AttendanceService {
         );
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public CheckInResult checkInWithQr(
             UUID eventId,
             String idempotencyKey,
@@ -174,9 +178,46 @@ public class AttendanceService {
         validateIdempotencyKey(idempotencyKey);
 
         UUID studentId = currentUser.userId();
+
+        // Giải phóng DB connection + advisory lock #1 TRƯỚC khi auditService.record (REQUIRES_NEW)
+        // mở connection #2 để tránh cạn HikariCP pool dưới tải đồng thời.
+        CheckInOutcome outcome = transactionTemplate.execute(status ->
+                executeCheckInTransaction(eventId, studentId, method, idempotencyKey, request, traceId)
+        );
+
+        if (outcome == null) {
+            throw new ApiException(ErrorCode.INTERNAL_ERROR);
+        }
+
+        if (outcome.audit() != null) {
+            AuditPayload audit = outcome.audit();
+            auditService.record(
+                    studentId,
+                    "STUDENT",
+                    audit.action(),
+                    audit.targetType(),
+                    audit.targetId(),
+                    audit.outcome(),
+                    audit.reasonCode(),
+                    audit.details(),
+                    traceId
+            );
+        }
+
+        return outcome.result();
+    }
+
+    private CheckInOutcome executeCheckInTransaction(
+            UUID eventId,
+            UUID studentId,
+            String method,
+            String idempotencyKey,
+            CheckInRequest request,
+            String traceId
+    ) {
         Optional<AttendanceAttempt> cached = findCachedAttempt(eventId, studentId, idempotencyKey);
         if (cached.isPresent()) {
-            return cachedResult(cached.get());
+            return CheckInOutcome.withoutAudit(cachedResult(cached.get()));
         }
 
         Event event = eventRepository.findById(eventId)
@@ -188,7 +229,7 @@ public class AttendanceService {
 
         cached = findCachedAttempt(eventId, studentId, idempotencyKey);
         if (cached.isPresent()) {
-            return cachedResult(cached.get());
+            return CheckInOutcome.withoutAudit(cachedResult(cached.get()));
         }
 
         entityManager.refresh(event);
@@ -272,9 +313,7 @@ public class AttendanceService {
         CheckInResult result = persistedResult(attempt);
 
         String auditAction = "DYNAMIC_QR".equals(method) ? "ATTENDANCE_QR_ACCEPT" : "ATTENDANCE_" + method + "_ACCEPT";
-        auditService.record(
-                studentId,
-                "STUDENT",
+        AuditPayload audit = new AuditPayload(
                 auditAction,
                 "ATTENDANCE",
                 attendance.getId().toString(),
@@ -284,11 +323,10 @@ public class AttendanceService {
                         "eventId", eventId.toString(),
                         "epoch", verification.epoch(),
                         "tokenHash", qrTokenService.fingerprint(rawToken)
-                ),
-                traceId
+                )
         );
 
-        return result;
+        return new CheckInOutcome(result, audit);
     }
 
     private void validateIdempotencyKey(String idempotencyKey) {
@@ -321,7 +359,7 @@ public class AttendanceService {
         return new CheckInResult(status, attempt.getResponseBody());
     }
 
-    private CheckInResult reject(
+    private CheckInOutcome reject(
             UUID eventId,
             UUID studentId,
             String method,
@@ -377,19 +415,16 @@ public class AttendanceService {
         Map<String, Object> safeDetails = new HashMap<>(auditDetails);
         safeDetails.put("reasonCode", errorCode.name());
         String auditAction = "DYNAMIC_QR".equals(resolvedMethod) ? "ATTENDANCE_QR_REJECT" : "ATTENDANCE_" + resolvedMethod + "_REJECT";
-        auditService.record(
-                studentId,
-                "STUDENT",
+        AuditPayload audit = new AuditPayload(
                 auditAction,
                 "EVENT",
                 eventId.toString(),
                 auditOutcome,
                 errorCode.name(),
-                safeDetails,
-                traceId
+                safeDetails
         );
 
-        return result;
+        return new CheckInOutcome(result, audit);
     }
 
     private CheckInResult persistedResult(AttendanceAttempt attempt) {
@@ -416,6 +451,22 @@ public class AttendanceService {
             return objectMapper.writeValueAsString(value);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Không thể lưu response điểm danh", e);
+        }
+    }
+
+    private record AuditPayload(
+            String action,
+            String targetType,
+            String targetId,
+            String outcome,
+            String reasonCode,
+            Map<String, Object> details
+    ) {
+    }
+
+    private record CheckInOutcome(CheckInResult result, AuditPayload audit) {
+        static CheckInOutcome withoutAudit(CheckInResult result) {
+            return new CheckInOutcome(result, null);
         }
     }
 }

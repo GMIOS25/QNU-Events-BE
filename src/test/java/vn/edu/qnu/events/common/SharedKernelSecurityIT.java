@@ -7,9 +7,24 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.annotation.Order;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,7 +35,6 @@ import vn.edu.qnu.events.auth.AuthService;
 import vn.edu.qnu.events.auth.LoginRequest;
 import vn.edu.qnu.events.auth.LoginResponse;
 
-import java.util.List;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.emptyOrNullString;
@@ -31,17 +45,58 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = "spring.datasource.hikari.maximum-pool-size=5")
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
-@Import(SharedKernelSecurityIT.TestController.class)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@Import({SharedKernelSecurityIT.TestController.class, SharedKernelSecurityIT.TestEndpointSecurityConfig.class})
 class SharedKernelSecurityIT {
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class TestEndpointSecurityConfig {
+
+        @Bean
+        @Order(1)
+        SecurityFilterChain testEndpointsSecurityFilterChain(
+                HttpSecurity http,
+                AuthenticationEntryPoint authenticationEntryPoint,
+                AccessDeniedHandler accessDeniedHandler,
+                JwtAuthenticationConverter jwtAuthenticationConverter
+        ) throws Exception {
+            http.securityMatcher(
+                            "/api/v1/test-validation",
+                            "/api/v1/test-server-error",
+                            "/api/v1/test-business-error",
+                            "/api/v1/test-data-integrity"
+                    )
+                    .cors(Customizer.withDefaults())
+                    .csrf(AbstractHttpConfigurer::disable)
+                    .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                    .exceptionHandling(exceptions -> exceptions
+                            .authenticationEntryPoint(authenticationEntryPoint)
+                            .accessDeniedHandler(accessDeniedHandler)
+                    )
+                    .oauth2ResourceServer(oauth2 -> oauth2
+                            .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))
+                            .authenticationEntryPoint(authenticationEntryPoint)
+                            .accessDeniedHandler(accessDeniedHandler)
+                    )
+                    .authorizeHttpRequests(requests -> requests.anyRequest().authenticated());
+            return http.build();
+        }
+    }
 
     @Autowired
     private MockMvc mockMvc;
 
     @Autowired
     private AuthService authService;
+
+    @Autowired
+    private JwtDecoder jwtDecoder;
+
+    @Autowired
+    private JdbcClient jdbcClient;
 
     private String studentToken;
 
@@ -67,6 +122,11 @@ class SharedKernelSecurityIT {
         public String triggerBusinessError() {
             throw new ApiException(ErrorCode.CAPACITY_FULL, "Sự kiện đã hết suất.");
         }
+
+        @GetMapping("/api/v1/test-data-integrity")
+        public String triggerDataIntegrity() {
+            throw new DataIntegrityViolationException("duplicate key violates unique constraint \"uq_test\"");
+        }
     }
 
     record TestRequest(
@@ -87,6 +147,26 @@ class SharedKernelSecurityIT {
     }
 
     @Test
+    @DisplayName("401 trả về SESSION_EXPIRED khi AuthSession đã hết hạn")
+    void expiredSessionReturnsSessionExpiredCode() throws Exception {
+        LoginResponse expiredLogin = authService.login(new LoginRequest("sv002", "Demo@12345"));
+        UUID sid = UUID.fromString(jwtDecoder.decode(expiredLogin.accessToken()).getClaimAsString("sid"));
+        jdbcClient.sql("UPDATE auth_session SET expires_at = now() - interval '2 minutes' WHERE id = :sid")
+                .param("sid", sid)
+                .update();
+
+        try {
+            mockMvc.perform(get("/api/v1/events")
+                            .header("Authorization", "Bearer " + expiredLogin.accessToken()))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("SESSION_EXPIRED"))
+                    .andExpect(jsonPath("$.traceId", not(emptyOrNullString())));
+        } finally {
+            jdbcClient.sql("DELETE FROM auth_session WHERE id = :sid").param("sid", sid).update();
+        }
+    }
+
+    @Test
     @DisplayName("403 trả về cấu trúc lỗi ApiError JSON chuẩn khi sai vai trò")
     void forbiddenReturnsJsonErrorEnvelope() throws Exception {
         // Sinh viên gọi endpoint tạo sự kiện của EVENT_OWNER -> 403 FORBIDDEN
@@ -99,6 +179,15 @@ class SharedKernelSecurityIT {
                 .andExpect(jsonPath("$.message").value("Bạn không có quyền thực hiện thao tác này."))
                 .andExpect(jsonPath("$.traceId", not(emptyOrNullString())))
                 .andExpect(jsonPath("$.timestamp", not(emptyOrNullString())));
+    }
+
+    @Test
+    @DisplayName("Production SecurityConfiguration chặn /api/v1/test-nonexistent bằng 403 FORBIDDEN")
+    void unmappedTestPathDeniedWithForbidden() throws Exception {
+        mockMvc.perform(get("/api/v1/test-nonexistent")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
     @Test
@@ -134,6 +223,17 @@ class SharedKernelSecurityIT {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CAPACITY_FULL"))
                 .andExpect(jsonPath("$.message").value("Sự kiện đã hết suất."))
+                .andExpect(jsonPath("$.traceId", not(emptyOrNullString())));
+    }
+
+    @Test
+    @DisplayName("DataIntegrityViolationException trả về 409 VERSION_CONFLICT sạch không lộ SQL")
+    void dataIntegrityViolationReturns409CleanEnvelope() throws Exception {
+        mockMvc.perform(get("/api/v1/test-data-integrity")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"))
+                .andExpect(jsonPath("$.details", is(org.hamcrest.Matchers.anEmptyMap())))
                 .andExpect(jsonPath("$.traceId", not(emptyOrNullString())));
     }
 }
