@@ -3,11 +3,16 @@ package vn.edu.qnu.events.common;
 import jakarta.persistence.OptimisticLockException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.time.Clock;
@@ -17,6 +22,9 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class GlobalExceptionHandlerTest {
 
@@ -71,5 +79,32 @@ class GlobalExceptionHandlerTest {
         assertThat(r2.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(r2.getBody()).isNotNull();
         assertThat(r2.getBody().code()).isEqualTo("VERSION_CONFLICT");
+    }
+
+    @Test
+    @DisplayName("DataIntegrityViolationException -> 409 VERSION_CONFLICT không lộ SQL / constraint")
+    void handleDataIntegrityViolationReturns409WithoutSqlLeak() throws Exception {
+        @RestController
+        class BrokenController {
+            @GetMapping("/integrity")
+            String fail() {
+                throw new DataIntegrityViolationException(
+                        "could not execute statement [ERROR: duplicate key value violates unique constraint \"uq_app_user_email_lower\"]"
+                );
+            }
+        }
+
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new BrokenController())
+                .setControllerAdvice(handler)
+                .build();
+
+        String body = mvc.perform(get("/integrity"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertThat(body).doesNotContain("duplicate key", "uq_app_user_email_lower", "statement");
     }
 }

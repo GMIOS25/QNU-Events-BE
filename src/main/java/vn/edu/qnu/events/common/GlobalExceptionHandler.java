@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.http.ResponseEntity;
@@ -183,6 +184,21 @@ public class GlobalExceptionHandler {
                 Instant.now(clock)
         );
         return ResponseEntity.status(ErrorCode.NOT_FOUND.getHttpStatus()).body(error);
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiError> handleDataIntegrityViolation(DataIntegrityViolationException ex, HttpServletRequest request) {
+        String traceId = resolveTraceId(request);
+        Throwable mostSpecific = ex.getMostSpecificCause();
+        log.warn("Data integrity violation (traceId: {}): {}", traceId, mostSpecific != null ? mostSpecific.getMessage() : ex.getMessage());
+        ApiError error = new ApiError(
+                ErrorCode.VERSION_CONFLICT.name(),
+                "Xung đột dữ liệu hoặc vi phạm ràng buộc toàn vẹn.",
+                Map.of(),
+                traceId,
+                Instant.now(clock)
+        );
+        return ResponseEntity.status(ErrorCode.VERSION_CONFLICT.getHttpStatus()).body(error);
     }
 
     @ExceptionHandler(Exception.class)

@@ -8,6 +8,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
@@ -24,10 +25,12 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -62,6 +65,7 @@ public class SecurityConfiguration {
     private static final Pattern PUBLISH_PATTERN = Pattern.compile("^/api/v1/events/([^/]+)/publish/?$");
 
     @Bean
+    @Order(2)
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             @Value("${springdoc.api-docs.enabled:false}") boolean docsEnabled,
@@ -99,7 +103,9 @@ public class SecurityConfiguration {
                     // Authenticated general endpoints
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").authenticated();
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/auth/me").authenticated();
-                    requests.requestMatchers("/api/v1/test/**", "/api/v1/test-*").authenticated();
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/me/notifications").authenticated();
+                    requests.requestMatchers(HttpMethod.PATCH, "/api/v1/me/notifications/{id}/read", "/api/v1/me/notifications/read-all")
+                            .authenticated();
 
                     // Event listing & viewing: STUDENT or EVENT_OWNER
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events", "/api/v1/events/{id}")
@@ -188,13 +194,7 @@ public class SecurityConfiguration {
         ObjectMapper objectMapper = objectMapperProvider.getIfAvailable(SecurityConfiguration::createFallbackObjectMapper);
         return (request, response, authException) -> {
             String traceId = GlobalExceptionHandler.resolveTraceId(request);
-            ErrorCode errorCode = ErrorCode.UNAUTHENTICATED;
-            if (authException != null) {
-                String message = authException.getMessage();
-                if (message != null && (message.contains("SESSION_REVOKED") || message.contains("session_revoked"))) {
-                    errorCode = ErrorCode.SESSION_REVOKED;
-                }
-            }
+            ErrorCode errorCode = resolveAuthenticationErrorCode(authException);
             ApiError error = new ApiError(
                     errorCode.name(),
                     errorCode.getDefaultMessage(),
@@ -204,6 +204,40 @@ public class SecurityConfiguration {
             );
             writeJsonError(response, HttpStatus.UNAUTHORIZED, error, objectMapper);
         };
+    }
+
+    private static ErrorCode resolveAuthenticationErrorCode(AuthenticationException authException) {
+        if (authException == null) {
+            return ErrorCode.UNAUTHENTICATED;
+        }
+        if (authException.getCause() instanceof JwtValidationException jwtValidationException) {
+            for (OAuth2Error oauthError : jwtValidationException.getErrors()) {
+                String code = oauthError.getErrorCode();
+                String desc = oauthError.getDescription();
+                if ("session_revoked".equalsIgnoreCase(code) || containsIgnoreCase(desc, "SESSION_REVOKED")) {
+                    return ErrorCode.SESSION_REVOKED;
+                }
+                if ("session_expired".equalsIgnoreCase(code)
+                        || containsIgnoreCase(desc, "SESSION_EXPIRED")
+                        || containsIgnoreCase(desc, "Jwt expired")) {
+                    return ErrorCode.SESSION_EXPIRED;
+                }
+            }
+        }
+        String message = authException.getMessage();
+        if (containsIgnoreCase(message, "SESSION_REVOKED") || containsIgnoreCase(message, "session_revoked")) {
+            return ErrorCode.SESSION_REVOKED;
+        }
+        if (containsIgnoreCase(message, "SESSION_EXPIRED")
+                || containsIgnoreCase(message, "session_expired")
+                || containsIgnoreCase(message, "Jwt expired")) {
+            return ErrorCode.SESSION_EXPIRED;
+        }
+        return ErrorCode.UNAUTHENTICATED;
+    }
+
+    private static boolean containsIgnoreCase(String value, String needle) {
+        return value != null && value.toLowerCase().contains(needle.toLowerCase());
     }
 
     @Bean
@@ -274,7 +308,8 @@ public class SecurityConfiguration {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(allowedOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "X-Request-Id", "X-Trace-Id"));
+        configuration.setExposedHeaders(List.of("X-Request-Id", "X-Trace-Id"));
         configuration.setAllowCredentials(false);
         configuration.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
