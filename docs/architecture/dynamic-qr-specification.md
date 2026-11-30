@@ -227,7 +227,7 @@ sequenceDiagram
     Ctrl->>Svc: getQrToken(eventId)
     Svc->>DB: findById(eventId)
     DB-->>Svc: Event Entity
-    Note over Svc: Xác thực Role EVENT_OWNER / ADMIN<br/>Kiểm tra status = PUBLISHED<br/>Kiểm tra attendanceOpenAt <= now <= attendanceCloseAt
+    Note over Svc: Xác thực Role EVENT_OWNER<br/>Kiểm tra status = PUBLISHED<br/>Kiểm tra attendanceOpenAt <= now <= attendanceCloseAt
     Svc->>QrSvc: issue(eventId, now, rotationSeconds=10)
     Note over QrSvc: epoch = now / 10<br/>hmac = HMAC-SHA256(secret, "qr1."+id+"."+epoch)<br/>sig = Base64UrlEncode(hmac)
     QrSvc-->>Svc: Full Token String
@@ -309,7 +309,7 @@ Hệ thống được đánh giá an ninh nghiêm ngặt dựa trên khung mô h
 |---|---|---|---|:---:|
 | **S** (Spoofing) | Giả mạo Chữ Ký Token | Kẻ gian phân tích chuỗi token và tự sinh chữ ký giả bằng công cụ tự viết. | Khóa bí mật HMAC-SHA256 có entropy $\ge 256\text{ bits}$, lưu trong biến môi trường máy chủ. Xác thực bất biến thời gian bằng `MessageDigest.isEqual`. | **TRIỆT TIÊU (Negligible)** |
 | **T** (Tampering) | Can thiệp Epoch gian lận thời gian | Kẻ gian tăng epoch trong chuỗi token để kéo dài thời gian sống của mã. | Chữ ký HMAC bao bọc toàn bộ chuỗi `qr1.<eventId>.<epoch>`. Bất kỳ thay đổi nào dù chỉ 1 bit ở epoch đều khiến hàm hash thay đổi hoàn toàn và bị từ chối `QR_BAD_SIGNATURE`. | **TRIỆT TIÊU (Negligible)** |
-| **R** (Repudiation) | Chối bỏ trách nhiệm tham gia / Chối bỏ vi phạm | Sinh viên khiếu nại rằng mình không quét sai hoặc hệ thống ghi nhận sai. | Bảng `audit_logs` lưu toàn vẹn `actor_id`, `actor_role`, hành động, `tokenHash` (SHA-256 fingerprint), địa chỉ IP, User-Agent và `traceId`. Không thể xóa hay sửa đổi (Immutable Table). | **THẤP (Low)** |
+| **R** (Repudiation) | Chối bỏ trách nhiệm tham gia / Chối bỏ vi phạm | Sinh viên khiếu nại rằng mình không quét sai hoặc hệ thống ghi nhận sai. | Bảng `audit_logs` lưu toàn vẹn `actor_id`, `actor_role`, hành động, `tokenHash` (SHA-256 fingerprint trong `details`) và `request_id` (`traceId`). Không thể xóa hay sửa đổi (Immutable Table). | **THẤP (Low)** |
 | **I** (Information Disclosure) | Rò rỉ Token qua Log / Error Message | Quản trị viên hoặc bên xem log máy chủ đọc trộm token đang phát để quét trộm. | Token thô (Raw Token) không bao giờ được ghi vào log. Chỉ băm SHA-256 lấy 8 ký tự đầu (`tokenHash`). Mã lỗi trả về cho client chỉ gồm `code`, `message`, `remainingAttempts`, không để lộ stack trace. | **TRIỆT TIÊU (Negligible)** |
 | **D** (Denial of Service) | Quét Spam làm cạn kiệt tài nguyên (DDoS/Burst) | Một sinh viên viết script gửi 1.000 request/giây với mã sai để làm quá tải máy chủ. | Cơ chế giới hạn 3 lần thử: ngay sau 3 lần sai, request thứ 4 bị chặn dứt khoát tại vòng ngoài ở tầng Gatekeeper (`409 ATTEMPT_LIMIT_REACHED`), triệt tiêu chi phí tính toán crypto. | **THẤP (Low)** |
 | **E** (Elevation of Privilege) | Điểm danh chéo khi không có suất đăng ký | Sinh viên chưa từng giữ chỗ sự kiện (`REGISTERED`) nhưng có mặt quét ké mã của bạn. | Kiểm tra ràng buộc đăng ký bắt buộc tại bảng `registrations` với trạng thái `REGISTERED`. Nếu không có, từ chối ngay lập tức với mã `403 NOT_REGISTERED`. | **TRIỆT TIÊU (Negligible)** |
@@ -337,7 +337,7 @@ Mọi sự kiện điểm danh (thành công hoặc bị từ chối) đều đ�
   "action": "ATTENDANCE_QR_REJECT",
   "targetType": "EVENT",
   "targetId": "8f24b1a4-9e32-4d51-872b-a5d6f12019c4",
-  "outcome": "FAILED",
+  "outcome": "REJECTED",
   "reasonCode": "QR_EXPIRED",
   "details": {
     "method": "DYNAMIC_QR",

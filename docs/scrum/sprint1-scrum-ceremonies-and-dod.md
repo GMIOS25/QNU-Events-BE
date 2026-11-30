@@ -72,10 +72,11 @@ Một **User Story / Task / Bug** chỉ được chuyển sang trạng thái **`
 
 ---
 
-## 5. Lịch trình Sprint 2 & Sprint 3 (Khớp Jira Board 4)
+## 5. Lịch trình Sprint 2 & Sprint 3 (Khớp Jira Board 4 — Cập nhật 30/11/2026)
 
-| Sprint | Jira Sprint ID | Thời gian dự kiến | Trạng thái Jira (`28/11`) | Khối lượng | Mục tiêu chính |
+| Sprint | Jira Sprint ID | Thời gian | Trạng thái Jira (`30/11`) | Khối lượng | Mục tiêu chính |
 |---|---|---|---|---|---|
-| **Sprint 2** | `42` | `23/11/2026` → `06/12/2026` | `future` *(Sprint 1 `41/41 Done` sẵn sàng bấm **Complete Sprint** rồi **Start Sprint 2**)* | **20 items · 87 SP** | Hoàn thiện đăng ký/Waiting List (`QE-12, 39, 40`), điểm danh GPS (`QE-17, 55`), minh chứng & khiếu nại (`QE-18, 19, 22, 42, 43, 59, 60`), Import SV CSV (`QE-26, 62`), cấu hình vòng đời & kiểm thử tự động Sprint 2 |
-| **Sprint 3** | `43` | `07/12/2026` → `20/12/2026` | `future` | **18 items · 85 SP** | Điểm danh Offline & Sync (`QE-9, 33, 76, 77, 78`), Chế tài No-show (`QE-14`), Google OAuth2 & Quản trị tài khoản (`QE-35, 73, 74`), Xuất báo cáo & Lưu trữ (`QE-34, 47, 63`), Hiệu năng tải cao (`QE-46`) & Staging/CI/CD (`QE-84`) |
-| **Backlog chưa gán Sprint** | — | Cần rà soát Planning Sprint 2 | Backlog | `QE-30` (`5 SP`), 7 Epics, 9 parent stories (`0 SP`) | Gán `QE-30` và bổ sung 4 UC còn thiếu (`UC005, UC006, UC007, UC026`); `15/15` Bugs Sprint 1 đã `Done` |
+| **Sprint 1** | `41` | `05/11/2026` → `20/11/2026` | `closed` (**`42/42 Done`** gồm `QE-95` · `100 SP`) | `19 Task + 8 Story + 15 Bug` | Hoàn thành MVP Sprint 1 (`40 unit + 111 IT = 151 BE`, `45 FE Vitest`) |
+| **Sprint 2** | `42` | `23/11/2026` → `06/12/2026` | `active` (**20 Stories · 89 SP · 59 Subtasks · 0 NonStory**) | `A0: 13 · A1: 16 · A2: 21 · A3: 20 · A4: 19 SP` | Hạ tầng nền `V2` + `Outbox → Notifications` + `EvidenceStoragePort` + vá P0 (`QE-101`), Auth hardening (`QE-30`), Sự kiện/Pools/State/Phân công (`QE-12, 32, 102, 103`), Đăng ký/Waitlist/Hủy + Import (`QE-39, 40, 104, 62, 85`), GPS/Evidence/Proxy/BCS (`QE-55, 42, 19, 43`), History/Appeal/Proxy file/Security (`QE-58, 59, 60, 24, 49`) |
+| **Sprint 3** | `43` | `07/12/2026` → `20/12/2026` | `future` (**18 Stories · 78 SP · 46 Subtasks · 0 NonStory**) | `A0: 10 · A1: 14 · A2: 18 · A3: 20 · A4: 16 SP` | Offline & Sync (`QE-33, 76, 77, 78`), Chế tài No-show (`QE-14`), Google OAuth2 & Staging/CI-CD (`QE-74, 84`), Quản trị TK & Cấp TK SV & Lịch & Live (`QE-35, 73, 75, 105`), Export/Audit/Retention/Backup/JMeter/E2E/OWASP (`QE-63, 23, 47, 48, 46, 51, 10`) |
+| **Backlog ngoài Sprint** | — | — | `7 Epics` (`0` Task lẻ) | `QE-1..5, QE-79..80` | Đã Archive các Task/umbrella thừa (`QE-7, 9, 11, 13, 16, 17, 18, 21, 22, 26, 27, 34, 50, 52, 53`); `15/15` Bugs Sprint 1 đã `Done` trong Sprint 41 |

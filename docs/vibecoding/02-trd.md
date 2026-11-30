@@ -16,7 +16,7 @@
 | Backend | Java 21, Spring Boot **4.1.2**, Maven Wrapper | Đã chốt, `pom.xml` |
 | Frontend | React **19**, TypeScript, Vite 8, Tailwind CSS **4** | `package.json` |
 | CSDL | PostgreSQL 17 + **Flyway** (`ddl-auto: validate`) | Schema do migration quản lý, JPA chỉ validate |
-| Auth | JWT **HS256** (Spring Security Resource Server `NimbusJwtEncoder/Decoder`) + bảng `auth_session` để thu hồi tức thì | Không thêm JJWT |
+| Auth | JWT **HS256** (`SignedJWT`/`MACSigner` Nimbus JOSE + `NimbusJwtDecoder`) + bảng `auth_session` để thu hồi tức thì | Không thêm JJWT |
 | Đồng bộ nền | **Transactional Outbox** + `@Scheduled` poller `FOR UPDATE SKIP LOCKED` (`ARCH-A02`) | Tác vụ phụ không giữ khóa quota/attendance |
 | Lưu ảnh | `EvidenceStoragePort` — adapter mặc định **Local Private Filesystem**, cắm được MinIO/S3 (`ARCH-A03`, `D-8`) | Riêng tư, ngoài web root |
 | Triển khai | Docker Compose (dev); môi trường staging/prod **chưa chốt** (`TBD-OTH-01`, `QE-84`) | — |
@@ -38,7 +38,7 @@
 | Vận hành | `spring-boot-starter-actuator` | `health` (`show-details: never`) |
 | Test | `spring-boot-starter-webmvc-test`, `-security-test`, `selenium-java`, `jmeter-maven-plugin`, `maven-failsafe-plugin` | Unit/IT/UI/tải |
 
-**Quy ước package** (`vn.edu.qnu.events.*`): `auth`, `event`, `registration`, `attendance`, `evidence`, `appeal`, `audit`, `student`, `importer` *(S2)*, `outbox` *(S2)*, `common`, `config`.
+**Quy ước package** (`vn.edu.qnu.events.*`): `auth`, `event`, `registration`, `attendance`, `evidence`, `appeal`, `audit`, `student`, `importer` *(S2)*, `outbox` *(S2)*, `notification` *(S2)*, `common`, `config`.
 
 ### 2.2 Frontend (đã có trong `package.json`)
 
@@ -105,7 +105,7 @@ flowchart TB
 
 | Agent | Phạm vi |
 |---|---|
-| **A0** (Cường) | `config/`, `auth/` (`QE-30`,`QE-74`), `common/`, `outbox/`, `db/migration/` (**độc quyền migration `V2`, `R6`**), `.github/`, FE `src/features/auth/` |
+| **A0** (Cường) | `config/`, `auth/` (`QE-30`,`QE-74`), `common/`, `outbox/`, `notification/`, `evidence/EvidenceStoragePort*`, `db/migration/` (**độc quyền migration `V2`, `R6`**), `.github/`, FE `src/features/auth/` |
 | **A1** (Hoàng) | `event/`, `registration/` (phối hợp A2), FE `features/events/` |
 | **A2** (Dương) | `registration/`, `importer/`, FE `features/registration/` + import, test `e2e/` |
 | **A3** (Đan) | `attendance/`, `evidence/` (đồng sở hữu A4), FE `features/attendance|evidence/` |
@@ -200,22 +200,22 @@ Bảng mã lỗi chốt (rút gọn — đầy đủ ở `error-codes.md`):
 | GET | `/events/{id}/attendance/me` | STUDENT | khôi phục trạng thái & lượt thử sau reload |
 | GET | `/me/history` | STUDENT | `Page<HistoryItem>` |
 
-**🔲 S2–S3 — `[Đề xuất]`** (đặt theo quy ước REST hiện có; **chốt thành contract trước khi code**, mọi thay đổi path/body phải ghi lý do trong PR). Hai path dưới đây đã được SRS/decisions nêu tên: `PATCH /api/v1/events/{id}/state` (UC008, `action ∈ OPEN_REG|CLOSE_REG|OPEN_ATT|CLOSE_ATT`), `POST /api/v1/events/{id}/cancel` (kèm `cancel_reason`), `DELETE /api/v1/events/{id}/registrations/me` (`A-QE8-03`).
+**🔲 S2–S3 — Đã đóng băng trong [`sprint2-contract.md`](../api/sprint2-contract.md):** (đặt theo quy ước REST hiện có; mọi thay đổi path/body phải cập nhật contract và ghi rõ lý do trong PR). Gồm `PATCH /api/v1/events/{id}/state` (`OPEN_REG|CLOSE_REG|OPEN_ATT|CLOSE_ATT|AUTO_ATT`, với `OPEN_ATT`/`AUTO_ATT` trong `[attendanceOpenAt, attendanceCloseAt]`), `POST /api/v1/events/{id}/cancel`, `DELETE /api/v1/events/{id}/registrations/me`, và toàn bộ endpoint dưới đây:
 
-| Nhóm | Method & Path `[Đề xuất]` | Vai trò | UC / QE |
+| Nhóm | Method & Path | Vai trò | UC / QE |
 |---|---|---|---|
-| Event | `PATCH /events/{id}/state`; `POST /events/{id}/cancel`; `DELETE /events/{id}` (chỉ DRAFT); `GET /events/calendar?view=&from=&to=` | OWNER; calendar: mọi vai trò | UC006/007/008 · QE-15/32 |
+| Event | `GET /activity-categories`; `PATCH /events/{id}/state`; `POST /events/{id}/cancel`; `DELETE /events/{id}` (chỉ DRAFT); `GET /events/calendar?view=&from=&to=`; `GET /events/{id}/participants` | Auth / OWNER; calendar: STUDENT/OWNER/CVHT | UC004–008 · QE-12/32/102/75/105 |
 | Registration | `DELETE /events/{id}/registrations/me` (hủy / rút hàng chờ) | STUDENT | UC011 · QE-40 |
-| Attendance | `POST /events/{id}/attendance/gps`; `POST /events/{id}/attendance/evidence` (multipart); `POST /events/{id}/attendance/proxy` (multipart); `POST /attendance/sync` (batch offline) | STUDENT | UC016/017/019 · QE-55/42/19/76 |
-| Evidence review | `GET /review/evidences?eventId=&status=PENDING`; `GET /evidences/{id}/file`; `POST /evidences/{id}/approve`; `POST /evidences/{id}/reject {reason}` | BCS | UC020 · QE-43 |
-| Appeal | `POST /events/{id}/appeals` (round 1); `POST /appeals/{id}/escalate` (round 2); `GET /me/appeals`; `GET /advisor/appeals`; `GET /owner/appeals`; `POST /appeals/{id}/decision` | STUDENT / CVHT / OWNER | UC022–024 · QE-59/60 |
-| Restriction | `GET /me/restrictions`; `POST /restrictions/{id}/lift` | STUDENT / OWNER | UC014, REQ-REG-019 |
-| Admin account | `GET /admin/users`; `POST /admin/users/{id}/roles`; `POST /admin/users/{id}/lock`; `POST /admin/users/{id}/unlock` | SYSTEM_ADMIN | UC002 · QE-35/73 |
-| Auth S2/S3 | `POST /auth/refresh`; `POST /auth/password/change`; `POST /auth/password/reset-request`; `GET /auth/google` + callback | Public/Auth | UC001 · QE-30/74 |
-| Import | `POST /admin/imports/{departments|specializations|intake-programs|classes|students}` (multipart) | SYSTEM_ADMIN | UC025/026 · QE-26/62/45 |
+| Attendance | `POST /events/{id}/attendance/gps`; `POST /events/{id}/attendance/evidence` (multipart); `POST /events/{id}/attendance/proxy` (multipart); `POST /events/{id}/attendance/offline-sync` (batch offline duy nhất) | STUDENT | UC016/017/019 · QE-55/42/19/33/76..78 |
+| Evidence review | `GET /review/evidences?eventId=&status=PENDING`; `GET /review/evidences/{id}/file`; `POST /review/evidences/{id}/approve`; `POST /review/evidences/{id}/reject {reason}` | BCS (`file`: BCS/CVHT/OWNER/SV chủ) | UC020/029 · QE-43/24 |
+| Appeal | `POST /events/{id}/appeals` (`NO_SHOW_WAIVER` tuyến thẳng `EVENT_OWNER`, khác → `CVHT`); `POST /appeals/{id}/escalate`; `GET /advisor/appeals`; `POST /advisor/appeals/{id}/decide`; `GET /owner/appeals`; `POST /owner/appeals/{id}/decide` | STUDENT / CVHT / OWNER | UC022–024 · QE-59/60 |
+| Restriction | `POST /restrictions/{id}/lift` | OWNER | UC014 · QE-14 |
+| Admin account | `GET/POST/PATCH /admin/users/**`; `POST/DELETE /admin/class-assignments/{bcs|advisor}/{id?}` | SYSTEM_ADMIN | UC002 · QE-35/73/103 |
+| Auth S2/S3 | `POST /auth/refresh`; `POST /auth/google`; `POST /auth/change-password`; `POST /auth/forgot-password`; `POST /auth/reset-password` | Public/Auth | UC001 · QE-30/73/74 |
+| Import | `POST /admin/imports/{departments|specializations|intake-programs|classes|students}` (multipart) | SYSTEM_ADMIN | UC025/026 · QE-104/62 |
 | Export | `GET /events/{id}/export?format=csv|xlsx` | OWNER/ADMIN | UC027 · QE-63 |
-| Audit | `GET /admin/audit-logs?…` | SYSTEM_ADMIN | UC028 · QE-61 |
-| Notification | `GET /me/notifications` `[Assumption AS-02]` | Auth | REQ-EVT-024 |
+| Audit | `GET /admin/audit-logs?…` | SYSTEM_ADMIN | UC028 · QE-23 |
+| Notification | `GET /me/notifications?unreadOnly=&page=&size=`; `PATCH /me/notifications/{id}/read`; `PATCH /me/notifications/read-all` | Auth (mọi vai trò) | `QE-101` (`REQ-EVT-024`) |
 
 ---
 
@@ -226,7 +226,7 @@ Bảng mã lỗi chốt (rút gọn — đầy đủ ở `error-codes.md`):
 - **Một sự thật ở mức DB.** Không check-then-write. Claim pool: `UPDATE event_pools SET used = used + 1 WHERE id = :p AND used < capacity`; claim tổng: `UPDATE events SET registered_count = registered_count + 1 WHERE id = :e AND registered_count < quota_total` — cùng một giao dịch (`TransactionTemplate`). S1 đã có `INSERT … ON CONFLICT DO NOTHING` + `UPDATE … WHERE registered_count < quota_total`.
 - **Thuật toán phân bổ** (`quota-rules.md` A1–A9): duyệt pool phù hợp scope theo `priority ASC`; pool đầy + `allow_overflow=true` ⇒ thử pool kế; pool đầy + `allow_overflow=false` ⇒ **dừng, WAITING của chính pool đó**; hết mọi pool ⇒ WAITING ở pool ưu tiên cao nhất phù hợp; claim pool OK nhưng quota tổng đầy ⇒ **WAITING_LIST (không 409)**; `reserved_until` chưa hết ⇒ không cấp cho đăng ký thường; không thuộc pool nào ⇒ `403 NOT_IN_AUDIENCE`.
 - **Thứ tự chờ:** `UPDATE events SET next_wait_order = next_wait_order + 1 … RETURNING` → `registrations.wait_order` (đồng thời với `waiting_at`); index `ix_registrations_waitlist`.
-- **Đôn:** `SELECT … FROM registrations WHERE event_id=:e AND pool_id=:p AND status='WAITING_LIST' ORDER BY wait_order FOR UPDATE SKIP LOCKED LIMIT 1` trong **cùng giao dịch** với hoàn suất; re-check (ACTIVE, không ban `student_restrictions`, đúng scope); bỏ qua ⇒ ghi audit "skip" kèm lý do (tên action `[Đề xuất]`); thành công ⇒ audit `WAITING_PROMOTED` + `outbox_events`.
+- **Đôn:** `SELECT … FROM registrations WHERE event_id=:e AND pool_id=:p AND status='WAITING_LIST' ORDER BY wait_order FOR UPDATE SKIP LOCKED LIMIT 1` trong **cùng giao dịch** với hoàn suất; re-check (ACTIVE, không ban `student_restrictions`, đúng scope); bỏ qua ⇒ ghi audit `WAITLIST_PROMOTE_SKIPPED` kèm lý do; thành công ⇒ audit `WAITLIST_PROMOTED` + `outbox_events` (`NOTIFY_WAITLIST_PROMOTED`).
 - **Hủy:** `REGISTERED` chặn khi `!now.isBefore(startAt − 12h)`; hoàn suất về **đúng `pool_id`**, giảm `registered_count`; `WAITING_LIST` miễn mốc, không chạm quota.
 - **Sửa quota sau khi có đăng ký** (`A-EVT-01`): tăng ⇒ auto-promote cùng giao dịch; giảm chỉ khi `≥ used` / `≥ Σ used`.
 - **Test bắt buộc:** C1–C7 trong `quota-rules.md` §8 (tranh suất cuối, 2 hủy song song, hủy đúng mốc, claim OK/tổng đầy, mandatory không fall-through, double-click, scopeRef không tồn tại).
@@ -272,8 +272,8 @@ Bảng mã lỗi chốt (rút gọn — đầy đủ ở `error-codes.md`):
 ### 6.8 Khiếu nại 2 vòng (UC022–024) 🔲 S2
 
 - `appeals(round 1|2, parent_appeal_id, t0_anchor_at, deadline_at, status, decided_by/role/note/at)`, `UNIQUE(event_id, student_id, round)`.
-- `T0` = `reviewed_at` (Evidence bị Reject) / `attendance_close_at` / thời điểm no-show. Vòng 1: `deadline_at = T0 + 5 ngày` (CVHT lớp). Vòng 2: chỉ khi vòng 1 đã quyết; `deadline = kết quả R1 + 3 ngày` nhưng **không vượt `T0 + 30 ngày` (23:59:59 GMT+7)**; EVENT_OWNER quyết định cuối.
-- Chấp nhận ⇒ **một giao dịch**: cập nhật attendance → `ACCEPTED`, gỡ/điều chỉnh `student_restrictions` (**chỉ EVENT_OWNER**), ghi audit before/after; lỗi ⇒ rollback toàn bộ (`REV-019`). Quyết định lặp ⇒ trả kết quả đã lưu. Quá SLA nội bộ chỉ **cảnh báo** (không auto-approve/reject).
+- **Đẩy ra ngoài giao dịch chính:** sau khi commit hoặc dùng `outbox_events` (`NotificationOutboxHandler`, job no-show, job retention), không giữ khóa pool hay kết nối HikariCP (`AttendanceService` dùng `TransactionTemplate` trước khi gọi `auditService.record(...) REQUIRES_NEW`).
+- **Xử lý khiếu nại (`QE-59`/`QE-60`):** `T0` = `reviewed_at` (Evidence bị Reject) / `attendance_close_at` / thời điểm no-show. Đơn chứng minh có tham gia đi **CVHT** R1 (`assigned_role = 'CVHT'`, `T0 + 5 ngày`, nếu `ACCEPTED` tự động cập nhật `attendances`→`ACCEPTED` + gỡ `student_restrictions` sự kiện đó + thông báo `EVENT_OWNER`; R2 phúc khảo tới **EVENT_OWNER** `+3 ngày` không vượt `T0 + 30 ngày` `23:59:59 GMT+7`). Đơn `NO_SHOW_WAIVER` tuyến thẳng 1 vòng tới **EVENT_OWNER** (`assigned_role = 'EVENT_OWNER'`, `round = 1`). Lỗi khi xử lý ⇒ rollback toàn bộ (`REV-019`); quyết định lặp ⇒ trả kết quả cũ; quá SLA nội bộ chỉ **cảnh báo**.
 
 ### 6.9 Retention Evidence (UC029) 🔲 S3
 
@@ -355,9 +355,8 @@ FE: `VITE_API_URL=/api/v1`; Vite dev proxy `/api → http://localhost:8080`.
 
 ```powershell
 # BE (c:\Workspaces\QNU-Events-BE)
-.\mvnw.cmd -B -ntp verify                 # unit test + build
+.\mvnw.cmd -B -ntp verify                 # unit test + build (pom.xml chưa cài spotless plugin)
 .\mvnw.cmd -B -ntp verify -Pintegration   # + integration test (cần PostgreSQL 17)
-.\mvnw.cmd spotless:check
 
 # FE (c:\Workspaces\QNU-Events-FE)
 npm run lint ; npm run test ; npm run build ; npm run typecheck

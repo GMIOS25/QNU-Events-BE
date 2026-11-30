@@ -1,8 +1,8 @@
 # QNU Events Backend
 
-Backend Spring Boot cho hệ thống quản lý đăng ký và xác thực tham gia hoạt động sinh viên Đại học Quy Nhơn, xây dựng theo [proposal v2](docs/spec/QNU_Event_Participation_Management_Project_Proposal_v2.docx) và [đặc tả SRS v1.1](docs/spec/QNU_Event_SRS.docx).
+Backend Spring Boot cho hệ thống quản lý đăng ký và xác thực tham gia hoạt động sinh viên Đại học Quy Nhơn, xây dựng theo [proposal v2](docs/spec/QNU_Event_Participation_Management_Project_Proposal_v2.docx) và [đặc tả SRS v1.2](docs/spec/QNU_Event_SRS.docx).
 
-Trên nhánh `main` và `develop` hiện tại đã triển khai hoàn chỉnh lát cắt dọc Sprint 1 (`V1__sprint1_core_schema.sql`, xác thực JWT HS256 + thu hồi phiên `auth_session`, phân quyền `SecurityConfiguration`, CRUD/preview/publish/lọc sự kiện, giữ suất nguyên tử, Dynamic QR HMAC-SHA256 + `Idempotency-Key` + giới hạn 3 lần thử + khôi phục `/attendance/me`, lịch sử tham gia phân trang và `audit_logs` bất biến). Các tính năng mở rộng Sprint 2–3 (vai trò `CVHT`, Google OAuth2/OIDC, khóa đăng nhập 5 lần sai & Refresh Cookie `HttpOnly`, quota nhiều tầng `event_pools` & waiting list, GPS, minh chứng & retention 150 ngày, đồng bộ offline Store-and-Forward 24h, khiếu nại 2 vòng, import/export CSV/Excel và API quản trị `SYSTEM_ADMIN`) đã đóng băng thiết kế tại [docs/Design/v2-schema-blueprint.md](docs/Design/v2-schema-blueprint.md) và [docs/decisions.md](docs/decisions.md).
+Trên nhánh `main` và `develop` hiện tại đã triển khai hoàn chỉnh lát cắt dọc Sprint 1 (`V1__sprint1_core_schema.sql`, xác thực JWT HS256 + thu hồi phiên `auth_session`, phân quyền `SecurityConfiguration`, CRUD/preview/publish/lọc sự kiện, giữ suất nguyên tử, Dynamic QR HMAC-SHA256 + `Idempotency-Key` + giới hạn 3 lần thử + khôi phục `/attendance/me`, lịch sử tham gia phân trang và `audit_logs` bất biến). Các tính năng mở rộng Sprint 2–3 (vai trò `CVHT`, Google OAuth2/OIDC, khóa đăng nhập 5 lần sai & Refresh Cookie `HttpOnly`, quota nhiều tầng `event_pools` & waiting list, GPS, minh chứng & retention 150 ngày, đồng bộ offline Store-and-Forward 24h, khiếu nại 2 vòng kèm tuyến thẳng `NO_SHOW_WAIVER`, in-app notifications, import/export CSV/Excel và API quản trị `SYSTEM_ADMIN`) đã đóng băng thiết kế tại [docs/Design/v2-schema-blueprint.md](docs/Design/v2-schema-blueprint.md), [docs/api/sprint2-contract.md](docs/api/sprint2-contract.md) và [docs/decisions.md](docs/decisions.md).
 
 ## Stack và dependency
 
@@ -11,15 +11,15 @@ Trên nhánh `main` và `develop` hiện tại đã triển khai hoàn chỉnh l
 | Java 21, Spring Boot 4.1.2, Maven Wrapper | Runtime và build thống nhất |
 | Spring MVC, Validation | REST API và kiểm tra dữ liệu đầu vào |
 | Spring Data JPA, PostgreSQL 17 | Giao dịch, khóa quota và ràng buộc dữ liệu (`ddl-auto: validate`) |
-| Spring Security, OAuth2 Client, Resource Server | RBAC, phát hành/xác thực JWT HS256 (`NimbusJwtEncoder`/`NimbusJwtDecoder`) và nền tảng Google OAuth2 cho Sprint 2+ |
-| Flyway + PostgreSQL module | Quản lý migration SQL (`V1__sprint1_core_schema.sql`) |
+| Spring Security, OAuth2 Client, Resource Server | RBAC, phát hành/xác thực JWT HS256 (`SignedJWT`/`MACSigner` Nimbus JOSE + `NimbusJwtDecoder`) và nền tảng Google OAuth2 cho Sprint 2+ |
+| Flyway + PostgreSQL module | Quản lý migration SQL (`V1__sprint1_core_schema.sql`, hợp nhất `V2` bởi `A0`) |
 | springdoc 3.2.0 | OpenAPI và Swagger UI (bật ở profile `dev`, hỗ trợ Bearer JWT) |
 | Apache Commons CSV 1.14.1, Apache POI 6.0.0 | Chuẩn bị cho import/export CSV và Excel ở Sprint 2+ |
 | ZXing 3.5.4 | Chuẩn bị tạo ảnh QR phía server khi cần; token QR động `qr1` hiện ký/xác thực bằng HMAC-SHA256 (`QrTokenService`) |
 | Actuator, DevTools | Health check và hỗ trợ phát triển |
 | Spring Boot Test, Spring Security Test | JUnit 5, MockMvc và integration test trên PostgreSQL 17 |
 
-JWT/JOSE dùng Spring Security Resource Server (`NimbusJwtEncoder`/`NimbusJwtDecoder`), không thêm JJWT. PostgreSQL 17 là nguồn dữ liệu chính; chưa dùng Redis, Kafka hay microservices cho MVP 3.000 sinh viên. Lưu trữ minh chứng (`evidence/`) chuẩn hóa qua cổng `EvidenceStoragePort` với adapter mặc định **Local Private Filesystem** ngoài web root (pluggable MinIO/S3 cho staging/prod, retention 150 ngày).
+JWT/JOSE dùng Nimbus JOSE (`SignedJWT`/`MACSigner`) kết hợp Spring Security Resource Server (`NimbusJwtDecoder`), không thêm JJWT. PostgreSQL 17 là nguồn dữ liệu chính; chưa dùng Redis, Kafka hay microservices cho MVP 3.000 sinh viên. Lưu trữ minh chứng (`evidence/`) chuẩn hóa qua cổng `EvidenceStoragePort` với adapter mặc định **Local Private Filesystem** ngoài web root (pluggable MinIO/S3 cho staging/prod, retention 150 ngày).
 
 Các phiên bản Spring, PostgreSQL JDBC, Hibernate, Flyway và thư viện test do Spring Boot BOM quản lý. Tham khảo: [Spring Boot](https://docs.spring.io/spring-boot/system-requirements.html), [springdoc](https://springdoc.org/faq.html).
 
@@ -133,22 +133,24 @@ src/main/java/vn/edu/qnu/events/
   common/         ApiError, ApiException, ErrorCode, CurrentUser, GlobalExceptionHandler
   auth/           Login/logout/me, JwtService, SessionJwtValidator, DemoDataSeeder (Google OAuth2 S3)
   student/        OrgClass, ClassController, HistoryController/HistoryService (lịch sử đầy đủ S2)
-  importer/       Dự kiến Sprint 2 (QE-26/62): Import CSV/Excel Khoa/Ngành/Lớp/SV (SYSTEM_ADMIN)
+  importer/       Dự kiến Sprint 2 (QE-62/104): Import CSV/Excel Khoa/Ngành/CTĐT/Lớp/SV (SYSTEM_ADMIN)
   event/          Event CRUD, preview/publish workflow, lọc theo audience/search (event_pools S2)
   registration/   Đăng ký giữ suất nguyên tử (waiting list/hủy/no-show S2+)
   attendance/     QrTokenService, phát hành/check-in QR động, 3 attempts, idempotency (GPS/Offline S2+)
   audit/          AuditLog, AuditService (append-only cùng trigger DB)
-  evidence/       Khung chờ Sprint 2+ (EvidenceStoragePort Local/S3, Proxy, BCS review)
-  appeal/         Khung chờ Sprint 2+ (Khiếu nại 2 vòng: CVHT Vòng 1 -> EVENT_OWNER Vòng 2)
-  outbox/         Dự kiến Sprint 2+ (Transactional Outbox poller & schedulers)
+  evidence/       Cổng EvidenceStoragePort (`A0` hạ tầng QE-101; Upload/Proxy/BCS review S2+ A3/A4)
+  appeal/         Khung chờ Sprint 2+ (Khiếu nại 2 vòng: CVHT Vòng 1 / NO_SHOW_WAIVER thẳng OWNER S2)
+  outbox/         Transactional Outbox (`OutboxPublisher` + `OutboxPoller` `SKIP LOCKED`)
+  notification/   Thông báo in-app (`NotificationOutboxHandler`, `/api/v1/me/notifications*`)
 src/main/resources/db/migration/
   V1__sprint1_core_schema.sql
+  V2__sprint2_core_extensions.sql  (tổng hợp duy nhất bởi A0 ở QE-101)
 ```
 
 Tài liệu thiết kế & quy chuẩn quan trọng:
 - [AGENTS.md](AGENTS.md) và [CONTRIBUTING.md](CONTRIBUTING.md)
-- [docs/spec/QNU_Event_SRS.docx](docs/spec/QNU_Event_SRS.docx) (`v1.1`) và [docs/spec/QNU_Event_Participation_Management_Project_Proposal_v2.docx](docs/spec/QNU_Event_Participation_Management_Project_Proposal_v2.docx)
-- [docs/api/sprint1-contract.md](docs/api/sprint1-contract.md) và [docs/api/error-codes.md](docs/api/error-codes.md)
+- [docs/spec/QNU_Event_SRS.docx](docs/spec/QNU_Event_SRS.docx) (`v1.2`) và [docs/spec/QNU_Event_Participation_Management_Project_Proposal_v2.docx](docs/spec/QNU_Event_Participation_Management_Project_Proposal_v2.docx)
+- [docs/api/sprint1-contract.md](docs/api/sprint1-contract.md), [docs/api/sprint2-contract.md](docs/api/sprint2-contract.md) và [docs/api/error-codes.md](docs/api/error-codes.md)
 - [docs/Design/erd.md](docs/Design/erd.md) (`V1`) và [docs/Design/v2-schema-blueprint.md](docs/Design/v2-schema-blueprint.md) (`V2` đóng băng)
 - [docs/decisions.md](docs/decisions.md) và [docs/backend-foundation.md](docs/backend-foundation.md)
 

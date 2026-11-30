@@ -2,7 +2,7 @@
 
 > **Bộ tài liệu Vibe Coding (6/6):** [01 PRD](01-prd.md) · [02 TRD](02-trd.md) · [03 App Flow](03-app-flow.md) · [04 UI/UX Brief](04-ui-ux-design-brief.md) · **05 Backend Schema** · [06 Implementation Plan](06-implementation-plan.md)
 >
-> **Nguồn (đã đọc trực tiếp):** [`V1__sprint1_core_schema.sql`](../../src/main/resources/db/migration/V1__sprint1_core_schema.sql) (134 dòng — **bất biến**), [`Design/v2-schema-blueprint.md`](../Design/v2-schema-blueprint.md) (**APPROVED 28/11/2026**, đóng băng cho Sprint 2–3), [`Design/erd.md`](../Design/erd.md), [`Design/quota-rules.md`](../Design/quota-rules.md), SRS v1.1 (`OTH-DATA-001..004`, `REQ-DATA-*`).
+> **Nguồn (đã đọc trực tiếp):** [`V1__sprint1_core_schema.sql`](../../src/main/resources/db/migration/V1__sprint1_core_schema.sql) (134 dòng — **bất biến**), [`Design/v2-schema-blueprint.md`](../Design/v2-schema-blueprint.md) (**APPROVED 30/11/2026**, đóng băng cho Sprint 2–3), [`Design/erd.md`](../Design/erd.md), [`Design/quota-rules.md`](../Design/quota-rules.md), `SRS v1.2` (`OTH-DATA-001..004`, `REQ-DATA-*`).
 >
 > ## ⚠️ Quy tắc sắt về migration (AGENTS.md `R6`, `R8`)
 > 1. **Không bao giờ sửa `V1__sprint1_core_schema.sql`** (đã merge ⇒ bất biến). Mọi thay đổi cấu trúc là **file migration mới**.
@@ -100,49 +100,52 @@ erDiagram
 | `failed_login_attempts` | smallint | NOT NULL DEFAULT 0 | V2 | 5 sai ⇒ khóa 15 phút |
 | `locked_until` | timestamptz | | V2 | Khóa tạm **khác** `status=LOCKED` |
 | `auth_version` | int | NOT NULL DEFAULT 0 | V2 | Tăng khi khóa/đổi quyền/reset ⇒ vô hiệu phiên cũ |
-| `unit_id` | uuid | *(FK chưa chỉ định)* | V2 | Đơn vị quản lý của EVENT_OWNER — **GAP-02**: blueprint không nêu bảng tham chiếu (gợi ý `org_department`) |
+| `unit_id` | uuid | FK→`org_department(id)` | V2 | Đơn vị quản lý của EVENT_OWNER (đóng GAP-02) |
 
 #### `user_role`
 | Cột | Kiểu | Ràng buộc | Nguồn |
 |---|---|---|---|
 | `user_id` | uuid | FK→`app_user` ON DELETE CASCADE | V1 |
-| `role` | varchar(30) | CHECK `STUDENT|CLASS_REPRESENTATIVE|EVENT_OWNER|SYSTEM_ADMIN` → **V2 thêm `CVHT`** | V1/V2 |
+| `role` | varchar(30) | CHECK `STUDENT|CLASS_REPRESENTATIVE|EVENT_OWNER|CVHT|SYSTEM_ADMIN` | V1/V2 |
 | | | **PK (`user_id`,`role`)** | V1 |
 
-#### `auth_session`
-| Cột | Kiểu | Ràng buộc | Nguồn | Ghi chú |
+#### `auth_session` & `credential_tokens`
+| Bảng / Cột | Kiểu | Ràng buộc | Nguồn | Ghi chú |
 |---|---|---|---|---|
-| `id` | uuid | PK | V1 | = claim `sid` của JWT |
-| `user_id` | uuid | NOT NULL FK→`app_user`; `ix_auth_session_user` | V1 | |
-| `issued_at` | timestamptz | NOT NULL DEFAULT now() | V1 | |
-| `expires_at` | timestamptz | NOT NULL | V1 | 8h (S1) |
-| `revoked_at` | timestamptz | | V1 | Thu hồi khi logout/khóa/đổi quyền |
-| `refresh_token_hash` | varchar(64) | | V2 | **SHA-256** của Refresh Token (không lưu token thô) |
-| `remember_me` | boolean | NOT NULL DEFAULT false | V2 | "Lưu đăng nhập" ⇒ 7 ngày; tối đa **5 phiên hoạt động/user** (kiểm ở app) |
+| `auth_session.id` | uuid | PK | V1 | = claim `sid` của JWT |
+| `auth_session.user_id` | uuid | NOT NULL FK→`app_user`; `ix_auth_session_user` | V1 | |
+| `auth_session.issued_at` / `expires_at` / `revoked_at` | timestamptz | | V1 | 8h (S1) |
+| `auth_session.refresh_token_hash` | varchar(64) | Partial index `ix_auth_session_refresh` | V2 | **SHA-256** của Refresh Token (`remember_me`, tối đa 5 phiên/user) |
+| **`credential_tokens`** | `id uuid PK`, `user_id FK→app_user ON DELETE CASCADE`, `token_hash varchar(64) UNIQUE NOT NULL`, `purpose varchar(30) CHECK ('ACTIVATION','PASSWORD_RESET')`, `expires_at`, `used_at`, `created_at` | | V2 | Token 1 lần (đóng GAP-06) |
 
 ### 3.2 Tổ chức & dữ liệu nền (chỉ `SYSTEM_ADMIN` CRUD/Import — `D-3`)
 
 | Bảng | Cột chính | Ràng buộc | Nguồn |
 |---|---|---|---|
 | **`org_class`** | `id`, `code varchar(30) UNIQUE NOT NULL`, `name varchar(150) NOT NULL`, `faculty_name varchar(150) NOT NULL`, `cohort_year smallint`, `created_at`; **V2:** `department_id uuid FK→org_department`, `specialization_id uuid FK→org_specialization` | `code` UNIQUE | V1 + V2 |
-| **`org_department`** (Khoa) | `id`, `code varchar(30) NOT NULL UNIQUE`, `name varchar(150) NOT NULL`, `parent_id uuid FK→org_department`, `created_at` | | V2 |
-| **`org_specialization`** (Ngành) | `id`, `code varchar(10) NOT NULL UNIQUE`, `name varchar(150) NOT NULL`, `abbreviation varchar(30)`, `department_id FK→org_department`, `parent_id FK→org_specialization`, `created_at` | | V2 |
-| **`intake_program`** (Khóa/CTĐT) | `id`, `code varchar(40) NOT NULL UNIQUE`, `intake_no smallint NOT NULL`, `start_year smallint NOT NULL`, `department_id FK`, `specialization_id FK`, `created_at` | | V2 |
-| **`student_profile`** | `user_id uuid PK FK→app_user`, `personal_email varchar(150)` (**không UNIQUE**), `birth_date date`, `gender varchar(10)`, `id_card varchar(20)`, `study_status_code smallint`, `intake_no smallint`, `updated_at timestamptz NOT NULL DEFAULT now()` | Dữ liệu nhạy cảm | V2 |
-| **`bcs_class_assignment`** | `id`, `user_id NOT NULL FK→app_user`, `class_id NOT NULL FK→org_class`, `assigned_by NOT NULL FK→app_user`, `assigned_at NOT NULL DEFAULT now()`, `revoked_at` | Quyền BCS = lớp có dòng `revoked_at IS NULL` | V2 |
-| **`advisor_class_assignment`** | giống trên (cho **CVHT**) | Quyền CVHT theo lớp | V2 |
+| **`org_department`** (Khoa) | `id`, `code varchar(30) NOT NULL UNIQUE`, `name varchar(150) NOT NULL`, `raw_name varchar(180)`, `parent_id uuid FK→org_department`, `is_academic_faculty boolean NOT NULL DEFAULT true`, `created_at` | | V2 |
+| **`org_specialization`** (Ngành) | `id`, `code varchar(10) NOT NULL UNIQUE`, `name varchar(150) NOT NULL`, `abbreviation varchar(30)`, `english_name varchar(150)`, `department_id FK→org_department`, `parent_id FK→org_specialization`, `external_group_id uuid`, `is_active boolean NOT NULL DEFAULT true`, `created_at` | | V2 |
+| **`intake_program`** (Khóa/CTĐT) | `id`, `code varchar(40) NOT NULL UNIQUE`, `name varchar(150) NOT NULL`, `intake_no smallint NOT NULL`, `start_year smallint NOT NULL`, `program_level_code`, `training_mode_code`, `department_id FK`, `specialization_id FK`, `created_at` | | V2 |
+| **`student_profile`** | `user_id uuid PK FK→app_user ON DELETE CASCADE`, `personal_email varchar(150)` (**không UNIQUE**, tách biệt `app_user.email` QNU), `birth_date date`, `gender varchar(10)`, `id_card varchar(20)`, `study_status_code smallint`, `intake_no smallint`, `specialization_code varchar(10)`, `department_code varchar(30)`, `updated_at timestamptz NOT NULL DEFAULT now()` | Dữ liệu nhạy cảm | V2 |
+| **`bcs_class_assignment`** | `id`, `user_id NOT NULL FK→app_user`, `class_id NOT NULL FK→org_class`, `assigned_by NOT NULL FK→app_user`, `assigned_at NOT NULL DEFAULT now()`, `revoked_at` | Partial unique `(user_id, class_id) WHERE revoked_at IS NULL` | V2 |
+| **`advisor_class_assignment`** | giống trên (cho **CVHT**) | Partial unique `(user_id, class_id) WHERE revoked_at IS NULL` | V2 |
 
-> Cấu trúc `Khoa → Ngành → Lớp → Sinh viên` coi là **ổn định**; đổi lớp chỉ khi `allowClassTransfer` bật tường minh + audit (`REQ-DATA-010`, `D-3`). Hai profile cột import: QNU (45 cột), Template chuẩn (12 cột) — [`import-contract/`](../import-contract/README.md).
+> Cấu trúc `Khoa → Ngành → Lớp → Sinh viên` coi là **ổn định**; đổi lớp chỉ khi `allowClassTransfer` bật tường minh + audit (`REQ-DATA-010`, `D-3`). Hai profile cột import: QNU (45 cột), Template chuẩn (12 cột) — [`import-contract/`](../import-contract/README.md). Email QNU tự sinh `<ten-khong-dau><mssv>@st.qnu.edu.vn` (`A-DATA-01`).
 
-### 3.3 Sự kiện, đối tượng & quota
+### 3.3 Danh mục hoạt động, sự kiện, đối tượng & quota
+
+#### `activity_category` (V2 — seed 08 danh mục chuẩn, KHÔNG tạo `system_settings`)
+- `code varchar(50) PRIMARY KEY`, `name varchar(150) NOT NULL UNIQUE`, `default_points int NOT NULL DEFAULT 0 CHECK (≥ 0)`, `is_active boolean NOT NULL DEFAULT true`, `created_at timestamptz NOT NULL DEFAULT now()`.
+- Seed sẵn 8 nhóm khớp `COMMON_ACTIVITY_TYPES` FE (`SCIENCE_SEMINAR`, `ACADEMIC_SEMINAR`, `WORKSHOP`, `VOLUNTEER`, `YOUTH_UNION`, `CULTURE_ARTS`, `SPORTS`, `SCIENTIFIC_RESEARCH`, `default_points = 5`). **Không** đặt DB FK từ `events.activity_type` sang bảng này để giữ xanh test Sprint 1.
 
 #### `events`
 | Cột | Kiểu | Ràng buộc | Nguồn | Ghi chú |
 |---|---|---|---|---|
 | `id` | uuid | PK | V1 | |
 | `owner_id` | uuid | NOT NULL FK→`app_user`; `ix_events_owner` | V1 | Người tạo |
-| `title` | varchar(**200**) | NOT NULL | V1 | ⚠️ SRS UC004: 5–255 — **xem C-1 ở PRD §10.2**; mở rộng cần migration A0 |
+| `title` | varchar(**255**) | NOT NULL | V1→V2 | Mở từ `200` lên `255` ở `V2` (`A-EVT-05`, validation nới ở `QE-12`) |
 | `description` | text | | V1 | |
+| `banner_url`, `organizer_unit`, `participation_conditions`, `participation_fee` | `varchar(500)` / `varchar(150)` / `text` / `varchar(150)` | Nullable | V2 | 4 trường tùy chọn `REQ-EVT-003` |
 | `location` | varchar(300) | NOT NULL | V1 | |
 | `start_at`, `end_at` | timestamptz | NOT NULL; `ck_events_time` (`end_at > start_at`) | V1 | |
 | `registration_deadline` | timestamptz | NOT NULL | V1 | App kiểm `≤ attendance_close_at` |
@@ -152,7 +155,7 @@ erDiagram
 | `qr_grace_seconds` | int | NOT NULL DEFAULT 3, CHECK 0–10 | V1 | |
 | `quota_total` | int | NOT NULL CHECK `> 0` | V1 | Trần tuyệt đối |
 | `registered_count` | int | NOT NULL DEFAULT 0; `ck_events_quota` (`0 ≤ registered_count ≤ quota_total`) | V1 | Số suất **đã cấp** (không gồm hàng chờ) |
-| `activity_type` | varchar(50) | NOT NULL | V1 | **GAP-05**: chưa có bảng danh mục "loại hoạt động chuẩn" như UC004 yêu cầu |
+| `activity_type` | varchar(50) | NOT NULL | V1 | Đối chiếu 8 mã chuẩn `activity_category` ở tầng app |
 | `activity_points` | int | NOT NULL DEFAULT 0 CHECK `≥ 0` | V1 | Chỉ lưu metadata, không tính ĐRL |
 | `status` | varchar(20) | NOT NULL DEFAULT `DRAFT`, CHECK `DRAFT|PUBLISHED|CANCELLED`; `ix_events_status` | V1 | |
 | `version` | int | NOT NULL DEFAULT 0 | V1 | Optimistic lock (`@Version`) |
@@ -161,13 +164,13 @@ erDiagram
 | `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() | V1 | |
 | `next_wait_order` | bigint | NOT NULL DEFAULT 0 | V2 | Bộ đếm FIFO Waiting List |
 | `registration_closed_early` | boolean | NOT NULL DEFAULT false | V2 | Owner đóng/mở đăng ký sớm |
+| `attendance_manual_state` | varchar(20) | NOT NULL DEFAULT `'AUTO'` CHECK `AUTO|OPEN|CLOSED` | V2 | Điều khiển `OPEN_ATT`/`CLOSE_ATT`/`AUTO_ATT` trong khung `[attendance_open_at, attendance_close_at]` (`A-EVT-04`) |
 | `allow_offline_sync` | boolean | NOT NULL DEFAULT true | V2 | Bật Store-and-Forward theo sự kiện |
-| `gps_lat`, `gps_lng` | double precision | | V2 | Tâm GPS; **bắt buộc** khi `attendance_method='GPS'` (kiểm ở app/publish) |
-| `allowed_radius_meters` | int | DEFAULT 50, CHECK 10–500 | V2 | |
+| `gps_lat`, `gps_lng` | double precision | CHECK `[-90,90]` / `[-180,180]` | V2 | Tâm GPS; **bắt buộc** khi `attendance_method='GPS'` (chưa có → `409 GPS_NOT_CONFIGURED`) |
+| `allowed_radius_meters` | int | DEFAULT 50, CHECK `NULL OR BETWEEN 10 AND 500` | V2 | |
 | `evidence_deadline` | timestamptz | `ck_events_evidence_deadline`: NULL hoặc `≥ attendance_close_at` | V2 | Mặc định app = +24h; bắt buộc khi `EVIDENCE` |
-| `cancel_reason` | varchar(500) | | V2 | 10–500 ký tự (kiểm ở app) |
-
-> **GAP-01:** SRS UC008 nhắc `reg_status`/`att_status` (`OPEN/CLOSED`) nhưng blueprint chỉ có `registration_closed_early` — **không** có cờ đóng/mở điểm danh thủ công (`OPEN_ATT/CLOSE_ATT`). Xem §9.
+| `cancel_reason`, `cancelled_at`, `cancelled_by` | `varchar(500)` / `timestamptz` / `uuid FK` | | V2 | Lý do 10–500 ký tự & truy vết hủy |
+| `noshow_processed`, `noshow_processed_at` | `boolean NOT NULL DEFAULT false` / `timestamptz` | | V2 | Idempotency job No-show `QE-14` |
 
 #### `event_audience` (V1)
 `event_id` FK→`events` ON DELETE CASCADE · `class_id` FK→`org_class` · **PK (`event_id`,`class_id`)**. Audience hiện tại ở mức **lớp**.
@@ -274,9 +277,10 @@ Index/ràng buộc: **`uq_registrations_active`** — `UNIQUE (event_id, student
 | `student_id` | uuid | NOT NULL FK→`app_user` |
 | `attendance_id` | uuid | FK→`attendances` (nullable: khiếu nại no-show khi chưa có attendance — phải liên kết được registration/sự kiện, `REQ-REV-011`) |
 | `round` | smallint | NOT NULL CHECK `IN (1,2)` |
+| `assigned_role` | varchar(30) | NOT NULL CHECK `IN ('CVHT','EVENT_OWNER')` *(tuyến xử lý: R1 thông thường → `CVHT`, `NO_SHOW_WAIVER` tuyến thẳng `round=1` & R2 → `EVENT_OWNER`)* |
 | `parent_appeal_id` | uuid | FK→`appeals` (vòng 2 → vòng 1) |
-| `category` | varchar(40) | NOT NULL — **GAP-03**: tập giá trị chưa định nghĩa |
-| `status` | varchar(30) | NOT NULL — **GAP-03**: tập giá trị chưa định nghĩa |
+| `category` | varchar(40) | NOT NULL CHECK `IN ('ATTENDANCE_MISSING','EVIDENCE_REJECTED','GPS_OR_QR_ERROR','NO_SHOW_WAIVER','OTHER')` |
+| `status` | varchar(30) | NOT NULL CHECK `IN ('PENDING','ACCEPTED','REJECTED','EXPIRED')` |
 | `reason` | text | NOT NULL |
 | `attachments` | jsonb | Danh sách khóa tệp bổ sung |
 | `t0_anchor_at` | timestamptz | NOT NULL — `reviewed_at` / `attendance_close_at` / thời điểm no-show |
@@ -288,7 +292,7 @@ Index/ràng buộc: **`uq_registrations_active`** — `UNIQUE (event_id, student
 | `created_at` | timestamptz | NOT NULL DEFAULT now() |
 | | | **UNIQUE (`event_id`,`student_id`,`round`)** |
 
-`[Đề xuất]` tập giá trị `status`: `PENDING`, `ACCEPTED`, `REJECTED`, `EXPIRED` (khớp state machine ở App Flow §4.7); `category`: `EVIDENCE_REJECTED`, `NO_SHOW`, `NOT_RECORDED`, `OTHER`. **Cần A0/nhóm duyệt** trước khi đưa vào CHECK.
+> Luồng quyết định (`A-REV-02`): Đơn chứng minh có tham gia đi CVHT (`assigned_role = 'CVHT'`) ở Vòng 1 — nếu `ACCEPTED`, backend tự động cập nhật `attendances.status = 'ACCEPTED'` và gỡ `student_restrictions` của sự kiện đó kèm audit + thông báo `EVENT_OWNER`; nếu `REJECTED`, SV phúc khảo Vòng 2 tới `EVENT_OWNER`. Riêng `NO_SHOW_WAIVER` tuyến thẳng `EVENT_OWNER` (`round = 1, assigned_role = 'EVENT_OWNER'`).
 
 #### `student_restrictions` (chế tài no-show)
 | Cột | Kiểu | Ràng buộc |
@@ -298,24 +302,27 @@ Index/ràng buộc: **`uq_registrations_active`** — `UNIQUE (event_id, student
 | `source_event_id` | uuid | NOT NULL FK→`events` |
 | `banned_until` | timestamptz | NOT NULL — `MAX(current_banned_until, now+7d)` khi chồng ban |
 | `paused_by_appeal_id` | uuid | FK→`appeals` — tạm dừng khi Appeal R1 mở |
-| `lifted_by` | uuid | FK→`app_user` (**chỉ EVENT_OWNER**) |
+| `lifted_by` | uuid | FK→`app_user` (`EVENT_OWNER` quyết định gỡ/duyệt `NO_SHOW_WAIVER`, hoặc CVHT tự động khi `ACCEPTED` đơn chứng minh tham gia) |
 | `lifted_reason` | varchar(500) | |
 | `lifted_at` | timestamptz | |
 | `created_at` | timestamptz | NOT NULL DEFAULT now() |
 
 SV đang bị ban ⇔ tồn tại dòng `lifted_at IS NULL AND paused_by_appeal_id IS NULL AND banned_until > now()`.
 
-### 3.7 Kiểm toán & Outbox
+### 3.7 Kiểm toán, Thông báo & Outbox
 
 #### `audit_logs` (V1 — **append-only**)
-`id uuid PK` · `occurred_at timestamptz NOT NULL DEFAULT now()` · `actor_id uuid FK→app_user` · `actor_role varchar(30)` · `action varchar(60) NOT NULL` · `target_type varchar(40) NOT NULL` · `target_id varchar(64)` · `outcome varchar(20) NOT NULL CHECK SUCCESS|REJECTED|DENIED` · `reason_code varchar(60)` · `details jsonb NOT NULL DEFAULT '{}'` · `request_id varchar(64)` · Index `ix_audit_target (target_type,target_id)`, `ix_audit_time (occurred_at)` · **Trigger `trg_audit_logs_immutable`** chặn `UPDATE/DELETE`.
+`id uuid PK` · `occurred_at timestamptz NOT NULL DEFAULT now()` · `actor_id uuid FK→app_user` · `actor_role varchar(30)` · `action varchar(60) NOT NULL` · `target_type varchar(40) NOT NULL` · `target_id varchar(64)` · `outcome varchar(20) NOT NULL CHECK SUCCESS|REJECTED|DENIED` · `reason_code varchar(60)` · `details jsonb NOT NULL DEFAULT '{}'` · `request_id varchar(64)` · Index `ix_audit_target (target_type,target_id)`, `ix_audit_time (occurred_at)`, `ix_audit_actor (actor_id, occurred_at)` · **Trigger `trg_audit_logs_immutable`** chặn `UPDATE/DELETE`.
 
 Quy ước `details`: thao tác quyết định (khóa/gỡ role, duyệt Evidence, Appeal, hủy sự kiện, gỡ no-show, class transfer, retention) **bắt buộc** chứa `before`/`after`; **cấm** chứa mật khẩu, JWT, token QR đầy đủ, ảnh.
 
-Tên `action` đã dùng ở S1: `EVENT_PUBLISH`, `EVENT_PUBLISH_DENIED`, `REGISTRATION_CREATE`, `ATTENDANCE_*`. `[Đề xuất]` S2–S3: `EVENT_CANCEL`, `EVENT_STATE_CHANGE`, `REGISTRATION_CANCEL`, `WAITING_PROMOTED`, `EVIDENCE_APPROVE|REJECT`, `APPEAL_DECIDE`, `NO_SHOW_APPLY`, `RESTRICTION_LIFT`, `ROLE_GRANT|REVOKE`, `ACCOUNT_LOCK|UNLOCK`, `EVIDENCE_ARCHIVE`, `IMPORT_*`.
+Tên `action` đã dùng ở S1: `EVENT_PUBLISH`, `EVENT_PUBLISH_DENIED`, `REGISTRATION_CREATE`, `ATTENDANCE_*`. Chuẩn S2–S3: `EVENT_CANCEL`, `EVENT_STATE_CHANGE`, `REGISTRATION_CANCEL`, **`WAITLIST_PROMOTED`**, `WAITLIST_PROMOTE_SKIPPED`, `EVIDENCE_APPROVE|REJECT`, `APPEAL_DECIDE`, `NO_SHOW_APPLY`, `RESTRICTION_LIFT`, `ROLE_GRANT|REVOKE`, `ACCOUNT_LOCK|UNLOCK`, `EVIDENCE_ARCHIVE`, `IMPORT_*`.
+
+#### `notifications` (V2)
+`id uuid PK DEFAULT gen_random_uuid()` · `user_id uuid NOT NULL FK→app_user ON DELETE CASCADE` · `type varchar(60) NOT NULL` · `title varchar(200) NOT NULL` · `body text NOT NULL` · `payload jsonb NOT NULL DEFAULT '{}'` · `read_at timestamptz` · `created_at timestamptz NOT NULL DEFAULT now()`. Index `(user_id, created_at DESC)` và `(user_id) WHERE read_at IS NULL`.
 
 #### `outbox_events` (V2)
-`id uuid PK` · `event_type varchar(80) NOT NULL` · `payload jsonb NOT NULL` · `status varchar(20) NOT NULL CHECK PENDING|PROCESSED|DEAD_LETTER` · `retry_count smallint NOT NULL DEFAULT 0` · `next_attempt_at timestamptz NOT NULL DEFAULT now()` · `created_at timestamptz NOT NULL DEFAULT now()` · `processed_at timestamptz`.
+`id uuid PK` · `event_type varchar(80) NOT NULL` (`NOTIFY_EVENT_CANCELLED`, `NOTIFY_WAITLIST_PROMOTED`, `NOTIFY_APPEAL_DECIDED`, `NOTIFY_NO_SHOW_RESTRICTED`, …) · `payload jsonb NOT NULL` · `status varchar(20) NOT NULL CHECK PENDING|PROCESSED|DEAD_LETTER` · `retry_count smallint NOT NULL DEFAULT 0` · `next_attempt_at timestamptz NOT NULL DEFAULT now()` · `created_at timestamptz NOT NULL DEFAULT now()` · `processed_at timestamptz`.
 
 ---
 
@@ -416,22 +423,22 @@ Tên `action` đã dùng ở S1: `EVENT_PUBLISH`, `EVENT_PUBLISH_DENIED`, `REGIS
 
 ---
 
-## 9. Khoảng trống của blueprint V2 (cần A0 / nhóm quyết định — **không tự tạo migration**)
+## 9. Trạng thái Đồng bộ Lược đồ `V2` (Đã đóng hoàn toàn GAP-01..10 từ 30/11/2026)
 
-> Phát hiện khi đối chiếu SRS/App Flow với `v2-schema-blueprint.md`. Đây là **gợi ý chưa duyệt**; theo `R11` phải ghi vào [`decisions.md`](../decisions.md) dưới dạng *Assumption (chưa duyệt)* và theo `R6` chỉ A0 mới tạo migration.
+> Toàn bộ GAP-01..09 phát hiện khi đối chiếu SRS đã được giải quyết & đóng băng trong [`Design/v2-schema-blueprint.md`](../Design/v2-schema-blueprint.md) và [`decisions.md`](../decisions.md) (`A-EVT-04`, `A-EVT-05`, `A-REV-02`); chỉ `A0` hợp nhất vào `V2__sprint2_core_extensions.sql` (`R6`).
 
-| ID | Khoảng trống | Tác động | Gợi ý `[Đề xuất]` |
-|---|---|---|---|
-| **GAP-01** | Không có cờ **đóng/mở điểm danh thủ công** (`OPEN_ATT/CLOSE_ATT`, `att_status` trong SRS UC008) — chỉ có `registration_closed_early` | Không thực hiện được `PATCH /state` cho điểm danh | Thêm `attendance_closed_early boolean` (hoặc `att_status`) vào `events` |
-| **GAP-02** | `app_user.unit_id` không có FK/bảng đơn vị | Không kiểm tra "đơn vị hợp lệ" khi cấp quyền (`UC002`) | FK → `org_department(id)` |
-| **GAP-03** | `appeals.status`/`category` chưa có tập giá trị | Không thể CHECK/State machine | Xem §3.6 |
-| **GAP-04** | Không có bảng **thông báo trong ứng dụng** (chỉ `outbox_events`) — `REQ-EVT-024`, đôn suất, kết quả khiếu nại | UI "Thông báo" không có nguồn truy vấn | Bảng `notifications(id, user_id, type, payload, read_at, created_at)` — **AS-02** |
-| **GAP-05** | `events.activity_type varchar(50)` không có **danh mục loại hoạt động chuẩn** (UC004: "phải chọn danh mục đã cấu hình sẵn") | Không kiểm giá trị hợp lệ | Bảng `activity_category(code, name, default_points)` hoặc cấu hình |
-| **GAP-06** | Không có bảng **mật khẩu tạm / activation token / reset token** (D-10: activation token dùng 1 lần; quên mật khẩu qua email) | Không triển khai được `QE-30/73` | Bảng `credential_token(id, user_id, token_hash, purpose, expires_at, used_at)` — chỉ lưu **hash** |
-| **GAP-07** | `events.title varchar(200)` vs SRS 5–255 (**C-1**) | Lệch SRS | Quyết định giá trị cuối; nếu theo SRS ⇒ migration mở rộng cột |
-| **GAP-08** | Không có bảng **cấu hình hệ thống** (màn M-05, `NFR-QUAL-011`) | Ngưỡng đang ở env | Quyết định: giữ env hay bảng `system_setting` |
-| **GAP-09** | `events`: không có `cancelled_at/cancelled_by`; có `published_at/by` | Thiếu truy vết nhanh khi hủy | Dựa `audit_logs`, hoặc thêm 2 cột |
-| **GAP-10** | `registrations.status` thiếu cơ chế ghi **lý do bỏ qua khi đôn** ngoài audit | Truy vết "người bị skip" | Chỉ dùng `audit_logs` (đủ theo SRS REG-015) — không cần cột |
+| ID | Nội dung đã giải quyết (`V2` đóng băng `30/11/2026`) | Kết luận áp dụng |
+|---|---|---|
+| **GAP-01** | Đóng/mở cổng điểm danh trong khung `[attendance_open_at, attendance_close_at]` (`OPEN_ATT`/`CLOSE_ATT`/`AUTO_ATT`) | Đã thêm `events.attendance_manual_state varchar(20) NOT NULL DEFAULT 'AUTO'` (`CHECK IN ('AUTO','OPEN','CLOSED')` — `A-EVT-04`) |
+| **GAP-02** | Ràng buộc đơn vị tổ chức `app_user.unit_id` | Đã đặt FK `unit_id uuid REFERENCES org_department(id)` |
+| **GAP-03** | Tập giá trị `appeals.category`, `status` & định tuyến thẳng `NO_SHOW_WAIVER` | Đã khóa `CHECK` cho `category`/`status` + thêm `assigned_role varchar(30) CHECK ('CVHT','EVENT_OWNER')` (`A-REV-02`) |
+| **GAP-04** | Nguồn dữ liệu thông báo trong ứng dụng | Đã thêm bảng `notifications` + `NotificationOutboxHandler` + API `/api/v1/me/notifications*` (`QE-101`) |
+| **GAP-05** | Danh mục loại hoạt động chuẩn (`UC004`) | Đã thêm `activity_category` và seed **08 danh mục chuẩn** khớp FE (`A-EVT-05`, không đặt DB FK lên `events.activity_type`) |
+| **GAP-06** | Activation / Password Reset token (`QE-73`) | Đã thêm bảng `credential_tokens (token_hash, purpose, expires_at, used_at)` |
+| **GAP-07** | Độ dài `events.title` (`C-1`) | Đã mở `events.title varchar(255)` ở `V2` (`QE-101`) và mở validation `3–255` ở `QE-12` (`A-EVT-05`) |
+| **GAP-08** | Cấu hình ngưỡng hệ thống (`NFR-QUAL-011`) | **Không** tạo bảng `system_settings` trong MVP; đọc cấu hình qua `application.yml` & biến môi trường |
+| **GAP-09** | Truy vết hủy sự kiện | Đã thêm `events.cancelled_at timestamptz`, `cancelled_by uuid REFERENCES app_user(id)`, `noshow_processed`, `noshow_processed_at` |
+| **GAP-10** | Truy vết bỏ qua ứng viên khi đôn waitlist | Đã chuẩn hóa ghi `audit_logs` action `WAITLIST_PROMOTE_SKIPPED` (không thêm cột mới) |
 
 ---
 

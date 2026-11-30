@@ -310,15 +310,19 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    [*] --> R1_PENDING : SV gửi khiếu nại vòng 1 (≤5 ngày từ T0)
-    R1_PENDING --> R1_ACCEPTED : CVHT chấp nhận
+    [*] --> R1_PENDING : SV gửi khiếu nại vòng 1 (≤5 ngày từ T0; chứng minh tham gia → CVHT)
+    [*] --> OWNER_DIRECT : SV gửi NO_SHOW_WAIVER (tuyến thẳng 1 vòng → EVENT_OWNER)
+    R1_PENDING --> R1_ACCEPTED : CVHT chấp nhận (tự gỡ No-show + báo Owner)
     R1_PENDING --> R1_REJECTED : CVHT bác (kèm lý do)
-    R1_ACCEPTED --> [*] : attendance→ACCEPTED, gỡ/điều chỉnh no-show (Owner)
+    R1_ACCEPTED --> [*]
     R1_REJECTED --> R2_PENDING : SV gửi phúc khảo (≤3 ngày từ R1, ≤30 ngày từ T0)
     R2_PENDING --> R2_ACCEPTED : EVENT_OWNER chấp nhận (quyết định cuối)
     R2_PENDING --> R2_REJECTED : EVENT_OWNER bác (quyết định cuối)
+    OWNER_DIRECT --> R2_ACCEPTED : EVENT_OWNER chấp nhận miễn phạt
+    OWNER_DIRECT --> R2_REJECTED : EVENT_OWNER từ chối miễn phạt
     R1_PENDING --> EXPIRED : quá hạn
     R1_REJECTED --> EXPIRED : quá hạn vòng 2 / trần 30 ngày
+    OWNER_DIRECT --> EXPIRED : quá hạn
     R2_ACCEPTED --> [*]
     R2_REJECTED --> [*]
     EXPIRED --> [*]
@@ -326,8 +330,8 @@ stateDiagram-v2
 
 | Nút | Điều kiện hiển thị | Hành vi |
 |---|---|---|
-| **Gửi khiếu nại** | Dòng lịch sử đủ điều kiện (bị `REJECTED`/no-show/vắng) ∧ còn hạn ∧ chưa có vòng 1 | Form: lý do (bắt buộc), tệp bổ sung tùy chọn → `POST …/appeals` |
-| **Phúc khảo (vòng 2)** | Vòng 1 **đã có quyết định** ∧ chưa có vòng 2 ∧ còn hạn | `POST …/escalate` |
+| **Gửi khiếu nại** | Dòng lịch sử đủ điều kiện (`ATTENDANCE_MISSING`/`EVIDENCE_REJECTED`/`GPS_OR_QR_ERROR`/`NO_SHOW_WAIVER`/`OTHER`) ∧ còn hạn ∧ chưa có vòng 1 | Form: loại đơn (`category`), lý do (bắt buộc), tệp bổ sung tùy chọn → `POST /events/{id}/appeals` |
+| **Phúc khảo (vòng 2)** | Vòng 1 thuộc nhóm chứng minh có tham gia đã do CVHT `REJECTED` ∧ chưa có vòng 2 ∧ còn hạn (`NO_SHOW_WAIVER` không có vòng 2) | `POST /appeals/{id}/escalate` |
 | Theo dõi | Luôn | Hiện vòng, lý do đã gửi, thời điểm, trạng thái, quyết định & lý do công bố, **hạn còn lại** |
 | Lỗi | Thiếu lý do / quá hạn / ngoài điều kiện | `VALIDATION_FAILED` hoặc thông báo hạn; **không** cho gửi |
 
@@ -385,7 +389,7 @@ Form nhiều khối (nên chia bước/section, lưu nháp được):
 | Nút / Khu vực | Hành vi |
 |---|---|
 | **Mở đăng ký / Đóng đăng ký** | `PATCH /state {action: OPEN_REG|CLOSE_REG}`; kiểm trạng thái & thời gian; đóng **giữ** hồ sơ Registered/Waiting List |
-| **Mở điểm danh / Đóng điểm danh** | `OPEN_ATT|CLOSE_ATT`; đóng giữ Accepted/Pending; offline xử lý theo cửa sổ 24h |
+| **Mở điểm danh / Đóng điểm danh** | `OPEN_ATT\|CLOSE_ATT\|AUTO_ATT` (`OPEN_ATT`/`AUTO_ATT` chỉ hợp lệ trong `[attendance_open_at, attendance_close_at]`); đóng giữ Accepted/Pending; offline xử lý theo cửa sổ 24h (`A-EVT-04`) |
 | **Hiển thị QR** | Mở `/events/:id/qr` (tab mới/toàn màn hình) |
 | **Hủy sự kiện** | Form lý do 10–500 ký tự (đếm ký tự) + ConfirmDialog nêu "sẽ thông báo tới N sinh viên"; `POST /cancel`; thành công ⇒ trạng thái `CANCELLED` |
 | **Danh sách đăng ký / chờ / điểm danh** | Bảng có tìm kiếm, tổng quan quota theo từng **pool** (used/capacity) |
@@ -397,9 +401,9 @@ Lặp lại một thao tác đã thành công ⇒ giao diện hiển thị trạ
 
 Toàn màn hình, mã QR lớn tự đổi mỗi 10 s theo `GET /qr` (`serverTime`, `validUntil`), đếm ngược; chỉ Owner; ngoài khung cửa sổ điểm danh ⇒ thông báo. Mất mạng ⇒ giữ mã cuối + cảnh báo "Mất kết nối — mã có thể hết hạn".
 
-### 5.5 Phúc khảo vòng 2 (O-06) 🔲S2
+### 5.5 Phúc khảo vòng 2 & `NO_SHOW_WAIVER` (O-06) 🔲S2
 
-Hàng đợi hồ sơ vòng 2 thuộc sự kiện của mình; xem chi tiết đầy đủ (sự kiện, đăng ký, điểm danh, minh chứng, lịch sử vòng 1, **hạn còn lại**); nút **Chấp nhận / Bác** + ô lý do bắt buộc; chấp nhận ⇒ cập nhật attendance & gỡ/điều chỉnh no-show (chỉ Owner) trong một giao dịch; đã quyết ⇒ hiển thị kết quả, không cho đổi.
+Hàng đợi hồ sơ thuộc sự kiện của mình (`assigned_role = 'EVENT_OWNER'`), bao gồm **phúc khảo Vòng 2** (chứng minh tham gia) và **đơn `NO_SHOW_WAIVER` Vòng 1 tuyến thẳng** (`A-REV-02`); xem chi tiết đầy đủ (sự kiện, đăng ký, điểm danh, minh chứng, lịch sử vòng 1 nếu có, **hạn còn lại**); nút **Chấp nhận / Bác** + ô lý do bắt buộc; chấp nhận ⇒ cập nhật attendance & gỡ/điều chỉnh `student_restrictions` trong một giao dịch; đã quyết ⇒ hiển thị kết quả, không cho đổi.
 
 ---
 
@@ -426,7 +430,7 @@ flowchart TD
 
 ### 6.2 CVHT — Khiếu nại vòng 1 (V-01/V-02) 🔲S2
 
-Danh sách khiếu nại vòng 1 thuộc **lớp cố vấn**, sắp theo hạn gần nhất, hiển thị **hạn còn lại**; chi tiết như O-06; **Chấp nhận / Bác** + lý do bắt buộc. Quá SLA nội bộ ⇒ **chỉ cảnh báo** (badge "Sắp/đã quá hạn"), **không** tự duyệt/từ chối. CVHT **không** gỡ chế tài no-show (chỉ Owner).
+Danh sách khiếu nại Vòng 1 thuộc **lớp cố vấn** (`assigned_role = 'CVHT'`, không bao gồm `NO_SHOW_WAIVER`), sắp theo hạn gần nhất, hiển thị **hạn còn lại**; chi tiết như O-06; **Chấp nhận / Bác** + lý do bắt buộc. Nếu **Chấp nhận**, hệ thống tự động cập nhật `attendances`→`ACCEPTED`, gỡ `student_restrictions` của sự kiện đó kèm audit và thông báo `EVENT_OWNER` (`A-REV-02`). Quá SLA nội bộ ⇒ **chỉ cảnh báo** (badge "Sắp/đã quá hạn"), **không** tự duyệt/từ chối.
 
 ---
 

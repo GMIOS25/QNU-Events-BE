@@ -1,5 +1,8 @@
 # Kịch bản Demo Sprint 1 — QNU-Events
 
+> [!NOTE]
+> **Bản chụp lịch sử (Historical Snapshot Notice — 30/11/2026):** Kịch bản trình diễn Sprint 1 trước ngày `20/11/2026`. Kể từ sau Sprint 41 (`42/42 Done`), phạm vi Sprint 2–3 đang triển khai xem tại [`docs/api/sprint2-contract.md`](../api/sprint2-contract.md).
+
 > **Thời lượng dự kiến:** 8 – 10 phút  
 > **Cập nhật xác minh:** 24/11/2026 (đồng bộ với `DemoDataSeeder`, `compose.yaml` và FE Figma shell)  
 > **Người thực hiện:** Nhóm phát triển QNU-Events (Cường @GMIOS25, Hoàng @hoangkq157, Dương @YangKlee, Đan @Dan28-05, Khánh @KHANHSKY0808)

@@ -61,7 +61,7 @@ Trong lược đồ [`V1__sprint1_core_schema.sql`](../../src/main/resources/db/
      * Chỉ giữ mở thông tin vận hành Google Cloud Console (`Q-AUTH-03`) ở bước cấu hình staging/prod; khi tệp CSV có cung cấp email QNU để đối chiếu `QE-73`, nếu cùng `email` bị gán cho hai `student_code` khác nhau phải từ chối dòng xung đột (`DUPLICATE_EMAIL`).
 2. **Trường hồ sơ sinh viên từ CSV đào tạo *(lưu ở bảng `student_profile` hoặc cột hồ sơ mở rộng trong `V2__...` — thuộc phạm vi `QE-26`)*:**
    - `personal_email varchar(150)` *(email cá nhân trích từ cột `Email` trong `sv_k46..k49.csv` — **tách biệt hoàn toàn** với `app_user.email` định danh QNU)*: **không đặt `UNIQUE` cứng** vì dữ liệu thật QNU có các trường hợp thí sinh thi lại khóa sau dùng chung email cá nhân; **không** dùng trường này làm định danh đăng nhập Google SSO `QE-74`.
-   - `birth_date date`, `gender varchar(10)`, `id_card varchar(20)`, `study_status_code smallint`, `intake_no smallint`, `specialization_code varchar(10)`, `department_code varchar(10)`.
+   - `birth_date date`, `gender varchar(10)`, `id_card varchar(20)`, `study_status_code smallint`, `intake_no smallint`, `specialization_code varchar(10)`, `department_code varchar(30)`.
 
 ---
 
@@ -97,10 +97,11 @@ Bộ parser của `QE-26` phải hỗ trợ đồng thời **2 profile cột** t
 | 6 | `DepartmentName` | `department_name`, `faculty_name`, `ten_khoa` | Tùy chọn | Text (2–150) | Tên khoa (chấp nhận có hoặc không có tiền tố `[105] `). Nếu có, phải khớp với `org_class.faculty_name`. | `Khoa Công nghệ thông tin` |
 | 7 | `SpecializationCode` | `specialization_code`, `ma_nganh` | Tùy chọn (Khuyến nghị) | Text (3–10) | Mã ngành (`^\d{3,4}$`, ví dụ `105`, `119`, `1051`). Nếu có, kiểm tra đối chiếu với ngành của Lớp và 3 chữ số ngành trong MSSV. | `105` |
 | 8 | `IntakeNo` | `intake_no`, `cohort`, `khoa_hoc` | Tùy chọn | Integer (2) | Số hiệu khóa học (`40`..`60`). Nếu có, phải khớp với 2 chữ số đầu của `StudentID` và khóa của Lớp. | `46` |
-| 9 | `Email` | `email` | Tùy chọn | Text (≤ 150) | Nếu khác rỗng: phải đúng định dạng email RFC 5322. **Lưu ý dữ liệu thực tế QNU**: Cột `Email` trong `sv_k46..k49.csv` chứa **email cá nhân** (`personal_email`), tách biệt với `app_user.email` QNU thuộc `APP_GOOGLE_ALLOWED_DOMAINS=st.qnu.edu.vn,qnu.edu.vn` (`D-10`, dùng cho `QE-74`). Giá trị `"0"` hoặc `"N/A"` hoặc `"-"` trong dữ liệu nguồn phải bị từ chối với mã `ROW_INVALID_EMAIL` (hoặc cảnh báo nếu chạy chế độ sanitize). | `anhoaivo101@gmail.com` |
+| 9 | `Email` | `email` | Tùy chọn | Text (≤ 150) | Nếu khác rỗng: phải đúng định dạng email RFC 5322. **Lưu ý dữ liệu thực tế QNU (`A-DATA-01`):** Cột `Email` trong `sv_k46..k49.csv` chứa **email cá nhân** (`student_profile.personal_email`), tách biệt hoàn toàn với `app_user.email` QNU (dùng cho `QE-73`/`QE-74`). Giá trị `"0"` hoặc `"N/A"` hoặc `"-"` trong dữ liệu nguồn bị từ chối với mã `ROW_INVALID_EMAIL`. | `anhoaivo101@gmail.com` |
 | 10 | `BirthDay` | `birth_day`, `birth_date`, `ngay_sinh` | Tùy chọn | Date (10) | Định dạng `dd/MM/yyyy` (chuẩn xuất của QNU, ví dụ `01/03/2005`) hoặc ISO `yyyy-MM-dd` (`2005-03-01`). Năm sinh hợp lệ trong khoảng `1970`..`2015`. | `01/03/2005` |
 | 11 | `Genders` | `gender_text`, `gioi_tinh` | Tùy chọn | Enum Text | Chấp nhận `Nam`, `Nữ`, `Khác` (hoặc cột boolean `Gender`: `true` = Nam, `false` = Nữ). | `Nữ` |
 | 12 | `StudyStatusID` | `study_status_id`, `status` | Tùy chọn | Enum / Int | Chấp nhận mã số QNU (`1`=Còn học, `2`=Nghỉ học tạm thời, `3`=Buộc thôi học, `4`=Thôi học, `7`=Chuyển trường) hoặc trạng thái hệ thống (`ACTIVE`, `LOCKED`). Mặc định `1` (`ACTIVE`). | `1` |
+| 13 | `QnuEmail` *(Tùy chọn ghi đè)* | `qnu_email`, `school_email` | Tùy chọn | Email QNU (`≤ 255`) | Nếu **bỏ trống**, `app_user.email` được tự sinh theo công thức chuẩn **`<ten-khong-dau-viet-thuong><student_code>@st.qnu.edu.vn`** (`A-DATA-01`: lấy từ cuối của họ tên, chuẩn hóa UTF-8 NFC bỏ dấu, `đ -> d`, viết thường — vd `Trần Thanh Cường` / `4651050034` → `cuong4651050034@st.qnu.edu.vn`). Nếu có cung cấp `QnuEmail`, phải thuộc `APP_GOOGLE_ALLOWED_DOMAINS` (`st.qnu.edu.vn`/`qnu.edu.vn`) và duy nhất (`ROW_DUPLICATE_QNU_EMAIL`). | `cuong4651050034@st.qnu.edu.vn` |
 
 > **Các cột phụ trong Profile A (45 cột từ `student/sv_k46..k49.csv`) được phép có mặt và không gây lỗi cấu trúc**:
 > `LastName`, `FirstName`, `BirthPlace`, `Gender`, `EthnicName`, `ReligionName`, `PermanentResidence`, `StudentNameWithID`, `IDCard` (`^\d{9}|\d{12}$` bảo toàn số `0` đầu), `GraduateLevelName`, `GraduateLevelID`, `StudyTypeID`, `StudentTypeName`, `StudyStatusName`, `CourseID`, `CourseName`, `CourseTime`, `DepartmentId`, `SpecializationId`, `SpecializationName`, `IntakeId`, `IntakeProgramId`, `IntakeProgramCode`, `ProgramId`, `ProgramLevelCode`, `TrainingModeCode`, `InferredSpecializationCode`, `IntakeMatchMethod`, `SpecializationMatchMethod`, `NeedsReview`, `DataIssues`, `SourceFile`, `SourceFiles`.
@@ -215,7 +216,7 @@ Khi đã xác định được lớp đích `targetClass` thuộc bảng `org_cl
 ### 6.1. Endpoint Import Sinh viên (`QE-26` & `QE-62`)
 
 - **Endpoint**: `POST /api/v1/admin/imports/students`
-- **Quyền hạn (RBAC)**: Chỉ `SYSTEM_ADMIN` (`ROLE_SYSTEM_ADMIN`). Nếu role khác (`EVENT_OWNER`, `STUDENT`, `CLASS_REPRESENTATIVE`) gọi → Trả `403 FORBIDDEN`; chưa đăng nhập → `401 UNAUTHENTICATED` (`REQ-DATA-002`).
+- **Quyền hạn (RBAC)**: Chỉ `SYSTEM_ADMIN` (`ROLE_SYSTEM_ADMIN`). Nếu role khác (`EVENT_OWNER`, `STUDENT`, `CLASS_REPRESENTATIVE`, `CVHT`) gọi → Trả `403 FORBIDDEN`; chưa đăng nhập → `401 UNAUTHENTICATED` (`REQ-DATA-002`).
 - **Content-Type**: `multipart/form-data`
 - **Form / Query Parameters**:
   - `file` (`MultipartFile`, bắt buộc): Tệp `.csv` hoặc `.xlsx`.
@@ -334,7 +335,8 @@ Khi tệp hợp lệ về mặt cấu trúc (dù có dòng lỗi hay không), AP
 |---:|---|---|
 | `400` | `FILE_EMPTY` | Tệp tải lên có kích thước 0 byte hoặc không có dòng dữ liệu nào ngoài header. |
 | `400` | `FILE_INVALID_ENCODING` | Tệp CSV không phải bảng mã UTF-8 hợp lệ (chứa chuỗi byte không giải mã được). |
-| `400` | `FILE_MALFORMED_CSV` | Cấu trúc CSV/XLSX bị hỏng (dấu nháy kép `" ` không đóng, file zip `.xlsx` lỗi). |
+| `400` | `FILE_MALFORMED_CSV` | Cấu trúc CSV bị hỏng (dấu nháy kép `"` không đóng, số cột lệch cấu trúc RFC 4180). |
+| `400` | `FILE_CORRUPTED` | Tệp Excel `.xlsx` bị hỏng cấu trúc ZIP/OOXML hoặc không có sheet hợp lệ để đọc. |
 | `400` | `FILE_MISSING_REQUIRED_COLUMNS` | Dòng Header thiếu các cột bắt buộc tối thiểu (`StudentID`, `StudentName`, `ClassId`/`ClassStudentName`). `details.missingColumns` liệt kê các cột thiếu. |
 | `413` | `FILE_TOO_LARGE` | Kích thước tệp vượt quá 10 MB. |
 | `415` | `FILE_UNSUPPORTED_MEDIA_TYPE` | Phần mở rộng hoặc MIME type không phải `.csv` hoặc `.xlsx`. |
@@ -357,7 +359,8 @@ Khi tệp hợp lệ về mặt cấu trúc (dù có dòng lỗi hay không), AP
 | `ROW_DEPARTMENT_CLASS_MISMATCH` | `DepartmentCode` / `DepartmentName` | Khoa khai báo trên dòng sinh viên không khớp với Khoa của lớp được tham chiếu. |
 | `ROW_SPECIALIZATION_CLASS_MISMATCH` | `SpecializationCode` | Ngành khai báo trên dòng sinh viên không khớp với Ngành của lớp được tham chiếu. |
 | `ROW_CLASS_CHANGE_REQUIRES_CONFIRMATION` | `ClassId` / `ClassStudentName` | Sinh viên đã tồn tại đang thuộc lớp khác và `allowClassTransfer=false` (`REQ-DATA-010`). |
-| `ROW_INVALID_EMAIL` | `Email` | Có giá trị nhưng sai định dạng email (ví dụ `"0"`, `"khongco"`, thiếu `@`). |
+| `ROW_INVALID_EMAIL` | `Email` | Có giá trị nhưng sai định dạng email cá nhân (ví dụ `"0"`, `"khongco"`, thiếu `@`). |
+| `ROW_DUPLICATE_QNU_EMAIL` | `QnuEmail` *(hoặc email QNU tự sinh)* | Giá trị `QnuEmail` trùng lặp trong tệp hoặc xung đột với `app_user.email` của sinh viên khác đã tồn tại trong DB (`A-DATA-01`). |
 | `ROW_INVALID_BIRTH_DATE` | `BirthDay` | Có giá trị nhưng sai định dạng ngày (`dd/MM/yyyy` hoặc `yyyy-MM-dd`) hoặc ngày không tồn tại (ví dụ `31/02/2005`). |
 | `ROW_INVALID_STUDY_STATUS` | `StudyStatusID` | Mã trạng thái học tập không nằm trong tập hợp lệ (`1, 2, 3, 4, 7` hoặc `ACTIVE, LOCKED`). |
 | `ROW_FORMULA_INJECTION_DETECTED` | Bất kỳ trường text | Giá trị bắt đầu bằng `=`, `+`, `-`, `@` có nguy cơ thực thi công thức độc hại (`NFR-SEC-009`). |

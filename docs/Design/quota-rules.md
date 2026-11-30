@@ -51,9 +51,9 @@ Sự kiện của Khoa CNTT, `quotaTotal = 100`:
 | P3 | KHOA CNTT | 20 | 3 | true | false |
 | P4 | ALL | 10 | 4 | true | false |
 
-- SV **K49CNTT1** khi P1 đầy → **WAITING P1** (mandatory, không mượn chỗ P3/P4)
-- SV **K49CNTT2** khi P2 đầy → thử P3 (overflow) → P4 → hết → **WAITING P2**
-- SV **K49CNTT3** (lớp khác cùng khoa) → P3 → P4 → hết → **WAITING P3**
+- SV **K49CNTT1** khi P1 đầy → **WAITING P1** (mandatory & `allowOverflow = false`, không mượn chỗ P3/P4)
+- SV **K49CNTT2** khi P2 đầy → **WAITING P2** (`allowOverflow = false` theo Rule A3: dừng tại P2, không mượn chỗ P3/P4)
+- SV **K49CNTT3** (lớp khác cùng khoa) khi P3 đầy (`allowOverflow = true`) → mượn chỗ P4 (priority kế tiếp) → nếu P4 cũng đầy → **WAITING P3** (ứng với nhánh `allowOverflow = true` / Rule A2)
 - SV **khoa khác** → P4 → hết → **WAITING P4**
 
 ## 5. Waiting list & promote
@@ -64,7 +64,7 @@ Sự kiện của Khoa CNTT, `quotaTotal = 100`:
 | W2 | Có suất **giải phóng** ở pool X → promote **đầu hàng chờ của X** trong cùng transaction. Vẫn tiếp tục auto-promote cho người đã nằm sẵn trong hàng chờ nếu có suất trống **sau `registration_deadline` miễn trước mốc `startAt - 12h`** và sự kiện chưa `CANCELLED` (`D-5`, đóng `TBD-REG-02`) |
 | W3 | Promote phải khóa hàng an toàn đồng thời: `SELECT ... FROM registrations WHERE event_id = :eid AND pool_id = :pid AND status = 'WAITING_LIST' ORDER BY wait_order ASC FOR UPDATE SKIP LOCKED LIMIT 1` — 2 lệnh hủy song song không được promote trùng một người |
 | W4 | Người được promote phải còn `ACTIVE`, không bị chế tài `NO_SHOW` (`STUDENT_PENALIZED`) và đúng scope pool; không đủ điều kiện → ghi audit skip, lấy người kế tiếp |
-| W5 | Thông báo ở Sprint 2 = audit log `WAITING_PROMOTED` + ghi `outbox_events` (email/in-app notification qua Outbox Poller) |
+| W5 | Thông báo ở Sprint 2 = audit log **`WAITLIST_PROMOTED`** (và `WAITLIST_PROMOTE_SKIPPED` nếu ứng viên không còn hợp lệ) + ghi `outbox_events` (in-app `notifications` qua `NotificationOutboxHandler`) |
 
 ## 6. Hủy đăng ký & hoàn suất
 
