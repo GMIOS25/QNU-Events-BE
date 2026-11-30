@@ -19,8 +19,10 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -166,5 +168,19 @@ class NotificationIT {
 
         Notification sv2Reloaded = notificationRepository.findById(sv2Notif.getId()).orElseThrow();
         assertThat(sv2Reloaded.getReadAt()).isNull();
+    }
+
+    @Test
+    @DisplayName("Unsupported HTTP methods on /api/v1/me/notifications** return 403 FORBIDDEN, not 500")
+    void unsupportedHttpMethodsReturnForbidden() throws Exception {
+        mockMvc.perform(post("/api/v1/me/notifications")
+                        .header("Authorization", "Bearer " + sv1Token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        mockMvc.perform(delete("/api/v1/me/notifications/{id}/read", UUID.randomUUID())
+                        .header("Authorization", "Bearer " + sv1Token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 }

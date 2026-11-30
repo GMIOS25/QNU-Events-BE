@@ -5,7 +5,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Collections;
 import java.util.Map;
 import java.util.UUID;
 
@@ -28,8 +27,7 @@ public class OutboxPublisher {
         if (eventType == null || eventType.isBlank()) {
             throw new IllegalArgumentException("eventType must not be blank");
         }
-        Map<String, Object> normalizedPayload = payload != null ? Map.copyOf(payload) : Collections.emptyMap();
-        OutboxEvent event = new OutboxEvent(eventType.trim(), normalizedPayload, Instant.now(clock));
+        OutboxEvent event = new OutboxEvent(eventType.trim(), OutboxEvent.copyNonNullEntries(payload), Instant.now(clock));
         return outboxEventRepository.save(event).getId();
     }
 }

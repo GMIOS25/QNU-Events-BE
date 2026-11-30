@@ -13,6 +13,7 @@ import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -55,11 +56,24 @@ public class OutboxEvent {
 
     public OutboxEvent(String eventType, Map<String, Object> payload, Instant now) {
         this.eventType = eventType;
-        this.payload = payload != null ? Map.copyOf(payload) : Collections.emptyMap();
+        this.payload = copyNonNullEntries(payload);
         this.status = OutboxStatus.PENDING;
         this.retryCount = 0;
         this.nextAttemptAt = now;
         this.createdAt = now;
+    }
+
+    static Map<String, Object> copyNonNullEntries(Map<String, Object> source) {
+        if (source == null || source.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<String, Object> copy = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : source.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                copy.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return Collections.unmodifiableMap(copy);
     }
 
     private OutboxEvent(OutboxEvent source) {

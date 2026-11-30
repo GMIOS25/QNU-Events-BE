@@ -103,7 +103,9 @@ public class SecurityConfiguration {
                     // Authenticated general endpoints
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").authenticated();
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/auth/me").authenticated();
-                    requests.requestMatchers("/api/v1/me/notifications", "/api/v1/me/notifications/**").authenticated();
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/me/notifications").authenticated();
+                    requests.requestMatchers(HttpMethod.PATCH, "/api/v1/me/notifications/{id}/read", "/api/v1/me/notifications/read-all")
+                            .authenticated();
 
                     // Event listing & viewing: STUDENT or EVENT_OWNER
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events", "/api/v1/events/{id}")

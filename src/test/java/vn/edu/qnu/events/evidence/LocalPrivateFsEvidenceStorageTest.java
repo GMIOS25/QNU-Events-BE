@@ -66,6 +66,7 @@ class LocalPrivateFsEvidenceStorageTest {
                 "nested\\file.jpg",
                 "/abs/path.jpg",
                 "C:\\abs\\path.jpg",
+                "%2e%2e%2fescape.jpg",
                 "bad\0byte.jpg",
                 "space not allowed.jpg"
         );

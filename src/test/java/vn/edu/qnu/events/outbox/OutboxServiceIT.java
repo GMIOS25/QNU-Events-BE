@@ -259,4 +259,18 @@ class OutboxServiceIT {
                 .single();
         assertThat(unprocessed).isZero();
     }
+
+    @Test
+    @DisplayName("OutboxPublisher bỏ qua an toàn giá trị null trong payload map")
+    void publishIgnoresNullMapValuesSafely() {
+        java.util.Map<String, Object> payload = new java.util.HashMap<>();
+        payload.put("userId", studentId.toString());
+        payload.put("title", "OutboxIT: Nullable field");
+        payload.put("optionalNote", null);
+
+        UUID id = transactionTemplate.execute(status -> outboxPublisher.publish("NOTIFY_EVENT_CANCELLED", payload));
+        OutboxEvent saved = outboxEventRepository.findById(id).orElseThrow();
+        assertThat(saved.getPayload()).containsEntry("userId", studentId.toString());
+        assertThat(saved.getPayload()).doesNotContainKey("optionalNote");
+    }
 }
