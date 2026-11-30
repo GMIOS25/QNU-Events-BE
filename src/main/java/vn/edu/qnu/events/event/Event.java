@@ -27,7 +27,7 @@ public class Event {
     @Column(name = "owner_id", nullable = false)
     private UUID ownerId;
 
-    @Column(nullable = false, length = 200)
+    @Column(nullable = false, length = 255)
     private String title;
 
     @Column(columnDefinition = "TEXT")
