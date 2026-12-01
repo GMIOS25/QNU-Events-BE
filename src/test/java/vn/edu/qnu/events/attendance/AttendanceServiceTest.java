@@ -243,12 +243,12 @@ class AttendanceServiceTest {
 
         UUID attemptId = UUID.randomUUID();
         when(attemptService.recordAttempt(
-                eq(eventId), eq(studentId), eq("DYNAMIC_QR"), eq("idem-ok"),
+                eq(eventId), eq(studentId), eq("DYNAMIC_QR"), eq("idem-ok"), anyString(),
                 eq("ACCEPTED"), isNull(), eq(false), eq(200), anyString()
         )).thenAnswer(inv -> {
             AttendanceAttempt saved = new AttendanceAttempt(
-                    attemptId, eventId, studentId, "DYNAMIC_QR", "idem-ok",
-                    "ACCEPTED", null, false, (short) 200, inv.getArgument(8), now
+                    attemptId, eventId, studentId, "DYNAMIC_QR", "idem-ok", inv.getArgument(4),
+                    "ACCEPTED", null, false, (short) 200, inv.getArgument(9), now
             );
             when(attemptRepository.findById(attemptId)).thenReturn(Optional.of(saved));
             return saved;
@@ -276,12 +276,12 @@ class AttendanceServiceTest {
 
         UUID attemptId = UUID.randomUUID();
         when(attemptService.recordAttempt(
-                eq(eventId), eq(studentId), eq("DYNAMIC_QR"), eq("idem-bad"),
+                eq(eventId), eq(studentId), eq("DYNAMIC_QR"), eq("idem-bad"), anyString(),
                 eq("REJECTED"), eq("QR_BAD_SIGNATURE"), eq(true), eq(422), anyString()
         )).thenAnswer(inv -> {
             AttendanceAttempt saved = new AttendanceAttempt(
-                    attemptId, eventId, studentId, "DYNAMIC_QR", "idem-bad",
-                    "REJECTED", "QR_BAD_SIGNATURE", true, (short) 422, inv.getArgument(8), now
+                    attemptId, eventId, studentId, "DYNAMIC_QR", "idem-bad", inv.getArgument(4),
+                    "REJECTED", "QR_BAD_SIGNATURE", true, (short) 422, inv.getArgument(9), now
             );
             when(attemptRepository.findById(attemptId)).thenReturn(Optional.of(saved));
             return saved;
@@ -505,7 +505,7 @@ class AttendanceServiceTest {
         when(localAttemptRepo.countByEventIdAndStudentIdAndCountedTrue(eventId, studentId)).thenReturn(0L);
         when(localAttemptRepo.findByEventIdAndStudentIdAndIdempotencyKey(any(), any(), any())).thenReturn(Optional.empty());
 
-        when(localAttemptService.recordAttempt(any(), any(), any(), any(), any(), any(), anyBoolean(), anyInt(), any()))
+        when(localAttemptService.recordAttempt(any(), any(), any(), any(), any(), any(), any(), anyBoolean(), anyInt(), any()))
                 .thenAnswer(inv -> {
                     AttendanceAttempt a = new AttendanceAttempt(
                             UUID.randomUUID(),
@@ -516,8 +516,9 @@ class AttendanceServiceTest {
                             inv.getArgument(4),
                             inv.getArgument(5),
                             inv.getArgument(6),
-                            ((Integer) inv.getArgument(7)).shortValue(),
-                            inv.getArgument(8),
+                            inv.getArgument(7),
+                            ((Integer) inv.getArgument(8)).shortValue(),
+                            inv.getArgument(9),
                             now
                     );
                     when(localAttemptRepo.findById(a.getId())).thenReturn(Optional.of(a));
@@ -565,5 +566,38 @@ class AttendanceServiceTest {
 
         verify(localAuditService, org.mockito.Mockito.times(2))
                 .record(any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Dùng lại cùng Idempotency-Key với tọa độ GPS khác (lệch payload_hash) trả 400 VALIDATION_FAILED / IDEMPOTENCY_PAYLOAD_MISMATCH (QE-55)")
+    void checkInWithGpsRejectsReusedIdempotencyKeyWithDifferentPayloadHash() {
+        authenticateAs("STUDENT", classId);
+        GpsCheckInRequest originalReq = new GpsCheckInRequest(13.7589, 109.2183, 12.0);
+        GpsCheckInRequest differentReq = new GpsCheckInRequest(13.7595, 109.2183, 12.0);
+        String originalHash = AttendanceService.computeGpsPayloadHash(originalReq);
+
+        AttendanceAttempt cached = new AttendanceAttempt(
+                UUID.randomUUID(), eventId, studentId, "GPS", "idem-payload-1", originalHash,
+                "ACCEPTED", null, false, (short) 200, "{\"status\":\"ACCEPTED\"}", now
+        );
+        when(attemptRepository.findByEventIdAndStudentIdAndIdempotencyKey(eventId, studentId, "idem-payload-1"))
+                .thenReturn(Optional.of(cached));
+
+        // Gửi lại đúng payload cũ -> trả cached 200
+        CheckInResult samePayloadRes = attendanceService.checkInWithGps(
+                eventId, "idem-payload-1", originalReq, "trace-same"
+        );
+        assertThat(samePayloadRes.httpStatus().value()).isEqualTo(200);
+
+        // Gửi lại cùng key nhưng tọa độ khác -> 400 VALIDATION_FAILED (IDEMPOTENCY_PAYLOAD_MISMATCH)
+        assertThatThrownBy(() -> attendanceService.checkInWithGps(
+                eventId, "idem-payload-1", differentReq, "trace-diff"
+        ))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException apiEx = (ApiException) ex;
+                    assertThat(apiEx.getErrorCode()).isEqualTo(ErrorCode.VALIDATION_FAILED);
+                    assertThat(apiEx.getDetails()).containsEntry("reason", "IDEMPOTENCY_PAYLOAD_MISMATCH");
+                });
     }
 }

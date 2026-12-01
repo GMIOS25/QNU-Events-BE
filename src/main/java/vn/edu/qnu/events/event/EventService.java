@@ -423,9 +423,11 @@ public class EventService {
         if (event.getAttendanceMethod() == AttendanceMethod.GPS) {
             event.setGpsLat(upsert.gpsLat());
             event.setGpsLng(upsert.gpsLng());
-            event.setAllowedRadiusMeters(
-                    upsert.allowedRadiusMeters() != null ? upsert.allowedRadiusMeters() : defaultGpsRadiusMeters
-            );
+            if (upsert.allowedRadiusMeters() != null) {
+                event.setAllowedRadiusMeters(upsert.allowedRadiusMeters());
+            } else if (event.getAllowedRadiusMeters() == null) {
+                event.setAllowedRadiusMeters(defaultGpsRadiusMeters);
+            }
         } else {
             event.setGpsLat(upsert.gpsLat());
             event.setGpsLng(upsert.gpsLng());

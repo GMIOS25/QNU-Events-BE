@@ -39,6 +39,9 @@ public class Attendance {
     @Column(name = "gps_accuracy")
     private Double gpsAccuracy;
 
+    @Column(name = "checkin_distance_meters")
+    private Double checkinDistanceMeters;
+
     @Column(name = "suspicious_flag", nullable = false)
     private boolean suspiciousFlag = false;
 
@@ -69,6 +72,7 @@ public class Attendance {
     public Double getGpsLat() { return gpsLat; }
     public Double getGpsLng() { return gpsLng; }
     public Double getGpsAccuracy() { return gpsAccuracy; }
+    public Double getCheckinDistanceMeters() { return checkinDistanceMeters; }
     public boolean isSuspiciousFlag() { return suspiciousFlag; }
     public String getSuspiciousReason() { return suspiciousReason; }
     public Instant getCreatedAt() { return createdAt; }
@@ -82,6 +86,7 @@ public class Attendance {
     public void setGpsLat(Double gpsLat) { this.gpsLat = gpsLat; }
     public void setGpsLng(Double gpsLng) { this.gpsLng = gpsLng; }
     public void setGpsAccuracy(Double gpsAccuracy) { this.gpsAccuracy = gpsAccuracy; }
+    public void setCheckinDistanceMeters(Double checkinDistanceMeters) { this.checkinDistanceMeters = checkinDistanceMeters; }
     public void setSuspiciousFlag(boolean suspiciousFlag) { this.suspiciousFlag = suspiciousFlag; }
     public void setSuspiciousReason(String suspiciousReason) { this.suspiciousReason = suspiciousReason; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }

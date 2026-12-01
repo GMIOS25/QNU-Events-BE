@@ -58,7 +58,7 @@ class GpsAttendanceIT {
     // Tọa độ Hội trường A - Trường Đại học Quy Nhơn (170 An Dương Vương)
     private static final double QNU_LAT = 13.758900;
     private static final double QNU_LON = 109.218300;
-    private static final int DEFAULT_RADIUS_METERS = 60;
+    private static final int DEFAULT_RADIUS_METERS = 50;
 
     @Autowired
     private MockMvc mockMvc;
@@ -179,10 +179,10 @@ class GpsAttendanceIT {
     }
 
     @Test
-    @DisplayName("1. Điểm danh GPS thành công trong bán kính (60m) với sai số tốt -> 200 ACCEPTED, lưu tọa độ & audit log")
+    @DisplayName("1. Điểm danh GPS thành công trong bán kính mặc định (50m) với sai số tốt -> 200 ACCEPTED, lưu tọa độ, checkin_distance_meters & audit log")
     void checkInGps_withinRadiusAndGoodAccuracy_returns200AndPersistsAttendance() throws Exception {
         Event event = createOpenGpsEventAndRegisterStudent1();
-        // Cách tâm ~11.1m (< 60m), accuracy = 14.5m (<= 100m)
+        // Cách tâm ~11.1m (< 50m), accuracy = 14.5m (<= 100m)
         double studentLat = QNU_LAT + 0.0001;
 
         mockMvc.perform(post("/api/v1/events/{id}/attendance/gps", event.getId())
@@ -193,7 +193,7 @@ class GpsAttendanceIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACCEPTED"))
                 .andExpect(jsonPath("$.acceptedAt").isNotEmpty())
-                .andExpect(jsonPath("$.allowedRadiusMeters").value(60))
+                .andExpect(jsonPath("$.allowedRadiusMeters").value(50))
                 .andExpect(jsonPath("$.distanceMeters").isNumber())
                 .andExpect(jsonPath("$.suspicious").doesNotExist());
 
@@ -204,6 +204,7 @@ class GpsAttendanceIT {
         assertThat(saved.getGpsLat()).isCloseTo(studentLat, within(1e-7));
         assertThat(saved.getGpsLng()).isCloseTo(QNU_LON, within(1e-7));
         assertThat(saved.getGpsAccuracy()).isEqualTo(14.5);
+        assertThat(saved.getCheckinDistanceMeters()).isCloseTo(11.12, within(0.2));
         assertThat(saved.isSuspiciousFlag()).isFalse();
         assertThat(saved.getSuspiciousReason()).isNull();
 
@@ -247,22 +248,22 @@ class GpsAttendanceIT {
     }
 
     @Test
-    @DisplayName("3. Điểm danh GPS sát ngoài biên (60.04m > 60m) -> 422 GPS_OUT_OF_RANGE và distanceMeters trả về > 60.0 (không làm tròn về 60.0)")
-    void checkInGps_justOutsideBoundary60Point04Meters_returns422WithExactDistanceGreaterThan60() throws Exception {
+    @DisplayName("3. Điểm danh GPS sát ngoài biên (50.04m > 50m) -> 422 GPS_OUT_OF_RANGE và distanceMeters trả về > 50.0 (không làm tròn về 50.0)")
+    void checkInGps_justOutsideBoundary50Point04Meters_returns422WithExactDistanceGreaterThan50() throws Exception {
         Event event = createOpenGpsEventAndRegisterStudent1();
-        double deltaLatFor60Point04Meters = 60.04 / 111_194.9266;
+        double deltaLatFor50Point04Meters = 50.04 / 111_194.9266;
 
         mockMvc.perform(post("/api/v1/events/{id}/attendance/gps", event.getId())
                         .header("Authorization", "Bearer " + student1Token)
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(gpsJson(QNU_LAT + deltaLatFor60Point04Meters, QNU_LON, 10.0)))
+                        .content(gpsJson(QNU_LAT + deltaLatFor50Point04Meters, QNU_LON, 10.0)))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("GPS_OUT_OF_RANGE"))
                 .andExpect(jsonPath("$.details.method").value("GPS"))
                 .andExpect(jsonPath("$.details.attemptCount").value(1))
-                .andExpect(jsonPath("$.details.allowedRadiusMeters").value(60))
-                .andExpect(jsonPath("$.details.distanceMeters", greaterThan(60.0)));
+                .andExpect(jsonPath("$.details.allowedRadiusMeters").value(50))
+                .andExpect(jsonPath("$.details.distanceMeters", greaterThan(50.0)));
     }
 
     @Test
@@ -739,5 +740,32 @@ class GpsAttendanceIT {
         assertThat(attendanceRepository.findByEventIdAndStudentIdAndStatus(
                 secondGpsEvent.getId(), student1Id, "ACCEPTED"
         )).isEmpty();
+    }
+
+    @Test
+    @DisplayName("14. [Payload Hash] Dùng lại cùng Idempotency-Key trên /attendance/gps nhưng đổi tọa độ -> trả 400 VALIDATION_FAILED (IDEMPOTENCY_PAYLOAD_MISMATCH)")
+    void checkInGps_reusingIdempotencyKeyWithDifferentCoordinates_returns400PayloadMismatch() throws Exception {
+        Event event = createOpenGpsEventAndRegisterStudent1();
+        String key = UUID.randomUUID().toString();
+        double farLat = QNU_LAT + 0.0015;
+
+        // Lần 1: tọa độ ngoài bán kính -> 422 GPS_OUT_OF_RANGE
+        mockMvc.perform(post("/api/v1/events/{id}/attendance/gps", event.getId())
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(gpsJson(farLat, QNU_LON, 15.0)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("GPS_OUT_OF_RANGE"));
+
+        // Lần 2: tái sử dụng cùng key nhưng gửi tọa độ khác (đúng tâm) -> 400 VALIDATION_FAILED (IDEMPOTENCY_PAYLOAD_MISMATCH)
+        mockMvc.perform(post("/api/v1/events/{id}/attendance/gps", event.getId())
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(gpsJson(QNU_LAT, QNU_LON, 10.0)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.details.reason").value("IDEMPOTENCY_PAYLOAD_MISMATCH"));
     }
 }

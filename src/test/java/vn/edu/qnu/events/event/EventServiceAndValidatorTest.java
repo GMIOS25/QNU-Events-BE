@@ -458,4 +458,52 @@ class EventServiceAndValidatorTest {
         assertThat(updated.gpsLng()).isNull();
         assertThat(updated.allowedRadiusMeters()).isNull();
     }
+
+    @Test
+    @DisplayName("update() sự kiện GPS khi allowedRadiusMeters=null giữ nguyên bán kính cũ thay vì ghi đè về mặc định 50m (QE-55)")
+    void updateGpsEventWithNullRadiusPreservesExistingRadius() {
+        UUID ownerId = UUID.randomUUID();
+        UUID eventId = UUID.randomUUID();
+        UUID classId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-11-24T12:00:00Z");
+        when(orgClassRepository.existsById(classId)).thenReturn(true);
+        when(orgClassRepository.findAllById(any())).thenReturn(List.of());
+        when(eventRepository.saveAndFlush(any(Event.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Jwt jwt = Jwt.withTokenValue("tok")
+                .header("alg", "HS256")
+                .subject(ownerId.toString())
+                .claim("sid", UUID.randomUUID().toString())
+                .claim("roles", List.of("EVENT_OWNER"))
+                .build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(jwt, null, List.of(new SimpleGrantedAuthority("ROLE_EVENT_OWNER")))
+        );
+
+        Event gpsDraft = new Event(
+                eventId, ownerId, "Sự kiện GPS 120m", "Mô tả", "Sân vận động",
+                now.plusSeconds(7200), now.plusSeconds(14400),
+                now.plusSeconds(3600), now.plusSeconds(7000), now.plusSeconds(15000),
+                AttendanceMethod.GPS, 10, 3, 50, "Workshop", 5, Set.of(classId)
+        );
+        gpsDraft.setVersion(0);
+        gpsDraft.setGpsLat(13.7589);
+        gpsDraft.setGpsLng(109.2183);
+        gpsDraft.setAllowedRadiusMeters(120);
+        when(eventRepository.findById(eventId)).thenReturn(Optional.of(gpsDraft));
+
+        EventUpsert updateKeepingRadius = new EventUpsert(
+                "Sự kiện GPS 120m (sửa tiêu đề)", "Mô tả mới", "Sân vận động",
+                now.plusSeconds(7200), now.plusSeconds(14400),
+                now.plusSeconds(3600), now.plusSeconds(7000), now.plusSeconds(15000),
+                AttendanceMethod.GPS, 50, Set.of(classId), "Workshop", 5, 0,
+                13.7590, 109.2184, null
+        );
+
+        EventDetail updated = eventService.update(eventId, updateKeepingRadius);
+
+        assertThat(updated.gpsLat()).isEqualTo(13.7590);
+        assertThat(updated.gpsLng()).isEqualTo(109.2184);
+        assertThat(updated.allowedRadiusMeters()).isEqualTo(120);
+    }
 }
