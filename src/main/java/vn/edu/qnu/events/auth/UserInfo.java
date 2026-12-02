@@ -9,8 +9,20 @@ public record UserInfo(
         String fullName,
         String studentCode,
         List<String> roles,
-        UUID classId
+        UUID classId,
+        boolean mustChangePassword
 ) {
+    public UserInfo(
+            UUID id,
+            String loginId,
+            String fullName,
+            String studentCode,
+            List<String> roles,
+            UUID classId
+    ) {
+        this(id, loginId, fullName, studentCode, roles, classId, false);
+    }
+
     public static UserInfo from(AppUser user) {
         return new UserInfo(
                 user.getId(),
@@ -18,7 +30,8 @@ public record UserInfo(
                 user.getFullName(),
                 user.getStudentCode(),
                 user.getRoles().stream().sorted().toList(),
-                user.getClassId()
+                user.getClassId(),
+                user.isMustChangePassword()
         );
     }
 }
