@@ -12,6 +12,9 @@ import java.util.UUID;
 @Component
 public class EventValidator {
 
+    private static final int MIN_GPS_RADIUS_METERS = 10;
+    private static final int MAX_GPS_RADIUS_METERS = 500;
+
     private final OrgClassRepository orgClassRepository;
 
     public EventValidator(OrgClassRepository orgClassRepository) {
@@ -126,6 +129,10 @@ public class EventValidator {
         return fieldErrors.isEmpty();
     }
 
+    static boolean isValidGpsRadius(int radiusMeters) {
+        return radiusMeters >= MIN_GPS_RADIUS_METERS && radiusMeters <= MAX_GPS_RADIUS_METERS;
+    }
+
     private void populateGpsFieldErrors(
             AttendanceMethod method,
             Double gpsLat,
@@ -144,7 +151,7 @@ public class EventValidator {
                 fieldErrors.put("gpsLng", "Kinh độ tâm sự kiện (gpsLng) phải là số hữu hạn trong khoảng [-180, 180].");
             }
             if ((requireRadiusForGps && allowedRadiusMeters == null)
-                    || (allowedRadiusMeters != null && (allowedRadiusMeters < 10 || allowedRadiusMeters > 500))) {
+                    || (allowedRadiusMeters != null && !isValidGpsRadius(allowedRadiusMeters))) {
                 fieldErrors.put("allowedRadiusMeters", "Bán kính điểm danh GPS phải nằm trong khoảng từ 10 đến 500 mét.");
             }
         } else {
@@ -156,8 +163,7 @@ public class EventValidator {
                     || gpsLng < -180.0 || gpsLng > 180.0)) {
                 fieldErrors.put("gpsLng", "Kinh độ tâm sự kiện (gpsLng) phải nằm trong khoảng [-180, 180].");
             }
-            if (allowedRadiusMeters != null
-                    && (allowedRadiusMeters < 10 || allowedRadiusMeters > 500)) {
+            if (allowedRadiusMeters != null && !isValidGpsRadius(allowedRadiusMeters)) {
                 fieldErrors.put("allowedRadiusMeters", "Bán kính điểm danh GPS phải nằm trong khoảng từ 10 đến 500 mét.");
             }
         }

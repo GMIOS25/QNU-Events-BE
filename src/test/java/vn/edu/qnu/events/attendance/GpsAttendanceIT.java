@@ -2,6 +2,7 @@ package vn.edu.qnu.events.attendance;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -9,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -30,11 +32,11 @@ import vn.edu.qnu.events.student.OrgClassRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -44,6 +46,7 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.hamcrest.Matchers.greaterThan;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -87,7 +90,11 @@ class GpsAttendanceIT {
     @Autowired
     private AuditLogRepository auditLogRepository;
 
+    @Autowired
+    private JdbcClient jdbcClient;
+
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+    private final Set<UUID> testEventIds = new HashSet<>();
 
     private String ownerToken;
     private String student1Token;
@@ -105,6 +112,23 @@ class GpsAttendanceIT {
 
         ownerId = appUserRepository.findByLoginId("owner01").orElseThrow().getId();
         student1Id = appUserRepository.findByLoginId("sv001").orElseThrow().getId();
+    }
+
+    @AfterEach
+    void removeTestEvents() {
+        for (UUID eventId : testEventIds) {
+            jdbcClient.sql("DELETE FROM attendance_attempts WHERE event_id = :id").param("id", eventId).update();
+            jdbcClient.sql("DELETE FROM attendances WHERE event_id = :id").param("id", eventId).update();
+            jdbcClient.sql("DELETE FROM registrations WHERE event_id = :id").param("id", eventId).update();
+            jdbcClient.sql("DELETE FROM events WHERE id = :id").param("id", eventId).update();
+        }
+    }
+
+    private void trackEventCreatedByApi(MvcResult result) throws Exception {
+        if (result.getResponse().getStatus() == 201) {
+            String id = objectMapper.readTree(result.getResponse().getContentAsString()).path("id").asText();
+            testEventIds.add(UUID.fromString(id));
+        }
     }
 
     private Event createPublishedGpsEvent(
@@ -144,6 +168,7 @@ class GpsAttendanceIT {
         event.setStatus(EventStatus.PUBLISHED);
         event.setPublishedAt(now);
         event.setPublishedBy(ownerId);
+        testEventIds.add(event.getId());
         return eventRepository.saveAndFlush(event);
     }
 
@@ -510,40 +535,69 @@ class GpsAttendanceIT {
         ExecutorService executor = Executors.newFixedThreadPool(threads);
         CountDownLatch ready = new CountDownLatch(threads);
         CountDownLatch start = new CountDownLatch(1);
-        List<Future<Integer>> futures = new ArrayList<>();
+        List<Future<MvcResult>> futures = new ArrayList<>();
 
-        for (int i = 0; i < threads; i++) {
-            Callable<Integer> task = () -> {
-                ready.countDown();
-                start.await(5, TimeUnit.SECONDS);
-                MvcResult res = mockMvc.perform(post("/api/v1/events/{id}/attendance/gps", event.getId())
-                                .header("Authorization", "Bearer " + student1Token)
-                                .header("Idempotency-Key", UUID.randomUUID().toString())
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(gpsJson(QNU_LAT + 0.0001, QNU_LON, 12.0)))
-                        .andReturn();
-                return res.getResponse().getStatus();
-            };
-            futures.add(executor.submit(task));
+        try {
+            for (int i = 0; i < threads; i++) {
+                futures.add(executor.submit(() -> {
+                    ready.countDown();
+                    assertThat(start.await(5, TimeUnit.SECONDS)).isTrue();
+                    return mockMvc.perform(post("/api/v1/events/{id}/attendance/gps", event.getId())
+                                    .header("Authorization", "Bearer " + student1Token)
+                                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(gpsJson(QNU_LAT + 0.0001, QNU_LON, 12.0)))
+                            .andReturn();
+                }));
+            }
+
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+
+            long acceptedCount = 0;
+            long conflictCount = 0;
+            for (Future<MvcResult> future : futures) {
+                var response = future.get(15, TimeUnit.SECONDS).getResponse();
+                JsonNode body = objectMapper.readTree(response.getContentAsString());
+                if (response.getStatus() == 200) {
+                    assertThat(body.path("status").asText()).isEqualTo("ACCEPTED");
+                    acceptedCount++;
+                } else {
+                    assertThat(response.getStatus()).isEqualTo(409);
+                    assertThat(body.path("code").asText()).isEqualTo("ALREADY_CHECKED_IN");
+                    conflictCount++;
+                }
+            }
+            assertThat(acceptedCount).isEqualTo(1L);
+            assertThat(conflictCount).isEqualTo(threads - 1L);
+            assertThat(attendanceRepository.countByEventIdAndStatus(event.getId(), "ACCEPTED")).isEqualTo(1L);
+            assertThat(attendanceRepository.findByEventIdAndStudentIdAndStatus(
+                    event.getId(), student1Id, "ACCEPTED"
+            )).isPresent();
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+            executor.awaitTermination(15, TimeUnit.SECONDS);
         }
+    }
 
-        assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
-        start.countDown();
+    @Test
+    @DisplayName("Chi tiết sự kiện trả tọa độ GPS cho chủ sự kiện và che tọa độ với sinh viên")
+    void eventDetailMasksGpsCenterForStudentOnly() throws Exception {
+        Event event = createOpenGpsEventAndRegisterStudent1();
 
-        List<Integer> statuses = new ArrayList<>();
-        for (Future<Integer> f : futures) {
-            statuses.add(f.get(15, TimeUnit.SECONDS));
-        }
-        executor.shutdownNow();
+        mockMvc.perform(get("/api/v1/events/{id}", event.getId())
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gpsLat").value(nullValue()))
+                .andExpect(jsonPath("$.gpsLng").value(nullValue()))
+                .andExpect(jsonPath("$.allowedRadiusMeters").value(DEFAULT_RADIUS_METERS));
 
-        long okCount = statuses.stream().filter(s -> s == 200).count();
-        long conflictCount = statuses.stream().filter(s -> s == 409).count();
-
-        assertThat(okCount).isEqualTo(1L);
-        assertThat(conflictCount).isEqualTo(threads - 1L);
-        assertThat(attendanceRepository.findByEventIdAndStudentIdAndStatus(
-                event.getId(), student1Id, "ACCEPTED"
-        )).isPresent();
+        mockMvc.perform(get("/api/v1/events/{id}", event.getId())
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gpsLat").value(QNU_LAT))
+                .andExpect(jsonPath("$.gpsLng").value(QNU_LON));
     }
 
     @Test
@@ -571,6 +625,7 @@ class GpsAttendanceIT {
                         .header("Authorization", "Bearer " + ownerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(createPayload)))
+                .andDo(this::trackEventCreatedByApi)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.attendanceMethod").value("GPS"))
                 .andExpect(jsonPath("$.gpsLat").value(QNU_LAT))
@@ -643,6 +698,7 @@ class GpsAttendanceIT {
                         .header("Authorization", "Bearer " + ownerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(createPayload)))
+                .andDo(this::trackEventCreatedByApi)
                 .andExpect(status().isCreated())
                 .andReturn();
 

@@ -236,4 +236,24 @@ class GpsVerificationServiceTest {
         assertThatThrownBy(() -> gpsVerificationService.verify(validRequest, QNU_HALL_A_LAT, QNU_HALL_A_LON, -50))
                 .isInstanceOf(IllegalStateException.class);
     }
+
+    @ParameterizedTest
+    @ValueSource(ints = {9, 501})
+    void verify_radiusOutsideApprovedRange_rejectsEventConfiguration(int radiusMeters) {
+        GpsCheckInRequest request = new GpsCheckInRequest(QNU_HALL_A_LAT, QNU_HALL_A_LON, 10.0);
+
+        assertThatThrownBy(() -> gpsVerificationService.verify(request, QNU_HALL_A_LAT, QNU_HALL_A_LON, radiusMeters))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {10, 500})
+    void verify_radiusAtApprovedBoundary_acceptsEventConfiguration(int radiusMeters) {
+        GpsCheckInRequest request = new GpsCheckInRequest(QNU_HALL_A_LAT, QNU_HALL_A_LON, 10.0);
+
+        var result = gpsVerificationService.verify(request, QNU_HALL_A_LAT, QNU_HALL_A_LON, radiusMeters);
+
+        assertThat(result.isWithinRadius()).isTrue();
+        assertThat(result.allowedRadiusMeters()).isEqualTo(radiusMeters);
+    }
 }

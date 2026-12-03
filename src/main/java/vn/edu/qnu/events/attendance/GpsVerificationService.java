@@ -27,6 +27,8 @@ public class GpsVerificationService {
     public static final double MAX_LATITUDE = 90.0;
     public static final double MIN_LONGITUDE = -180.0;
     public static final double MAX_LONGITUDE = 180.0;
+    private static final int MIN_RADIUS_METERS = 10;
+    private static final int MAX_RADIUS_METERS = 500;
 
     public static final double DEFAULT_MAX_TRUSTED_ACCURACY_METERS = 100.0;
     public static final String SUSPICIOUS_REASON_LOW_ACCURACY = "LOW_GPS_ACCURACY";
@@ -53,7 +55,7 @@ public class GpsVerificationService {
      * @param request             tọa độ và độ sai số gửi từ thiết bị sinh viên
      * @param eventLatitude       vĩ độ tâm sự kiện
      * @param eventLongitude      kinh độ tâm sự kiện
-     * @param allowedRadiusMeters bán kính cho phép của sự kiện (mét, phải > 0)
+     * @param allowedRadiusMeters bán kính cho phép của sự kiện (10–500 mét)
      * @return kết quả xác thực gồm trạng thái trong/ngoài bán kính, khoảng cách gốc và cờ đáng ngờ
      * @throws IllegalArgumentException nếu tọa độ sinh viên bất hợp lệ
      * @throws IllegalStateException    nếu cấu hình GPS của sự kiện chưa hợp lệ
@@ -125,8 +127,8 @@ public class GpsVerificationService {
         if (!isValidLatitude(eventLatitude) || !isValidLongitude(eventLongitude)) {
             throw new IllegalStateException("Sự kiện chưa được cấu hình tọa độ tâm GPS hợp lệ.");
         }
-        if (allowedRadiusMeters == null || allowedRadiusMeters <= 0) {
-            throw new IllegalStateException("Bán kính điểm danh GPS của sự kiện phải lớn hơn 0.");
+        if (allowedRadiusMeters == null || allowedRadiusMeters < MIN_RADIUS_METERS || allowedRadiusMeters > MAX_RADIUS_METERS) {
+            throw new IllegalStateException("Bán kính điểm danh GPS của sự kiện phải nằm trong khoảng từ 10 đến 500 mét.");
         }
     }
 

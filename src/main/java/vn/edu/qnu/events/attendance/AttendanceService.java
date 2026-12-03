@@ -4,7 +4,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import jakarta.persistence.EntityManager;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -32,6 +31,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiFunction;
@@ -66,61 +66,6 @@ public class AttendanceService {
             AttendanceAttemptRepository attemptRepository,
             AttendanceAttemptService attemptService,
             QrTokenService qrTokenService,
-            AuditService auditService,
-            Clock clock,
-            EntityManager entityManager,
-            PlatformTransactionManager transactionManager
-    ) {
-        this(
-                eventRepository,
-                registrationRepository,
-                attendanceRepository,
-                attemptRepository,
-                attemptService,
-                qrTokenService,
-                new GpsVerificationService(),
-                auditService,
-                clock,
-                entityManager,
-                transactionManager
-        );
-    }
-
-    public AttendanceService(
-            EventRepository eventRepository,
-            RegistrationRepository registrationRepository,
-            AttendanceRepository attendanceRepository,
-            AttendanceAttemptRepository attemptRepository,
-            AttendanceAttemptService attemptService,
-            QrTokenService qrTokenService,
-            GpsVerificationService gpsVerificationService,
-            AuditService auditService,
-            Clock clock,
-            EntityManager entityManager
-    ) {
-        this(
-                eventRepository,
-                registrationRepository,
-                attendanceRepository,
-                attemptRepository,
-                attemptService,
-                qrTokenService,
-                gpsVerificationService,
-                auditService,
-                clock,
-                entityManager,
-                null
-        );
-    }
-
-    @Autowired
-    public AttendanceService(
-            EventRepository eventRepository,
-            RegistrationRepository registrationRepository,
-            AttendanceRepository attendanceRepository,
-            AttendanceAttemptRepository attemptRepository,
-            AttendanceAttemptService attemptService,
-            QrTokenService qrTokenService,
             GpsVerificationService gpsVerificationService,
             AuditService auditService,
             Clock clock,
@@ -133,15 +78,11 @@ public class AttendanceService {
         this.attemptRepository = attemptRepository;
         this.attemptService = attemptService;
         this.qrTokenService = qrTokenService;
-        this.gpsVerificationService = gpsVerificationService != null
-                ? gpsVerificationService
-                : new GpsVerificationService();
+        this.gpsVerificationService = gpsVerificationService;
         this.auditService = auditService;
         this.clock = clock;
         this.entityManager = entityManager;
-        this.transactionTemplate = transactionManager != null
-                ? new TransactionTemplate(transactionManager)
-                : null;
+        this.transactionTemplate = new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactionManager"));
     }
 
     @Transactional(readOnly = true)
@@ -639,9 +580,6 @@ public class AttendanceService {
     }
 
     private <T> T executeInTransaction(Supplier<T> action) {
-        if (transactionTemplate == null) {
-            return action.get();
-        }
         T value = transactionTemplate.execute(status -> action.get());
         if (value == null) {
             throw new ApiException(ErrorCode.INTERNAL_ERROR);

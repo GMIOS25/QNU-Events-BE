@@ -4,12 +4,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import vn.edu.qnu.events.audit.AuditService;
 import vn.edu.qnu.events.common.ApiException;
+import vn.edu.qnu.events.common.CurrentUser;
 import vn.edu.qnu.events.common.ErrorCode;
 import vn.edu.qnu.events.registration.RegistrationRepository;
 import vn.edu.qnu.events.student.OrgClassRepository;
@@ -295,9 +298,19 @@ class EventServiceAndValidatorTest {
         assertThatCode(() -> eventValidator.validate(maxRadius)).doesNotThrowAnyException();
     }
 
-    @Test
-    @DisplayName("create() sự kiện GPS khi allowedRadiusMeters=null tự áp dụng bán kính mặc định 50m (QE-55 / A-QE8-06)")
-    void createGpsEventWithNullRadiusAppliesDefault50Meters() {
+    @ParameterizedTest
+    @CsvSource({"9, 50", "10, 10", "50, 50", "500, 500", "501, 50"})
+    @DisplayName("create() dùng bán kính cấu hình hợp lệ hoặc mặc định 50 m (QE-55)")
+    void createGpsEventWithNullRadiusAppliesConfiguredDefault(int configuredRadius, int expectedRadius) {
+        eventService = new EventService(
+                eventRepository,
+                eventValidator,
+                mock(AuditService.class),
+                Clock.fixed(Instant.parse("2026-11-24T12:00:00Z"), ZoneOffset.UTC),
+                mock(RegistrationRepository.class),
+                orgClassRepository,
+                configuredRadius
+        );
         UUID ownerId = UUID.randomUUID();
         UUID classId = UUID.randomUUID();
         Instant start = Instant.parse("2026-12-01T08:00:00Z");
@@ -328,12 +341,12 @@ class EventServiceAndValidatorTest {
         assertThat(created.attendanceMethod()).isEqualTo(AttendanceMethod.GPS);
         assertThat(created.gpsLat()).isEqualTo(13.7589);
         assertThat(created.gpsLng()).isEqualTo(109.2183);
-        assertThat(created.allowedRadiusMeters()).isEqualTo(50);
+        assertThat(created.allowedRadiusMeters()).isEqualTo(expectedRadius);
     }
 
     @Test
-    @DisplayName("toDetail() ẩn tọa độ tâm gpsLat/gpsLng với vai trò STUDENT nhưng vẫn trả bán kính và trả đầy đủ cho EVENT_OWNER (QE-55)")
-    void toDetailHidesCenterCoordinatesForStudentRole() {
+    @DisplayName("toDetail() chỉ trả tọa độ tâm GPS cho đúng chủ sự kiện hoặc system admin (QE-55)")
+    void toDetailRestrictsGpsCenterToOwnerOrSystemAdmin() {
         UUID ownerId = UUID.randomUUID();
         UUID studentId = UUID.randomUUID();
         UUID classId = UUID.randomUUID();
@@ -350,22 +363,35 @@ class EventServiceAndValidatorTest {
         gpsEvent.setGpsLng(109.2183);
         gpsEvent.setAllowedRadiusMeters(50);
 
-        vn.edu.qnu.events.common.CurrentUser studentUser = new vn.edu.qnu.events.common.CurrentUser(
-                studentId, UUID.randomUUID(), List.of("STUDENT"), classId
+        List<CurrentUser> unauthorizedViewers = List.of(
+                new CurrentUser(studentId, null, List.of("STUDENT"), classId),
+                new CurrentUser(studentId, null, List.of("ROLE_STUDENT"), classId),
+                new CurrentUser(studentId, null, List.of("CVHT"), classId),
+                new CurrentUser(studentId, null, List.of("CLASS_REPRESENTATIVE"), classId),
+                new CurrentUser(studentId, null, List.of("EVENT_OWNER", "STUDENT"), classId),
+                new CurrentUser(ownerId, null, null, classId)
         );
-        vn.edu.qnu.events.common.CurrentUser ownerUser = new vn.edu.qnu.events.common.CurrentUser(
-                ownerId, UUID.randomUUID(), List.of("EVENT_OWNER"), null
+        for (CurrentUser viewer : unauthorizedViewers) {
+            EventDetail detail = eventService.toDetail(gpsEvent, null, viewer);
+            assertThat(detail.gpsLat()).as("viewer roles %s", viewer.roles()).isNull();
+            assertThat(detail.gpsLng()).as("viewer roles %s", viewer.roles()).isNull();
+            assertThat(detail.allowedRadiusMeters()).isEqualTo(50);
+        }
+
+        EventDetail withoutViewer = eventService.toDetail(gpsEvent);
+        assertThat(withoutViewer.gpsLat()).isNull();
+        assertThat(withoutViewer.gpsLng()).isNull();
+
+        List<CurrentUser> authorizedViewers = List.of(
+                new CurrentUser(ownerId, null, List.of("EVENT_OWNER"), null),
+                new CurrentUser(studentId, null, List.of("SYSTEM_ADMIN"), null)
         );
-
-        EventDetail studentDetail = eventService.toDetail(gpsEvent, null, studentUser);
-        assertThat(studentDetail.gpsLat()).isNull();
-        assertThat(studentDetail.gpsLng()).isNull();
-        assertThat(studentDetail.allowedRadiusMeters()).isEqualTo(50);
-
-        EventDetail ownerDetail = eventService.toDetail(gpsEvent, null, ownerUser);
-        assertThat(ownerDetail.gpsLat()).isEqualTo(13.7589);
-        assertThat(ownerDetail.gpsLng()).isEqualTo(109.2183);
-        assertThat(ownerDetail.allowedRadiusMeters()).isEqualTo(50);
+        for (CurrentUser viewer : authorizedViewers) {
+            EventDetail detail = eventService.toDetail(gpsEvent, null, viewer);
+            assertThat(detail.gpsLat()).isEqualTo(13.7589);
+            assertThat(detail.gpsLng()).isEqualTo(109.2183);
+            assertThat(detail.allowedRadiusMeters()).isEqualTo(50);
+        }
     }
 
     @Test

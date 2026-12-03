@@ -68,7 +68,9 @@ public class EventService {
         this.clock = clock;
         this.registrationRepository = registrationRepository;
         this.orgClassRepository = orgClassRepository;
-        this.defaultGpsRadiusMeters = defaultGpsRadiusMeters > 0 ? defaultGpsRadiusMeters : DEFAULT_GPS_RADIUS_METERS;
+        this.defaultGpsRadiusMeters = EventValidator.isValidGpsRadius(defaultGpsRadiusMeters)
+                ? defaultGpsRadiusMeters
+                : DEFAULT_GPS_RADIUS_METERS;
     }
 
     @Transactional
@@ -102,7 +104,7 @@ public class EventService {
         eventValidator.validateGpsConfiguration(event);
 
         Event saved = eventRepository.saveAndFlush(event);
-        return toDetail(saved);
+        return toDetail(saved, null, currentUser);
     }
 
     @Transactional
@@ -157,7 +159,7 @@ public class EventService {
         event.setUpdatedAt(Instant.now(clock));
 
         eventRepository.saveAndFlush(event);
-        return toDetail(event);
+        return toDetail(event, null, currentUser);
     }
 
     @Transactional
@@ -177,7 +179,7 @@ public class EventService {
         eventRepository.updatePreviewedVersion(id);
         Event reloaded = eventRepository.findById(id).orElseThrow();
 
-        return new PreviewResponse(toDetail(reloaded), reloaded.getVersion());
+        return new PreviewResponse(toDetail(reloaded, null, currentUser), reloaded.getVersion());
     }
 
     @Transactional
@@ -192,7 +194,7 @@ public class EventService {
 
         // Idempotent: already published -> return current state without re-auditing
         if (event.getStatus() == EventStatus.PUBLISHED) {
-            return toDetail(event);
+            return toDetail(event, null, currentUser);
         }
 
         if (event.getStatus() != EventStatus.DRAFT) {
@@ -270,7 +272,7 @@ public class EventService {
                 UUID.randomUUID().toString()
         );
 
-        return toDetail(event);
+        return toDetail(event, null, currentUser);
     }
 
     @Transactional(readOnly = true)
@@ -279,11 +281,11 @@ public class EventService {
         Event event;
         String myRegistrationStatus = null;
 
-        if (currentUser.roles().contains("EVENT_OWNER")) {
+        if (currentUser.isEventOwner()) {
             event = eventRepository.findById(id)
                     .filter(e -> e.getOwnerId().equals(currentUser.userId()))
                     .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
-        } else if (currentUser.roles().contains("STUDENT")) {
+        } else if (currentUser.isStudent()) {
             if (currentUser.classId() == null) {
                 throw new ApiException(ErrorCode.NOT_FOUND);
             }
@@ -306,10 +308,10 @@ public class EventService {
         CurrentUser currentUser = CurrentUserProvider.require();
         String escapedQuery = escapeLikePattern(q);
 
-        if (currentUser.roles().contains("EVENT_OWNER")) {
+        if (currentUser.isEventOwner()) {
             return eventRepository.findByOwnerId(currentUser.userId(), escapedQuery, activityType, pageable)
                     .map(this::toSummary);
-        } else if (currentUser.roles().contains("STUDENT")) {
+        } else if (currentUser.isStudent()) {
             if (currentUser.classId() == null) {
                 return Page.empty(pageable);
             }
@@ -368,7 +370,7 @@ public class EventService {
 
         // QE-37: eligibility do server tính (R9) — sinh viên thuộc audience mới được đăng ký
         boolean eligible = true;
-        if (currentUser != null && currentUser.roles().contains("STUDENT")) {
+        if (currentUser != null && currentUser.isStudent()) {
             eligible = currentUser.classId() != null && e.getAudienceClassIds().contains(currentUser.classId());
         }
 
@@ -379,10 +381,10 @@ public class EventService {
                 .map(c -> new EventDetail.EventAudienceClass(c.getId(), c.getCode(), c.getName()))
                 .toList();
 
-        // Không trả tọa độ tâm gpsLat/gpsLng thô cho vai trò STUDENT để tránh lộ tọa độ giả lập GPS
-        boolean exposeExactGpsCoordinates = currentUser == null
-                || !currentUser.roles().contains("STUDENT")
-                || currentUser.roles().contains("EVENT_OWNER");
+        boolean exposeExactGpsCoordinates = currentUser != null
+                && (currentUser.isSystemAdmin()
+                    || (currentUser.isEventOwner() && currentUser.userId() != null
+                        && currentUser.userId().equals(e.getOwnerId())));
 
         return new EventDetail(
                 e.getId(),

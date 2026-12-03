@@ -112,6 +112,7 @@ class AttendanceServiceTest {
                 attemptRepository,
                 attemptService,
                 qrTokenService,
+                new GpsVerificationService(),
                 auditService,
                 Clock.fixed(now, ZoneOffset.UTC),
                 entityManager,
@@ -122,6 +123,23 @@ class AttendanceServiceTest {
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void constructorRequiresTransactionManager() {
+        assertThatThrownBy(() -> new AttendanceService(
+                eventRepository,
+                registrationRepository,
+                attendanceRepository,
+                attemptRepository,
+                attemptService,
+                qrTokenService,
+                new GpsVerificationService(),
+                auditService,
+                Clock.fixed(now, ZoneOffset.UTC),
+                mock(EntityManager.class),
+                null
+        )).isInstanceOf(NullPointerException.class).hasMessageContaining("transactionManager");
     }
 
     private void authenticateAs(String role, UUID userClassId) {
