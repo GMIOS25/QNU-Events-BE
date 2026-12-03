@@ -13,7 +13,7 @@ import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -54,7 +54,32 @@ public class HistoryService {
                 ORDER BY reg.event_id, reg.created_at DESC, reg.id DESC
             ) r
             JOIN events e ON r.event_id = e.id
-            LEFT JOIN attendances a ON a.event_id = e.id AND a.student_id = r.student_id AND a.status = 'ACCEPTED'
+            LEFT JOIN LATERAL (
+                -- Ưu tiên bản ghi ACCEPTED (unique theo uq_attendances_valid); nếu chưa có thì lấy bản ghi
+                -- PENDING/REJECTED mới nhất để Pending không bị hiển thị như đã điểm danh.
+                SELECT att.id, att.status, att.recorded_at, att.method
+                FROM attendances att
+                WHERE att.event_id = r.event_id AND att.student_id = r.student_id
+                ORDER BY (att.status = 'ACCEPTED') DESC, att.recorded_at DESC, att.created_at DESC, att.id DESC
+                LIMIT 1
+            ) a ON true
+            LEFT JOIN LATERAL (
+                -- Minh chứng mới nhất; bỏ qua bản bị hệ thống ghi đè khi QR/GPS hợp lệ (SUPERSEDED_BY_ACCEPTED)
+                SELECT ev.id, ev.reviewed_at, ev.rejection_reason
+                FROM attendance_evidences ev
+                WHERE ev.event_id = r.event_id AND ev.student_id = r.student_id
+                  AND (ev.rejection_reason IS NULL OR ev.rejection_reason <> 'SUPERSEDED_BY_ACCEPTED')
+                ORDER BY ev.created_at DESC, ev.id DESC
+                LIMIT 1
+            ) ev ON true
+            LEFT JOIN LATERAL (
+                -- Đơn khiếu nại mới nhất (Vòng 2 nếu đã phúc khảo, ngược lại Vòng 1)
+                SELECT ap.status, ap.round
+                FROM appeals ap
+                WHERE ap.event_id = r.event_id AND ap.student_id = r.student_id
+                ORDER BY ap.round DESC, ap.created_at DESC, ap.id DESC
+                LIMIT 1
+            ) ap ON true
             WHERE 1 = 1
         """);
 
@@ -72,10 +97,16 @@ public class HistoryService {
         // 2. Lọc theo trạng thái điểm danh
         if (filter.attendanceStatus() != null && !filter.attendanceStatus().isBlank()) {
             String status = filter.attendanceStatus().trim().toUpperCase();
-            if ("ACCEPTED".equals(status)) {
-                whereSql.append(" AND a.status = 'ACCEPTED'");
-            } else if ("NOT_CHECKED_IN".equals(status)) {
-                whereSql.append(" AND (a.id IS NULL OR a.status != 'ACCEPTED')");
+            // Giá trị lọc khớp đúng attendanceStatus hiển thị trên item
+            switch (status) {
+                case "ACCEPTED", "PENDING", "REJECTED" -> {
+                    whereSql.append(" AND a.status = ?");
+                    params.add(status);
+                }
+                case "NOT_CHECKED_IN" -> whereSql.append(" AND a.id IS NULL");
+                default -> {
+                    // Giá trị không hỗ trợ: giữ hành vi cũ là bỏ qua bộ lọc
+                }
             }
         }
 
@@ -114,7 +145,16 @@ public class HistoryService {
                 a.recorded_at AS attendance_at,
                 COALESCE(a.method, e.attendance_method) AS method,
                 e.activity_type AS activity_type,
-                e.activity_points AS activity_points
+                e.activity_points AS activity_points,
+                CASE
+                    WHEN ev.id IS NULL THEN NULL
+                    WHEN ev.reviewed_at IS NULL THEN 'PENDING'
+                    WHEN ev.rejection_reason IS NOT NULL THEN 'REJECTED'
+                    ELSE 'ACCEPTED'
+                END AS evidence_status,
+                CASE WHEN ev.reviewed_at IS NOT NULL THEN ev.rejection_reason END AS evidence_rejection_reason,
+                ap.status AS appeal_status,
+                ap.round AS appeal_round
         """);
         dataSql.append(whereSql);
         dataSql.append(buildOrderBy(pageable.getSort()));
@@ -142,12 +182,19 @@ public class HistoryService {
                     attendanceAtTs != null ? attendanceAtTs.toInstant() : null,
                     rs.getString("method"),
                     rs.getString("activity_type"),
-                    rs.getInt("activity_points")
+                    rs.getInt("activity_points"),
+                    rs.getString("evidence_status"),
+                    rs.getString("evidence_rejection_reason"),
+                    rs.getString("appeal_status"),
+                    rs.getObject("appeal_round", Integer.class)
             );
         }, dataParams.toArray());
 
         return new PageImpl<>(items, pageable, totalElements);
     }
+
+    /** Biên năm học/học kỳ tính theo giờ Việt Nam (GMT+7), không theo UTC (QE-58). */
+    static final ZoneId ACADEMIC_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     static final int MIN_ACADEMIC_YEAR = 1900;
     static final int MAX_ACADEMIC_YEAR = 2200;
@@ -185,29 +232,28 @@ public class HistoryService {
             return null;
         }
 
-        ZoneOffset offset = ZoneOffset.UTC;
         try {
             if (semester != null) {
                 if (semester == 1) {
                     // Học kỳ 1: từ 01/09/startYear đến 31/01/endYear
-                    Instant from = LocalDate.of(startYear, 9, 1).atStartOfDay().toInstant(offset);
-                    Instant to = LocalDate.of(endYear, 1, 31).atTime(23, 59, 59, 999_999_999).toInstant(offset);
+                    Instant from = LocalDate.of(startYear, 9, 1).atStartOfDay(ACADEMIC_ZONE).toInstant();
+                    Instant to = LocalDate.of(endYear, 1, 31).atTime(23, 59, 59, 999_999_999).atZone(ACADEMIC_ZONE).toInstant();
                     return new DateRange(from, to);
                 } else if (semester == 2) {
                     // Học kỳ 2: từ 01/02/endYear đến 30/06/endYear
-                    Instant from = LocalDate.of(endYear, 2, 1).atStartOfDay().toInstant(offset);
-                    Instant to = LocalDate.of(endYear, 6, 30).atTime(23, 59, 59, 999_999_999).toInstant(offset);
+                    Instant from = LocalDate.of(endYear, 2, 1).atStartOfDay(ACADEMIC_ZONE).toInstant();
+                    Instant to = LocalDate.of(endYear, 6, 30).atTime(23, 59, 59, 999_999_999).atZone(ACADEMIC_ZONE).toInstant();
                     return new DateRange(from, to);
                 } else if (semester == 3) {
                     // Học kỳ 3 (Hè): từ 01/07/endYear đến 31/08/endYear
-                    Instant from = LocalDate.of(endYear, 7, 1).atStartOfDay().toInstant(offset);
-                    Instant to = LocalDate.of(endYear, 8, 31).atTime(23, 59, 59, 999_999_999).toInstant(offset);
+                    Instant from = LocalDate.of(endYear, 7, 1).atStartOfDay(ACADEMIC_ZONE).toInstant();
+                    Instant to = LocalDate.of(endYear, 8, 31).atTime(23, 59, 59, 999_999_999).atZone(ACADEMIC_ZONE).toInstant();
                     return new DateRange(from, to);
                 }
             }
             // Toàn bộ năm học: từ 01/09/startYear đến 31/08/endYear
-            Instant from = LocalDate.of(startYear, 9, 1).atStartOfDay().toInstant(offset);
-            Instant to = LocalDate.of(endYear, 8, 31).atTime(23, 59, 59, 999_999_999).toInstant(offset);
+            Instant from = LocalDate.of(startYear, 9, 1).atStartOfDay(ACADEMIC_ZONE).toInstant();
+            Instant to = LocalDate.of(endYear, 8, 31).atTime(23, 59, 59, 999_999_999).atZone(ACADEMIC_ZONE).toInstant();
             return new DateRange(from, to);
         } catch (DateTimeException e) {
             return null;

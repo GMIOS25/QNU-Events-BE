@@ -30,16 +30,39 @@ class HistoryServiceTest {
     }
 
     @Test
-    @DisplayName("academicYear và semester hợp lệ trả về khoảng thời gian chính xác")
+    @DisplayName("academicYear và semester hợp lệ trả về khoảng thời gian chính xác theo giờ Việt Nam GMT+7 (QE-58)")
     void validAcademicYearResolvesCorrectRange() {
         var sem1 = historyService.resolveDateRange("2026-2027", 1);
         assertThat(sem1).isNotNull();
-        assertThat(sem1.from()).isEqualTo(Instant.parse("2026-09-01T00:00:00Z"));
-        assertThat(sem1.to()).isEqualTo(Instant.parse("2027-01-31T23:59:59.999999999Z"));
+        assertThat(sem1.from()).isEqualTo(Instant.parse("2026-09-01T00:00:00+07:00"));
+        assertThat(sem1.to()).isEqualTo(Instant.parse("2027-01-31T23:59:59.999999999+07:00"));
+
+        var sem2 = historyService.resolveDateRange("2026-2027", 2);
+        assertThat(sem2).isNotNull();
+        assertThat(sem2.from()).isEqualTo(Instant.parse("2027-02-01T00:00:00+07:00"));
+        assertThat(sem2.to()).isEqualTo(Instant.parse("2027-06-30T23:59:59.999999999+07:00"));
+
+        var sem3 = historyService.resolveDateRange("2026-2027", 3);
+        assertThat(sem3).isNotNull();
+        assertThat(sem3.from()).isEqualTo(Instant.parse("2027-07-01T00:00:00+07:00"));
+        assertThat(sem3.to()).isEqualTo(Instant.parse("2027-08-31T23:59:59.999999999+07:00"));
 
         var fullYear = historyService.resolveDateRange("2026", null);
         assertThat(fullYear).isNotNull();
-        assertThat(fullYear.from()).isEqualTo(Instant.parse("2026-09-01T00:00:00Z"));
-        assertThat(fullYear.to()).isEqualTo(Instant.parse("2027-08-31T23:59:59.999999999Z"));
+        assertThat(fullYear.from()).isEqualTo(Instant.parse("2026-09-01T00:00:00+07:00"));
+        assertThat(fullYear.to()).isEqualTo(Instant.parse("2027-08-31T23:59:59.999999999+07:00"));
+    }
+
+    @Test
+    @DisplayName("Biên học kỳ: 01:00 sáng 01/09 giờ VN (= 18:00 UTC 31/08) thuộc HK1; 23:30 tối 31/01 giờ VN cũng thuộc HK1 (QE-58)")
+    void semesterBoundariesUseVietnamTime() {
+        var sem1 = historyService.resolveDateRange("2026-2027", 1);
+        Instant earlyFirstDayVn = Instant.parse("2026-08-31T18:00:00Z");
+        Instant lateLastDayVn = Instant.parse("2027-01-31T16:30:00Z");
+        Instant firstSecondAfterSem1Vn = Instant.parse("2027-01-31T17:00:00Z");
+
+        assertThat(earlyFirstDayVn).isBetween(sem1.from(), sem1.to());
+        assertThat(lateLastDayVn).isBetween(sem1.from(), sem1.to());
+        assertThat(firstSecondAfterSem1Vn).isAfter(sem1.to());
     }
 }
