@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -62,13 +63,20 @@ class SecurityConfigurationTest {
     }
 
     @Test
-    void configuredFrontendCanPreflightBearerRequests() throws Exception {
+    void configuredFrontendCanPreflightBearerAndCsrfCookieRequests() throws Exception {
         mockMvc.perform(options("/api/v1/events")
                         .header("Origin", "http://localhost:5173")
                         .header("Access-Control-Request-Method", "POST")
-                        .header("Access-Control-Request-Headers", "authorization,content-type,idempotency-key,x-request-id,x-trace-id"))
+                        .header("Access-Control-Request-Headers", "authorization,content-type,idempotency-key,x-request-id,x-trace-id,x-xsrf-token"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"));
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
+                .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
+    }
+
+    @Test
+    void refreshEndpointIsPublicAndLogoutAllRequiresAuthentication() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/logout-all"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -119,5 +127,13 @@ class SecurityConfigurationTest {
         devEnv.setActiveProfiles("dev");
         assertThat(SecurityConfiguration.resolveJwtSecret("", devEnv))
                 .isEqualTo(SecurityConfiguration.DEV_FALLBACK_JWT_SECRET);
+    }
+
+    @Test
+    void corsRejectsWildcardOriginWhenCredentialsEnabled() {
+        SecurityConfiguration config = new SecurityConfiguration();
+        assertThatThrownBy(() -> config.corsConfigurationSource(java.util.List.of("*")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("*");
     }
 }

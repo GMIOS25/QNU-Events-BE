@@ -7,6 +7,16 @@ public record LoginRequest(
         String loginId,
 
         @NotBlank(message = "Mật khẩu không được để trống")
-        String password
-) {}
+        String password,
+
+        Boolean rememberMe
+) {
+    public LoginRequest(String loginId, String password) {
+        this(loginId, password, false);
+    }
+
+    public boolean isRememberMe() {
+        return Boolean.TRUE.equals(rememberMe);
+    }
+}
 

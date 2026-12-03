@@ -33,5 +33,9 @@ public record CurrentUser(
     public boolean isSystemAdmin() {
         return hasRole("SYSTEM_ADMIN");
     }
+
+    public boolean isCvht() {
+        return hasRole("CVHT");
+    }
 }
 
