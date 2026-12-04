@@ -15,12 +15,14 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import vn.edu.qnu.events.audit.AuditService;
 import vn.edu.qnu.events.auth.AppUser;
 import vn.edu.qnu.events.auth.AppUserRepository;
+import vn.edu.qnu.events.auth.UserStatus;
 import vn.edu.qnu.events.common.ApiException;
 import vn.edu.qnu.events.common.ErrorCode;
-import vn.edu.qnu.events.event.AttendanceMethod;
-import vn.edu.qnu.events.event.Event;
-import vn.edu.qnu.events.event.EventRepository;
 import vn.edu.qnu.events.event.EventStatus;
+import vn.edu.qnu.events.registration.EventPoolMatcher.StudentScopeProfile;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPoolRow;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.LockedEventSnapshot;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.RegistrationRow;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -34,15 +36,20 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class RegistrationServiceTest {
 
     private RegistrationRepository registrationRepository;
-    private EventRepository eventRepository;
+    private RegistrationAllocationStore allocationStore;
+    private RegistrationIdempotencyCache idempotencyCache;
     private AppUserRepository appUserRepository;
     private AuditService auditService;
     private List<String> lifecycleEvents;
@@ -53,10 +60,14 @@ class RegistrationServiceTest {
     private final UUID classId = UUID.randomUUID();
     private final UUID eventId = UUID.randomUUID();
 
+    private AppUser activeStudent;
+    private StudentScopeProfile defaultProfile;
+
     @BeforeEach
     void setUp() {
         registrationRepository = mock(RegistrationRepository.class);
-        eventRepository = mock(EventRepository.class);
+        allocationStore = mock(RegistrationAllocationStore.class);
+        idempotencyCache = new RegistrationIdempotencyCache(Clock.fixed(now, ZoneOffset.UTC));
         appUserRepository = mock(AppUserRepository.class);
         auditService = mock(AuditService.class);
         lifecycleEvents = new ArrayList<>();
@@ -85,7 +96,8 @@ class RegistrationServiceTest {
 
         registrationService = new RegistrationService(
                 registrationRepository,
-                eventRepository,
+                allocationStore,
+                idempotencyCache,
                 appUserRepository,
                 auditService,
                 Clock.fixed(now, ZoneOffset.UTC),
@@ -103,20 +115,24 @@ class RegistrationServiceTest {
                 new UsernamePasswordAuthenticationToken(jwt, null, List.of(new SimpleGrantedAuthority("ROLE_STUDENT")))
         );
 
-        AppUser student = new AppUser(studentId, "sv001", "$2a$12$hash", "SV 1", "4651050001", classId, Set.of("STUDENT"));
-        when(appUserRepository.findById(studentId)).thenReturn(Optional.of(student));
+        activeStudent = new AppUser(studentId, "sv001", "$2a$12$hash", "SV 1", "4651050001", classId, Set.of("STUDENT"));
+        when(appUserRepository.findById(studentId)).thenReturn(Optional.of(activeStudent));
 
-        Event event = new Event(
-                eventId, UUID.randomUUID(), "Hội thảo AI", "Mô tả", "Hội trường A",
-                now.plusSeconds(7200), now.plusSeconds(14400),
-                now.plusSeconds(3600), now.plusSeconds(7000), now.plusSeconds(15000),
-                AttendanceMethod.DYNAMIC_QR, 10, 3, 5, "Workshop", 5, Set.of(classId)
+        defaultProfile = new StudentScopeProfile(
+                classId, "K49CNTT1", "CNTT", (short) 49, "CNTT", "Công nghệ thông tin", (short) 49, "CNTT"
         );
-        event.setStatus(EventStatus.PUBLISHED);
-        when(eventRepository.findById(eventId)).thenReturn(Optional.of(event));
+        when(allocationStore.findStudentScopeProfile(studentId, classId)).thenReturn(Optional.of(defaultProfile));
+
+        when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
+                new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, 10, 0, 0)
+        ));
+        when(allocationStore.lockActiveRegistration(eventId, studentId)).thenReturn(Optional.empty());
+        when(allocationStore.hasActiveRestriction(studentId, now)).thenReturn(false);
+        when(allocationStore.isClassInEventAudience(eventId, classId)).thenReturn(true);
+        when(allocationStore.lockEventPools(eventId)).thenReturn(List.of());
 
         doAnswer(inv -> {
-            lifecycleEvents.add("AUDIT:" + inv.getArgument(5) + ":" + inv.getArgument(6));
+            lifecycleEvents.add("AUDIT:" + inv.getArgument(2) + ":" + inv.getArgument(5) + ":" + inv.getArgument(6) + ":" + inv.getArgument(8));
             return null;
         }).when(auditService).record(any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
@@ -127,29 +143,304 @@ class RegistrationServiceTest {
     }
 
     @Test
-    @DisplayName("Đăng ký thành công: Audit ghi SAU KHI transaction DB đã commit (tránh cạn HikariCP pool TC-REG-20)")
+    @DisplayName("Đăng ký 0-pool thành công: Audit ghi SAU KHI transaction DB đã commit với requestId")
     void registerCommitsDbTransactionBeforeCallingAudit() {
-        when(registrationRepository.tryInsertRegistration(any(), eq(eventId), eq(studentId), eq(now))).thenReturn(1);
-        when(registrationRepository.reserveSeat(eventId)).thenReturn(1);
+        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
 
-        RegistrationResponse res = registrationService.register(eventId);
+        RegistrationResponse res = registrationService.register(eventId, null, "trace-123");
 
         assertThat(res.status()).isEqualTo("REGISTERED");
+        assertThat(res.poolId()).isNull();
+        assertThat(res.waitOrder()).isNull();
+        assertThat(res.waitPosition()).isNull();
         assertThat(res.alreadyRegistered()).isFalse();
-        assertThat(lifecycleEvents).containsExactly("TX_BEGIN", "TX_COMMIT", "AUDIT:SUCCESS:null");
+        assertThat(lifecycleEvents).containsExactly(
+                "TX_BEGIN", "TX_COMMIT", "AUDIT:REGISTRATION_CREATE:SUCCESS:null:trace-123"
+        );
     }
 
     @Test
-    @DisplayName("Hết suất CAPACITY_FULL: Rollback DB transaction TRƯỚC KHI ghi audit rejection (không để dòng mồ côi & không deadlock pool)")
-    void capacityFullRollsBackBeforeCallingAudit() {
-        when(registrationRepository.tryInsertRegistration(any(), eq(eventId), eq(studentId), eq(now))).thenReturn(1);
-        when(registrationRepository.reserveSeat(eventId)).thenReturn(0);
+    @DisplayName("0-pool đầy quota_total -> chuyển WAITING_LIST (không trả 409 CAPACITY_FULL)")
+    void zeroPoolFullTransitionsToWaitingList() {
+        when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
+                new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, 1, 1, 0)
+        ));
+        when(allocationStore.allocateNextWaitOrder(eventId)).thenReturn(1L);
+        when(allocationStore.computeWaitPosition(eventId, null, 1L)).thenReturn(1);
 
-        assertThatThrownBy(() -> registrationService.register(eventId))
+        RegistrationResponse res = registrationService.register(eventId, null, "trace-wait");
+
+        assertThat(res.status()).isEqualTo("WAITING_LIST");
+        assertThat(res.poolId()).isNull();
+        assertThat(res.waitOrder()).isEqualTo(1L);
+        assertThat(res.waitPosition()).isEqualTo(1);
+        assertThat(res.alreadyRegistered()).isFalse();
+        assertThat(lifecycleEvents).containsExactly(
+                "TX_BEGIN", "TX_COMMIT", "AUDIT:REGISTRATION_CREATE:SUCCESS:null:trace-wait"
+        );
+    }
+
+    @Test
+    @DisplayName("BUG-02: Mọi nhánh từ chối ghi action=REGISTRATION_REJECTED, outcome=REJECTED và requestId=traceId")
+    void bug02AllRejectionBranchesRecordRegistrationRejectedAndTraceId() {
+        // 1. EVENT_NOT_PUBLISHED
+        when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
+                new LockedEventSnapshot(eventId, EventStatus.DRAFT, now.plusSeconds(3600), false, 10, 0, 0)
+        ));
+        assertRejectedAudit(ErrorCode.EVENT_NOT_PUBLISHED, "trace-draft");
+
+        // 2. REGISTRATION_CLOSED (quá hạn)
+        when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
+                new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.minusSeconds(1), false, 10, 0, 0)
+        ));
+        assertRejectedAudit(ErrorCode.REGISTRATION_CLOSED, "trace-deadline");
+
+        // 3. REGISTRATION_CLOSED (registration_closed_early = true)
+        when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
+                new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), true, 10, 0, 0)
+        ));
+        assertRejectedAudit(ErrorCode.REGISTRATION_CLOSED, "trace-early");
+
+        // 4. STUDENT_PENALIZED
+        when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
+                new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, 10, 0, 0)
+        ));
+        when(allocationStore.hasActiveRestriction(studentId, now)).thenReturn(true);
+        assertRejectedAudit(ErrorCode.STUDENT_PENALIZED, "trace-penalized");
+        when(allocationStore.hasActiveRestriction(studentId, now)).thenReturn(false);
+
+        // 5. NOT_IN_AUDIENCE (event_audience)
+        when(allocationStore.isClassInEventAudience(eventId, classId)).thenReturn(false);
+        assertRejectedAudit(ErrorCode.NOT_IN_AUDIENCE, "trace-audience");
+        when(allocationStore.isClassInEventAudience(eventId, classId)).thenReturn(true);
+
+        // 6. NOT_IN_AUDIENCE (không khớp pool nào)
+        UUID otherPoolId = UUID.randomUUID();
+        when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
+                new EventPoolRow(otherPoolId, eventId, "LOP", "K49CNTT2", 5, 0, 1, false, false, null)
+        ));
+        assertRejectedAudit(ErrorCode.NOT_IN_AUDIENCE, "trace-pool-mismatch");
+        when(allocationStore.lockEventPools(eventId)).thenReturn(List.of());
+
+        // 7. FORBIDDEN (user LOCKED) + traceId > 64 ký tự được cắt gọn
+        activeStudent.setStatus(UserStatus.LOCKED);
+        String longTrace = "x".repeat(80);
+        assertThatThrownBy(() -> registrationService.register(eventId, null, longTrace))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getErrorCode())
-                .isEqualTo(ErrorCode.CAPACITY_FULL);
+                .isEqualTo(ErrorCode.FORBIDDEN);
+        verify(auditService).record(
+                eq(studentId), eq("STUDENT"), eq("REGISTRATION_REJECTED"), eq("EVENT"),
+                eq(eventId.toString()), eq("REJECTED"), eq("FORBIDDEN"), any(), eq("x".repeat(64))
+        );
+    }
 
-        assertThat(lifecycleEvents).containsExactly("TX_BEGIN", "TX_ROLLBACK", "AUDIT:REJECTED:CAPACITY_FULL");
+    private void assertRejectedAudit(ErrorCode expectedCode, String traceId) {
+        lifecycleEvents.clear();
+        assertThatThrownBy(() -> registrationService.register(eventId, null, traceId))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getErrorCode())
+                .isEqualTo(expectedCode);
+        assertThat(lifecycleEvents).containsExactly(
+                "TX_BEGIN", "TX_COMMIT", "AUDIT:REGISTRATION_REJECTED:REJECTED:" + expectedCode.name() + ":" + traceId
+        );
+    }
+
+    @Test
+    @DisplayName("Rule A1: Chọn pool khớp có priority nhỏ nhất còn chỗ và gắn poolId")
+    void poolAllocationRuleA1PriorityAsc() {
+        UUID p1 = UUID.randomUUID();
+        UUID p2 = UUID.randomUUID();
+        when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
+                new EventPoolRow(p1, eventId, "LOP", "K49CNTT1", 5, 2, 1, false, true, null),
+                new EventPoolRow(p2, eventId, "ALL", "ALL", 5, 0, 2, true, false, null)
+        ));
+        when(allocationStore.incrementPoolUsed(p1)).thenReturn(1);
+        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+
+        RegistrationResponse res = registrationService.register(eventId, null, "t-a1");
+
+        assertThat(res.status()).isEqualTo("REGISTERED");
+        assertThat(res.poolId()).isEqualTo(p1);
+        verify(allocationStore, never()).incrementPoolUsed(p2);
+    }
+
+    @Test
+    @DisplayName("Rule A2: Pool đầy + allowOverflow=true -> mượn chỗ pool khớp kế tiếp")
+    void poolAllocationRuleA2OverflowToNextPool() {
+        UUID p3 = UUID.randomUUID();
+        UUID p4 = UUID.randomUUID();
+        when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
+                new EventPoolRow(p3, eventId, "KHOA", "CNTT", 20, 20, 3, true, false, null),
+                new EventPoolRow(p4, eventId, "ALL", "ALL", 10, 1, 4, true, false, null)
+        ));
+        when(allocationStore.incrementPoolUsed(p4)).thenReturn(1);
+        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+
+        RegistrationResponse res = registrationService.register(eventId, null, "t-a2");
+
+        assertThat(res.status()).isEqualTo("REGISTERED");
+        assertThat(res.poolId()).isEqualTo(p4);
+        verify(allocationStore, never()).incrementPoolUsed(p3);
+    }
+
+    @Test
+    @DisplayName("Rule A3: Pool đầy + allowOverflow=false (mandatory) -> DỪNG, vào WAITING_LIST đúng pool đó")
+    void poolAllocationRuleA3MandatoryStopsWithoutOverflow() {
+        UUID p1 = UUID.randomUUID();
+        UUID p4 = UUID.randomUUID();
+        when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
+                new EventPoolRow(p1, eventId, "LOP", "K49CNTT1", 40, 40, 1, false, true, null),
+                new EventPoolRow(p4, eventId, "ALL", "ALL", 10, 0, 4, true, false, null)
+        ));
+        when(allocationStore.allocateNextWaitOrder(eventId)).thenReturn(7L);
+        when(allocationStore.computeWaitPosition(eventId, p1, 7L)).thenReturn(2);
+
+        RegistrationResponse res = registrationService.register(eventId, null, "t-a3");
+
+        assertThat(res.status()).isEqualTo("WAITING_LIST");
+        assertThat(res.poolId()).isEqualTo(p1);
+        assertThat(res.waitOrder()).isEqualTo(7L);
+        assertThat(res.waitPosition()).isEqualTo(2);
+        verify(allocationStore, never()).incrementPoolUsed(any());
+    }
+
+    @Test
+    @DisplayName("Rule A4: Hết mọi pool overflow -> vào WAITING_LIST của pool ưu tiên cao nhất khớp scope")
+    void poolAllocationRuleA4AllOverflowExhaustedGoesToFirstMatchingPool() {
+        UUID p3 = UUID.randomUUID();
+        UUID p4 = UUID.randomUUID();
+        when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
+                new EventPoolRow(p3, eventId, "KHOA", "CNTT", 20, 20, 3, true, false, null),
+                new EventPoolRow(p4, eventId, "ALL", "ALL", 10, 10, 4, true, false, null)
+        ));
+        when(allocationStore.allocateNextWaitOrder(eventId)).thenReturn(3L);
+        when(allocationStore.computeWaitPosition(eventId, p3, 3L)).thenReturn(1);
+
+        RegistrationResponse res = registrationService.register(eventId, null, "t-a4");
+
+        assertThat(res.status()).isEqualTo("WAITING_LIST");
+        assertThat(res.poolId()).isEqualTo(p3);
+        assertThat(res.waitOrder()).isEqualTo(3L);
+    }
+
+    @Test
+    @DisplayName("Rule A5: Pool còn chỗ nhưng quota_total đã đầy -> WAITING_LIST (không trả 409)")
+    void poolAllocationRuleA5QuotaTotalFullGoesToWaitlist() {
+        UUID p1 = UUID.randomUUID();
+        when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
+                new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, 10, 10, 2)
+        ));
+        when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
+                new EventPoolRow(p1, eventId, "LOP", "K49CNTT1", 20, 5, 1, false, true, null)
+        ));
+        when(allocationStore.allocateNextWaitOrder(eventId)).thenReturn(3L);
+        when(allocationStore.computeWaitPosition(eventId, p1, 3L)).thenReturn(3);
+
+        RegistrationResponse res = registrationService.register(eventId, null, "t-a5");
+
+        assertThat(res.status()).isEqualTo("WAITING_LIST");
+        assertThat(res.poolId()).isEqualTo(p1);
+        assertThat(res.waitOrder()).isEqualTo(3L);
+        verify(allocationStore, never()).incrementPoolUsed(any());
+    }
+
+    @Test
+    @DisplayName("Rule A6: reserved_until > now không cấp suất (overflow nếu allowOverflow, không thì WAITING_LIST); >= reserved_until thì cấp")
+    void poolAllocationRuleA6ReservedUntil() {
+        UUID p1 = UUID.randomUUID();
+        UUID p2 = UUID.randomUUID();
+        Instant futureReserve = now.plusSeconds(600);
+
+        // Trường hợp 1: P1 reserved + allowOverflow=false -> WAITING_LIST ở P1
+        when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
+                new EventPoolRow(p1, eventId, "LOP", "K49CNTT1", 10, 0, 1, false, false, futureReserve),
+                new EventPoolRow(p2, eventId, "ALL", "ALL", 10, 0, 2, true, false, null)
+        ));
+        when(allocationStore.allocateNextWaitOrder(eventId)).thenReturn(1L);
+        when(allocationStore.computeWaitPosition(eventId, p1, 1L)).thenReturn(1);
+
+        RegistrationResponse res1 = registrationService.register(eventId, null, "t-a6-1");
+        assertThat(res1.status()).isEqualTo("WAITING_LIST");
+        assertThat(res1.poolId()).isEqualTo(p1);
+
+        // Trường hợp 2: P1 reserved + allowOverflow=true -> overflow sang P2
+        when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
+                new EventPoolRow(p1, eventId, "LOP", "K49CNTT1", 10, 0, 1, true, false, futureReserve),
+                new EventPoolRow(p2, eventId, "ALL", "ALL", 10, 0, 2, true, false, null)
+        ));
+        when(allocationStore.incrementPoolUsed(p2)).thenReturn(1);
+        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+
+        RegistrationResponse res2 = registrationService.register(eventId, null, "t-a6-2");
+        assertThat(res2.status()).isEqualTo("REGISTERED");
+        assertThat(res2.poolId()).isEqualTo(p2);
+
+        // Trường hợp 3: now >= reserved_until -> P1 cấp bình thường
+        when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
+                new EventPoolRow(p1, eventId, "LOP", "K49CNTT1", 10, 0, 1, false, false, now)
+        ));
+        when(allocationStore.incrementPoolUsed(p1)).thenReturn(1);
+
+        RegistrationResponse res3 = registrationService.register(eventId, null, "t-a6-3");
+        assertThat(res3.status()).isEqualTo("REGISTERED");
+        assertThat(res3.poolId()).isEqualTo(p1);
+    }
+
+    @Test
+    @DisplayName("EventPoolMatcher khớp đúng LOP, KHOA, KHOI, ALL và từ chối CLB")
+    void eventPoolMatcherScopeRules() {
+        UUID poolId = UUID.randomUUID();
+        assertThat(EventPoolMatcher.matches(new EventPoolRow(poolId, eventId, "ALL", "ALL", 1, 0, 1, false, false, null), defaultProfile)).isTrue();
+        assertThat(EventPoolMatcher.matches(new EventPoolRow(poolId, eventId, "LOP", " k49cntt1 ", 1, 0, 1, false, false, null), defaultProfile)).isTrue();
+        assertThat(EventPoolMatcher.matches(new EventPoolRow(poolId, eventId, "LOP", classId.toString(), 1, 0, 1, false, false, null), defaultProfile)).isTrue();
+        assertThat(EventPoolMatcher.matches(new EventPoolRow(poolId, eventId, "KHOA", "CNTT", 1, 0, 1, false, false, null), defaultProfile)).isTrue();
+        assertThat(EventPoolMatcher.matches(new EventPoolRow(poolId, eventId, "KHOA", "Công nghệ thông tin", 1, 0, 1, false, false, null), defaultProfile)).isTrue();
+        assertThat(EventPoolMatcher.matches(new EventPoolRow(poolId, eventId, "KHOI", "K49", 1, 0, 1, false, false, null), defaultProfile)).isTrue();
+        assertThat(EventPoolMatcher.matches(new EventPoolRow(poolId, eventId, "KHOI", "49", 1, 0, 1, false, false, null), defaultProfile)).isTrue();
+        assertThat(EventPoolMatcher.matches(new EventPoolRow(poolId, eventId, "CLB", "IT_CLUB", 1, 0, 1, false, false, null), defaultProfile)).isFalse();
+    }
+
+    @Test
+    @DisplayName("Idempotency-Key: từ chối 400 nếu sai định dạng, replay từ cache không gọi audit lần 2")
+    void idempotencyKeyValidationAndCacheReplay() {
+        assertThatThrownBy(() -> registrationService.register(eventId, "   ", "t-bad1"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getErrorCode())
+                .isEqualTo(ErrorCode.VALIDATION_FAILED);
+
+        assertThatThrownBy(() -> registrationService.register(eventId, "k".repeat(101), "t-bad2"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getErrorCode())
+                .isEqualTo(ErrorCode.VALIDATION_FAILED);
+
+        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        RegistrationResponse first = registrationService.register(eventId, "idem-key-1", "t-1");
+        assertThat(first.alreadyRegistered()).isFalse();
+
+        lifecycleEvents.clear();
+        RegistrationResponse replay = registrationService.register(eventId, "idem-key-1", "t-2");
+        assertThat(replay.alreadyRegistered()).isTrue();
+        assertThat(replay.id()).isEqualTo(first.id());
+        assertThat(lifecycleEvents).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Idempotency-Key fallback từ audit_logs: bản ghi cũ đã CANCELLED vẫn replay 200, không tạo dòng mới")
+    void idempotencyKeyAuditFallbackPreventsReRegisterAfterCancel() {
+        UUID cancelledId = UUID.randomUUID();
+        when(allocationStore.findRegistrationIdByIdempotencyKey(eventId, studentId, "idem-cancel"))
+                .thenReturn(Optional.of(cancelledId));
+        when(allocationStore.findRegistrationById(cancelledId)).thenReturn(Optional.of(
+                new RegistrationRow(cancelledId, eventId, studentId, RegistrationStatus.CANCELLED, null, null, null, now.minusSeconds(60))
+        ));
+
+        RegistrationResponse replay = registrationService.register(eventId, "idem-cancel", "t-replay");
+
+        assertThat(replay.id()).isEqualTo(cancelledId);
+        assertThat(replay.status()).isEqualTo("CANCELLED");
+        assertThat(replay.alreadyRegistered()).isTrue();
+        verify(allocationStore, never()).insertRegistration(any(), any(), any(), any(), any(), any(), anyLong(), any());
+        verify(auditService, never()).record(any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 }

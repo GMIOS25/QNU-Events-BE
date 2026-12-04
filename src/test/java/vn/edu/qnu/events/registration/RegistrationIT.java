@@ -8,11 +8,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import vn.edu.qnu.events.audit.AuditLog;
 import vn.edu.qnu.events.audit.AuditLogRepository;
 import vn.edu.qnu.events.auth.AppUser;
 import vn.edu.qnu.events.auth.AppUserRepository;
@@ -28,18 +30,20 @@ import vn.edu.qnu.events.event.EventStatus;
 import vn.edu.qnu.events.student.OrgClass;
 import vn.edu.qnu.events.student.OrgClassRepository;
 
+import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -83,18 +87,27 @@ class RegistrationIT {
     @Autowired
     private AuditLogRepository auditLogRepository;
 
+    @Autowired
+    private NamedParameterJdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private RegistrationIdempotencyCache idempotencyCache;
+
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
     private String ownerToken;
     private String student1Token;
     private String student2Token;
-    private String student3Token; // in class 2
+    private String student3Token; // in K49CNTT2
     private UUID k49Class1Id;
     private UUID k49Class2Id;
     private UUID ownerId;
+    private UUID student1Id;
 
     @BeforeEach
     void setUp() {
+        idempotencyCache.clear();
+
         ownerToken = authService.login(new LoginRequest("owner01", "Demo@12345")).accessToken();
         student1Token = authService.login(new LoginRequest("sv001", "Demo@12345")).accessToken();
         student2Token = authService.login(new LoginRequest("sv002", "Demo@12345")).accessToken();
@@ -107,6 +120,7 @@ class RegistrationIT {
 
         AppUser owner = appUserRepository.findByLoginId("owner01").orElseThrow();
         ownerId = owner.getId();
+        student1Id = appUserRepository.findByLoginId("sv001").orElseThrow().getId();
     }
 
     private Event createPublishedEvent(String title, int quota, Instant regDeadline, Set<UUID> audienceClassIds) {
@@ -141,7 +155,10 @@ class RegistrationIT {
         return eventRepository.saveAndFlush(event);
     }
 
-    private String createStudentToken(String loginId, UUID classId) {
+    private record StudentIdentity(UUID userId, String token) {
+    }
+
+    private StudentIdentity createStudentIdentity(String loginId, UUID classId) {
         UUID userId = UUID.randomUUID();
         AppUser user = appUserRepository.save(new AppUser(
                 userId,
@@ -158,7 +175,53 @@ class RegistrationIT {
                 Instant.now(),
                 Instant.now().plus(1, ChronoUnit.DAYS)
         ));
-        return jwtService.createToken(user.getId(), session.getId(), List.of("STUDENT"), classId, session.getExpiresAt());
+        String token = jwtService.createToken(user.getId(), session.getId(), List.of("STUDENT"), classId, session.getExpiresAt());
+        return new StudentIdentity(userId, token);
+    }
+
+    private String createStudentToken(String loginId, UUID classId) {
+        return createStudentIdentity(loginId, classId).token();
+    }
+
+    private OrgClass getOrCreateClass(String code, String name, String facultyName, short cohortYear) {
+        return orgClassRepository.findByCode(code)
+                .orElseGet(() -> orgClassRepository.save(new OrgClass(
+                        UUID.randomUUID(), code, name, facultyName, cohortYear
+                )));
+    }
+
+    private UUID insertPool(
+            UUID eventId,
+            String scopeType,
+            String scopeRef,
+            int capacity,
+            int priority,
+            boolean allowOverflow,
+            boolean mandatory,
+            Instant reservedUntil
+    ) {
+        UUID poolId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                        INSERT INTO event_pools (
+                            id, event_id, scope_type, scope_ref, capacity, used,
+                            priority, allow_overflow, is_mandatory, reserved_until
+                        ) VALUES (
+                            :id, :eventId, :scopeType, :scopeRef, :capacity, 0,
+                            :priority, :allowOverflow, :mandatory, :reservedUntil
+                        )
+                        """,
+                new MapSqlParameterSource()
+                        .addValue("id", poolId, Types.OTHER)
+                        .addValue("eventId", eventId, Types.OTHER)
+                        .addValue("scopeType", scopeType, Types.VARCHAR)
+                        .addValue("scopeRef", scopeRef, Types.VARCHAR)
+                        .addValue("capacity", capacity, Types.INTEGER)
+                        .addValue("priority", priority, Types.INTEGER)
+                        .addValue("allowOverflow", allowOverflow, Types.BOOLEAN)
+                        .addValue("mandatory", mandatory, Types.BOOLEAN)
+                        .addValue("reservedUntil", reservedUntil != null ? Timestamp.from(reservedUntil) : null, Types.TIMESTAMP)
+        );
+        return poolId;
     }
 
     @Test
@@ -182,7 +245,6 @@ class RegistrationIT {
     void duplicateRegistrationReturns200AlreadyRegistered() throws Exception {
         Event event = createPublishedEvent("Sự kiện Đăng ký lặp lại", 10, null, Set.of(k49Class1Id));
 
-        // Lần 1: 201 Created
         MvcResult res1 = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
                         .header("Authorization", "Bearer " + student1Token))
                 .andExpect(status().isCreated())
@@ -191,7 +253,6 @@ class RegistrationIT {
 
         String regId1 = objectMapper.readTree(res1.getResponse().getContentAsString()).get("id").asText();
 
-        // Lần 2: 200 OK idempotent với cùng id
         mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
                         .header("Authorization", "Bearer " + student1Token))
                 .andExpect(status().isOk())
@@ -208,18 +269,15 @@ class RegistrationIT {
     void getMyRegistrationSuccessAndNotFound() throws Exception {
         Event event = createPublishedEvent("Sự kiện Kiểm tra my registration", 10, null, Set.of(k49Class1Id));
 
-        // Chưa đăng ký -> 404
         mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
                         .header("Authorization", "Bearer " + student1Token))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
 
-        // Đăng ký
         mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
                         .header("Authorization", "Bearer " + student1Token))
                 .andExpect(status().isCreated());
 
-        // Đã đăng ký -> 200 OK
         mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
                         .header("Authorization", "Bearer " + student1Token))
                 .andExpect(status().isOk())
@@ -233,7 +291,6 @@ class RegistrationIT {
     void wrongClassStudentCannotRegister() throws Exception {
         Event event = createPublishedEvent("Sự kiện dành riêng lớp CNTT1", 10, null, Set.of(k49Class1Id));
 
-        // student3 thuộc K49CNTT2
         mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
                         .header("Authorization", "Bearer " + student3Token))
                 .andExpect(status().isForbidden())
@@ -305,31 +362,31 @@ class RegistrationIT {
     }
 
     @Test
-    @DisplayName("9. Đăng ký thất bại CAPACITY_FULL không để lại dòng registrations mồ côi")
-    void capacityFullRollbackLeavesNoOrphanRow() throws Exception {
+    @DisplayName("9. Hết quota (0-pool) -> chuyển sang WAITING_LIST FIFO (không 409 CAPACITY_FULL)")
+    void quotaFullTransitionsToWaitingListFifo() throws Exception {
         Event event = createPublishedEvent("Sự kiện 1 chỗ duy nhất", 1, null, Set.of(k49Class1Id));
 
-        // SV1 đăng ký thành công suất duy nhất
         mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
                         .header("Authorization", "Bearer " + student1Token))
-                .andExpect(status().isCreated());
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"));
 
-        // SV2 đăng ký khi đã đầy -> 409 CAPACITY_FULL
         mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
                         .header("Authorization", "Bearer " + student2Token))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("CAPACITY_FULL"));
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.waitOrder").value(1))
+                .andExpect(jsonPath("$.waitPosition").value(1))
+                .andExpect(jsonPath("$.alreadyRegistered").value(false));
 
-        // Kiểm tra số dòng registrations trong DB cho event này chính xác là 1 (không có dòng mồ côi của SV2)
-        long count = registrationRepository.countByEventId(event.getId());
-        assertThat(count).isEqualTo(1L);
+        assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(2L);
 
         Event updated = eventRepository.findById(event.getId()).orElseThrow();
         assertThat(updated.getRegisteredCount()).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("10. Concurrency: quota=1, 2 sinh viên tranh suất đồng thời -> đúng 1 người được, người kia CAPACITY_FULL")
+    @DisplayName("10. Concurrency: quota=1, 2 sinh viên tranh suất đồng thời -> 1 REGISTERED, 1 WAITING_LIST")
     void concurrencyRaceConditionQuota1() throws Exception {
         Event event = createPublishedEvent("Sự kiện Concurrency Quota 1", 1, null, Set.of(k49Class1Id));
 
@@ -337,8 +394,8 @@ class RegistrationIT {
         CountDownLatch startLatch = new CountDownLatch(1);
         CountDownLatch doneLatch = new CountDownLatch(2);
 
-        AtomicInteger successCount = new AtomicInteger(0);
-        AtomicInteger fullCount = new AtomicInteger(0);
+        AtomicInteger registeredCount = new AtomicInteger(0);
+        AtomicInteger waitlistCount = new AtomicInteger(0);
 
         String[] tokens = {student1Token, student2Token};
 
@@ -349,14 +406,15 @@ class RegistrationIT {
                     MvcResult result = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
                                     .header("Authorization", "Bearer " + token))
                             .andReturn();
-                    int statusCode = result.getResponse().getStatus();
-                    if (statusCode == 201) {
-                        successCount.incrementAndGet();
-                    } else if (statusCode == 409) {
-                        fullCount.incrementAndGet();
+                    if (result.getResponse().getStatus() == 201) {
+                        String st = objectMapper.readTree(result.getResponse().getContentAsString()).get("status").asText();
+                        if ("REGISTERED".equals(st)) {
+                            registeredCount.incrementAndGet();
+                        } else if ("WAITING_LIST".equals(st)) {
+                            waitlistCount.incrementAndGet();
+                        }
                     }
-                } catch (Exception e) {
-                    // ignore
+                } catch (Exception ignored) {
                 } finally {
                     doneLatch.countDown();
                 }
@@ -367,16 +425,16 @@ class RegistrationIT {
         doneLatch.await();
         executor.shutdown();
 
-        assertThat(successCount.get()).isEqualTo(1);
-        assertThat(fullCount.get()).isEqualTo(1);
+        assertThat(registeredCount.get()).isEqualTo(1);
+        assertThat(waitlistCount.get()).isEqualTo(1);
 
         Event updated = eventRepository.findById(event.getId()).orElseThrow();
         assertThat(updated.getRegisteredCount()).isEqualTo(1);
-        assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(1L);
+        assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(2L);
     }
 
     @Test
-    @DisplayName("11. Concurrency: quota=5, 30 sinh viên tranh suất đồng thời -> đúng 5 REGISTERED, 25 CAPACITY_FULL")
+    @DisplayName("11. Concurrency: quota=5, 30 sinh viên tranh suất đồng thời -> 5 REGISTERED, 25 WAITING_LIST waitOrder 1..25")
     void concurrencyRaceConditionQuota5With30Students() throws Exception {
         Event event = createPublishedEvent("Sự kiện Concurrency Quota 5 với 30 sinh viên", 5, null, Set.of(k49Class1Id));
 
@@ -390,8 +448,9 @@ class RegistrationIT {
         CountDownLatch startLatch = new CountDownLatch(1);
         CountDownLatch doneLatch = new CountDownLatch(totalStudents);
 
-        AtomicInteger successCount = new AtomicInteger(0);
-        AtomicInteger fullCount = new AtomicInteger(0);
+        AtomicInteger registeredCount = new AtomicInteger(0);
+        AtomicInteger waitlistCount = new AtomicInteger(0);
+        Set<Long> waitOrders = ConcurrentHashMap.newKeySet();
 
         for (String token : tokens) {
             executor.submit(() -> {
@@ -400,14 +459,17 @@ class RegistrationIT {
                     MvcResult result = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
                                     .header("Authorization", "Bearer " + token))
                             .andReturn();
-                    int statusCode = result.getResponse().getStatus();
-                    if (statusCode == 201) {
-                        successCount.incrementAndGet();
-                    } else if (statusCode == 409) {
-                        fullCount.incrementAndGet();
+                    if (result.getResponse().getStatus() == 201) {
+                        JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
+                        String st = body.get("status").asText();
+                        if ("REGISTERED".equals(st)) {
+                            registeredCount.incrementAndGet();
+                        } else if ("WAITING_LIST".equals(st)) {
+                            waitlistCount.incrementAndGet();
+                            waitOrders.add(body.get("waitOrder").asLong());
+                        }
                     }
-                } catch (Exception e) {
-                    // ignore
+                } catch (Exception ignored) {
                 } finally {
                     doneLatch.countDown();
                 }
@@ -418,12 +480,15 @@ class RegistrationIT {
         doneLatch.await();
         executor.shutdown();
 
-        assertThat(successCount.get()).isEqualTo(5);
-        assertThat(fullCount.get()).isEqualTo(25);
+        assertThat(registeredCount.get()).isEqualTo(5);
+        assertThat(waitlistCount.get()).isEqualTo(25);
+        assertThat(waitOrders).containsExactlyInAnyOrderElementsOf(
+                LongStream.rangeClosed(1, 25).boxed().toList()
+        );
 
         Event updated = eventRepository.findById(event.getId()).orElseThrow();
         assertThat(updated.getRegisteredCount()).isEqualTo(5);
-        assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(5L);
+        assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(30L);
     }
 
     @Test
@@ -453,8 +518,7 @@ class RegistrationIT {
                     } else if (statusCode == 200 && node.get("alreadyRegistered").asBoolean()) {
                         alreadyRegisteredCount.incrementAndGet();
                     }
-                } catch (Exception e) {
-                    // ignore
+                } catch (Exception ignored) {
                 } finally {
                     doneLatch.countDown();
                 }
@@ -472,5 +536,346 @@ class RegistrationIT {
         assertThat(updated.getRegisteredCount()).isEqualTo(1);
         assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(1L);
     }
-}
 
+    @Test
+    @DisplayName("13. Multi-tier event_pools (quota-rules §4): P1 mandatory, P2 no-overflow, P3 KHOA overflow->P4, P4 ALL & GET /me")
+    void multiTierEventPoolsScenarioFromQuotaRules() throws Exception {
+        OrgClass cntt3 = getOrCreateClass("K49CNTT3", "K49 Công nghệ thông tin 3", "Khoa Công nghệ Thông tin", (short) 2024);
+        OrgClass sp1 = getOrCreateClass("K49SP1", "K49 Sư phạm 1", "Khoa Sư phạm", (short) 2024);
+
+        Event event = createPublishedEvent(
+                "Sự kiện Multi-tier Pools", 5, null, Set.of(k49Class1Id, k49Class2Id, cntt3.getId(), sp1.getId())
+        );
+
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 1, 1, false, true, null);
+        UUID p2 = insertPool(event.getId(), "LOP", "K49CNTT2", 1, 2, false, false, null);
+        UUID p3 = insertPool(event.getId(), "KHOA", "Khoa Công nghệ Thông tin", 1, 3, true, false, null);
+        UUID p4 = insertPool(event.getId(), "ALL", "ALL", 2, 4, true, false, null);
+
+        String cntt3a = createStudentToken("sv_cntt3a_" + UUID.randomUUID().toString().substring(0, 6), cntt3.getId());
+        String cntt3b = createStudentToken("sv_cntt3b_" + UUID.randomUUID().toString().substring(0, 6), cntt3.getId());
+        String sp1a = createStudentToken("sv_sp1a_" + UUID.randomUUID().toString().substring(0, 6), sp1.getId());
+        String sp1b = createStudentToken("sv_sp1b_" + UUID.randomUUID().toString().substring(0, 6), sp1.getId());
+        String cntt2b = createStudentToken("sv_cntt2b_" + UUID.randomUUID().toString().substring(0, 6), k49Class2Id);
+
+        // 1. sv001 (K49CNTT1) -> vào P1 (REGISTERED)
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.poolId").value(p1.toString()));
+
+        // 2. sv002 (K49CNTT1) khi P1 đầy -> mandatory dừng tại P1, vào WAITING_LIST của P1 (không mượn P3/P4!)
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student2Token))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.poolId").value(p1.toString()))
+                .andExpect(jsonPath("$.waitOrder").value(1))
+                .andExpect(jsonPath("$.waitPosition").value(1));
+
+        // 3. sv003 (K49CNTT2) -> vào P2 (REGISTERED), sau đó cntt2b -> WAITING_LIST của P2 (allowOverflow=false)
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student3Token))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.poolId").value(p2.toString()));
+
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + cntt2b))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.poolId").value(p2.toString()))
+                .andExpect(jsonPath("$.waitOrder").value(2))
+                .andExpect(jsonPath("$.waitPosition").value(1));
+
+        // 4. cntt3a -> vào P3 (KHOA CNTT), sau đó cntt3b -> P3 đầy nhưng allowOverflow=true -> mượn P4!
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + cntt3a))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.poolId").value(p3.toString()));
+
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + cntt3b))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.poolId").value(p4.toString()));
+
+        // 5. sp1a -> vào suất cuối của P4 (REGISTERED), sp1b -> P4 đầy -> WAITING_LIST của P4
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + sp1a))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.poolId").value(p4.toString()));
+
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + sp1b))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.poolId").value(p4.toString()))
+                .andExpect(jsonPath("$.waitOrder").value(3))
+                .andExpect(jsonPath("$.waitPosition").value(1));
+
+        // 6. GET /registrations/me của sv002 trả đầy đủ waitOrder, waitPosition, waitingAt, poolId
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + student2Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.poolId").value(p1.toString()))
+                .andExpect(jsonPath("$.waitOrder").value(1))
+                .andExpect(jsonPath("$.waitPosition").value(1))
+                .andExpect(jsonPath("$.waitingAt", not(emptyOrNullString())));
+    }
+
+    @Test
+    @DisplayName("14. reserved_until: trước mốc giữ riêng không cấp suất; đến/sau mốc cấp bình thường")
+    void reservedUntilBlocksBeforeAndAllowsAfter() throws Exception {
+        Event event = createPublishedEvent("Sự kiện Reserved Pool", 5, null, Set.of(k49Class1Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 2, 1, false, false, Instant.now().plus(1, ChronoUnit.HOURS));
+
+        // Trước reserved_until + allowOverflow=false -> WAITING_LIST ở P1
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.poolId").value(p1.toString()));
+
+        // Cập nhật reserved_until về quá khứ -> SV2 đăng ký cấp suất REGISTERED
+        jdbcTemplate.update(
+                "UPDATE event_pools SET reserved_until = :past WHERE id = :id",
+                new MapSqlParameterSource()
+                        .addValue("past", Timestamp.from(Instant.now().minus(1, ChronoUnit.MINUTES)), Types.TIMESTAMP)
+                        .addValue("id", p1, Types.OTHER)
+        );
+
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student2Token))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.poolId").value(p1.toString()));
+    }
+
+    @Test
+    @DisplayName("15. Concurrency với event_pools: 20 SV tranh pool capacity=3 (overflow sang P2=2) -> used <= capacity, không oversell")
+    void concurrencyWithMultiTierEventPools() throws Exception {
+        Event event = createPublishedEvent("Sự kiện Pool Concurrency", 5, null, Set.of(k49Class1Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 3, 1, true, false, null);
+        UUID p2 = insertPool(event.getId(), "ALL", "ALL", 2, 2, true, false, null);
+
+        int totalStudents = 20;
+        List<String> tokens = new ArrayList<>(totalStudents);
+        for (int i = 0; i < totalStudents; i++) {
+            tokens.add(createStudentToken("pool_sv_" + UUID.randomUUID().toString().substring(0, 8), k49Class1Id));
+        }
+
+        ExecutorService executor = Executors.newFixedThreadPool(10);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(totalStudents);
+        AtomicInteger registeredCount = new AtomicInteger(0);
+        AtomicInteger waitlistCount = new AtomicInteger(0);
+        Set<Long> waitOrders = ConcurrentHashMap.newKeySet();
+
+        for (String token : tokens) {
+            executor.submit(() -> {
+                try {
+                    startLatch.await();
+                    MvcResult result = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                                    .header("Authorization", "Bearer " + token))
+                            .andReturn();
+                    if (result.getResponse().getStatus() == 201) {
+                        JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
+                        if ("REGISTERED".equals(body.get("status").asText())) {
+                            registeredCount.incrementAndGet();
+                        } else if ("WAITING_LIST".equals(body.get("status").asText())) {
+                            waitlistCount.incrementAndGet();
+                            waitOrders.add(body.get("waitOrder").asLong());
+                        }
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    doneLatch.countDown();
+                }
+            });
+        }
+
+        startLatch.countDown();
+        doneLatch.await();
+        executor.shutdown();
+
+        assertThat(registeredCount.get()).isEqualTo(5);
+        assertThat(waitlistCount.get()).isEqualTo(15);
+        assertThat(waitOrders).containsExactlyInAnyOrderElementsOf(LongStream.rangeClosed(1, 15).boxed().toList());
+
+        Integer p1Used = jdbcTemplate.queryForObject(
+                "SELECT used FROM event_pools WHERE id = :id",
+                new MapSqlParameterSource("id", p1), Integer.class);
+        Integer p2Used = jdbcTemplate.queryForObject(
+                "SELECT used FROM event_pools WHERE id = :id",
+                new MapSqlParameterSource("id", p2), Integer.class);
+        assertThat(p1Used).isEqualTo(3);
+        assertThat(p2Used).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("16. Idempotency-Key: validate 400, replay 200, chống tái đăng ký sau CANCELLED nhưng key mới cho đăng ký lại (Rule A9)")
+    void idempotencyKeyValidationReplayAndCancelBehavior() throws Exception {
+        Event event = createPublishedEvent("Sự kiện Idempotency", 5, null, Set.of(k49Class1Id));
+
+        // 1. Header rỗng hoặc > 100 ký tự -> 400 VALIDATION_FAILED
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", "   "))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", "k".repeat(101)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        // 2. Đăng ký thành công với K1
+        String key1 = "idem-k1-" + UUID.randomUUID();
+        MvcResult first = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", key1))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.alreadyRegistered").value(false))
+                .andReturn();
+        String regId1 = objectMapper.readTree(first.getResponse().getContentAsString()).get("id").asText();
+
+        // 3. Replay K1 -> 200 OK alreadyRegistered=true
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", key1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(regId1))
+                .andExpect(jsonPath("$.alreadyRegistered").value(true));
+
+        // 4. Giả lập đã hủy (CANCELLED) + xóa cache để test fallback audit_logs
+        jdbcTemplate.update(
+                "UPDATE registrations SET status = 'CANCELLED' WHERE id = :id",
+                new MapSqlParameterSource().addValue("id", UUID.fromString(regId1), Types.OTHER)
+        );
+        jdbcTemplate.update(
+                "UPDATE events SET registered_count = 0 WHERE id = :id",
+                new MapSqlParameterSource().addValue("id", event.getId(), Types.OTHER)
+        );
+        idempotencyCache.clear();
+
+        // Retry gói tin cũ với K1 -> vẫn replay 200 alreadyRegistered=true, không tạo dòng mới!
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", key1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(regId1))
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.alreadyRegistered").value(true));
+        assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(1L);
+
+        // 5. Rule A9: Đăng ký lại bằng key mới K2 -> 201 Created thành công
+        String key2 = "idem-k2-" + UUID.randomUUID();
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", key2))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.alreadyRegistered").value(false));
+        assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(2L);
+    }
+
+    @Test
+    @DisplayName("17. Tiền kiểm V2: registration_closed_early -> 409 REGISTRATION_CLOSED; student_restrictions -> 403 STUDENT_PENALIZED")
+    void v2PreconditionsClosedEarlyAndStudentPenalized() throws Exception {
+        Event closedEarlyEvent = createPublishedEvent("Sự kiện Đóng Sớm", 5, null, Set.of(k49Class1Id));
+        jdbcTemplate.update(
+                "UPDATE events SET registration_closed_early = true WHERE id = :id",
+                new MapSqlParameterSource().addValue("id", closedEarlyEvent.getId(), Types.OTHER)
+        );
+
+        mockMvc.perform(post("/api/v1/events/" + closedEarlyEvent.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REGISTRATION_CLOSED"));
+
+        // Sinh viên bị phạt No-show đang hiệu lực -> 403 STUDENT_PENALIZED
+        StudentIdentity penalized = createStudentIdentity("pen_sv_" + UUID.randomUUID().toString().substring(0, 6), k49Class1Id);
+        Event openEvent = createPublishedEvent("Sự kiện Kiểm tra Phạt", 5, null, Set.of(k49Class1Id));
+        UUID restrictionId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                        INSERT INTO student_restrictions (id, student_id, source_event_id, banned_until)
+                        VALUES (:id, :studentId, :sourceEventId, :bannedUntil)
+                        """,
+                new MapSqlParameterSource()
+                        .addValue("id", restrictionId, Types.OTHER)
+                        .addValue("studentId", penalized.userId(), Types.OTHER)
+                        .addValue("sourceEventId", closedEarlyEvent.getId(), Types.OTHER)
+                        .addValue("bannedUntil", Timestamp.from(Instant.now().plus(5, ChronoUnit.DAYS)), Types.TIMESTAMP)
+        );
+
+        mockMvc.perform(post("/api/v1/events/" + openEvent.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + penalized.token()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("STUDENT_PENALIZED"));
+
+        // Sau khi được gỡ phạt (lifted_at != null) -> đăng ký thành công
+        jdbcTemplate.update(
+                "UPDATE student_restrictions SET lifted_at = now(), lifted_reason = 'Appeal OK' WHERE id = :id",
+                new MapSqlParameterSource().addValue("id", restrictionId, Types.OTHER)
+        );
+
+        mockMvc.perform(post("/api/v1/events/" + openEvent.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + penalized.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"));
+    }
+
+    @Test
+    @DisplayName("18. BUG-02 Audit: từ chối ghi REGISTRATION_REJECTED + outcome=REJECTED + requestId=X-Request-Id; không ghi trùng khi replay")
+    void bug02AuditLogsVerifiedInDatabase() throws Exception {
+        Event event = createPublishedEvent("Sự kiện BUG-02 Audit", 1, null, Set.of(k49Class1Id));
+
+        // 1. SV1 đăng ký thành công với X-Request-Id -> action=REGISTRATION_CREATE, outcome=SUCCESS, requestId khớp
+        String traceSuccess = "req-reg-ok-" + UUID.randomUUID().toString().substring(0, 8);
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("X-Request-Id", traceSuccess))
+                .andExpect(status().isCreated());
+
+        // 2. SV1 replay lại với X-Request-Id khác -> không tạo thêm audit log mới
+        String traceReplay = "req-reg-replay-" + UUID.randomUUID().toString().substring(0, 8);
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("X-Request-Id", traceReplay))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.alreadyRegistered").value(true));
+
+        // 3. SV3 (sai lớp) bị từ chối với X-Request-Id -> action=REGISTRATION_REJECTED, outcome=REJECTED, reasonCode=NOT_IN_AUDIENCE
+        String traceRejected = "req-reg-deny-" + UUID.randomUUID().toString().substring(0, 8);
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student3Token)
+                        .header("X-Request-Id", traceRejected))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("NOT_IN_AUDIENCE"));
+
+        List<AuditLog> allLogs = auditLogRepository.findAll();
+
+        List<AuditLog> successLogs = allLogs.stream()
+                .filter(l -> traceSuccess.equals(l.getRequestId()))
+                .toList();
+        assertThat(successLogs).hasSize(1);
+        assertThat(successLogs.get(0).getAction()).isEqualTo("REGISTRATION_CREATE");
+        assertThat(successLogs.get(0).getOutcome()).isEqualTo("SUCCESS");
+        assertThat(successLogs.get(0).getActorId()).isEqualTo(student1Id);
+
+        assertThat(allLogs.stream().filter(l -> traceReplay.equals(l.getRequestId())).toList()).isEmpty();
+
+        List<AuditLog> rejectedLogs = allLogs.stream()
+                .filter(l -> traceRejected.equals(l.getRequestId()))
+                .toList();
+        assertThat(rejectedLogs).hasSize(1);
+        assertThat(rejectedLogs.get(0).getAction()).isEqualTo("REGISTRATION_REJECTED");
+        assertThat(rejectedLogs.get(0).getOutcome()).isEqualTo("REJECTED");
+        assertThat(rejectedLogs.get(0).getReasonCode()).isEqualTo("NOT_IN_AUDIENCE");
+        assertThat(rejectedLogs.get(0).getTargetId()).isEqualTo(event.getId().toString());
+    }
+}
