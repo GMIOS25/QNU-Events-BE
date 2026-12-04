@@ -20,6 +20,9 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.Clock;
@@ -199,6 +202,34 @@ public class GlobalExceptionHandler {
                 Instant.now(clock)
         );
         return ResponseEntity.status(ErrorCode.VERSION_CONFLICT.getHttpStatus()).body(error);
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiError> handleMaxUploadSizeExceeded(MaxUploadSizeExceededException ex, HttpServletRequest request) {
+        String traceId = resolveTraceId(request);
+        log.warn("Upload size exceeded (traceId: {}): {}", traceId, ex.getMessage());
+        ApiError error = new ApiError(
+                ErrorCode.INVALID_EVIDENCE_FILE.name(),
+                ErrorCode.INVALID_EVIDENCE_FILE.getDefaultMessage(),
+                Map.of(),
+                traceId,
+                Instant.now(clock)
+        );
+        return ResponseEntity.status(ErrorCode.INVALID_EVIDENCE_FILE.getHttpStatus()).body(error);
+    }
+
+    @ExceptionHandler({MissingServletRequestPartException.class, MultipartException.class})
+    public ResponseEntity<ApiError> handleMultipartException(Exception ex, HttpServletRequest request) {
+        String traceId = resolveTraceId(request);
+        log.warn("Multipart request error (traceId: {}): {}", traceId, ex.getMessage());
+        ApiError error = new ApiError(
+                ErrorCode.VALIDATION_FAILED.name(),
+                "Yêu cầu tải tệp không hợp lệ hoặc thiếu dữ liệu multipart.",
+                Map.of(),
+                traceId,
+                Instant.now(clock)
+        );
+        return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.getHttpStatus()).body(error);
     }
 
     @ExceptionHandler(Exception.class)

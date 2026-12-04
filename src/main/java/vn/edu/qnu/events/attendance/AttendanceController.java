@@ -9,8 +9,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.util.UUID;
 
 import static vn.edu.qnu.events.common.GlobalExceptionHandler.resolveTraceId;
@@ -60,6 +63,29 @@ public class AttendanceController {
     ) {
         CheckInResult result = attendanceService.checkInWithGps(
                 id, idempotencyKey, request, resolveTraceId(httpRequest)
+        );
+        return ResponseEntity.status(result.httpStatus())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(result.responseBody());
+    }
+
+    @PostMapping(value = "/attendance/evidence", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<String> checkInWithEvidence(
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestPart(value = "file", required = false) MultipartFile file,
+            HttpServletRequest httpRequest
+    ) {
+        byte[] fileBytes = null;
+        if (file != null) {
+            try {
+                fileBytes = file.getBytes();
+            } catch (IOException ex) {
+                fileBytes = new byte[0];
+            }
+        }
+        CheckInResult result = attendanceService.checkInWithEvidence(
+                id, idempotencyKey, fileBytes, resolveTraceId(httpRequest)
         );
         return ResponseEntity.status(result.httpStatus())
                 .contentType(MediaType.APPLICATION_JSON)
