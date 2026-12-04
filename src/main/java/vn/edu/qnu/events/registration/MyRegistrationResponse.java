@@ -6,6 +6,9 @@ import java.util.UUID;
 public record MyRegistrationResponse(
         UUID id,
         String status,
+        UUID poolId,
+        Long waitOrder,
+        Integer waitPosition,
+        Instant waitingAt,
         Instant registeredAt
 ) {}
-
