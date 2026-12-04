@@ -259,31 +259,34 @@ public class RegistrationService {
             boolean available = !reserved && pool.used() < pool.capacity();
 
             if (available) {
-                if (allocationStore.incrementPoolUsed(pool.id()) == 1
-                        && allocationStore.incrementEventRegisteredCount(eventId) == 1) {
-                    UUID newRegistrationId = UUID.randomUUID();
-                    allocationStore.insertRegistration(
-                            newRegistrationId,
-                            eventId,
-                            studentId,
-                            RegistrationStatus.REGISTERED,
-                            pool.id(),
-                            null,
-                            null,
-                            now
-                    );
-                    RegistrationResponse response = new RegistrationResponse(
-                            newRegistrationId,
-                            RegistrationStatus.REGISTERED.name(),
-                            pool.id(),
-                            null,
-                            null,
-                            false
-                    );
-                    return RegisterOutcome.created(
-                            response,
-                            successAudit(newRegistrationId, eventId, RegistrationStatus.REGISTERED, pool.id(), null, normalizedKey)
-                    );
+                if (allocationStore.incrementPoolUsed(pool.id()) == 1) {
+                    if (allocationStore.incrementEventRegisteredCount(eventId) == 1) {
+                        UUID newRegistrationId = UUID.randomUUID();
+                        allocationStore.insertRegistration(
+                                newRegistrationId,
+                                eventId,
+                                studentId,
+                                RegistrationStatus.REGISTERED,
+                                pool.id(),
+                                null,
+                                null,
+                                now
+                        );
+                        RegistrationResponse response = new RegistrationResponse(
+                                newRegistrationId,
+                                RegistrationStatus.REGISTERED.name(),
+                                pool.id(),
+                                null,
+                                null,
+                                false
+                        );
+                        return RegisterOutcome.created(
+                                response,
+                                successAudit(newRegistrationId, eventId, RegistrationStatus.REGISTERED, pool.id(), null, normalizedKey)
+                        );
+                    }
+                    // Rule A5 / C4 defensive guard: release claimed pool seat if event quota_total increment fails
+                    allocationStore.decrementPoolUsed(pool.id());
                 }
                 break;
             }
