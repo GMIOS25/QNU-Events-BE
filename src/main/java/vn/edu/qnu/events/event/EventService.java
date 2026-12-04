@@ -23,12 +23,15 @@ import java.util.stream.Collectors;
 @Service
 public class EventService {
 
+    public static final int DEFAULT_GPS_RADIUS_METERS = 50;
+
     private final EventRepository eventRepository;
     private final EventValidator eventValidator;
     private final AuditService auditService;
     private final Clock clock;
     private final RegistrationRepository registrationRepository;
     private final OrgClassRepository orgClassRepository;
+    private final int defaultGpsRadiusMeters;
 
     public EventService(
             EventRepository eventRepository,
@@ -38,18 +41,45 @@ public class EventService {
             RegistrationRepository registrationRepository,
             OrgClassRepository orgClassRepository
     ) {
+        this(
+                eventRepository,
+                eventValidator,
+                auditService,
+                clock,
+                registrationRepository,
+                orgClassRepository,
+                DEFAULT_GPS_RADIUS_METERS
+        );
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public EventService(
+            EventRepository eventRepository,
+            EventValidator eventValidator,
+            AuditService auditService,
+            Clock clock,
+            RegistrationRepository registrationRepository,
+            OrgClassRepository orgClassRepository,
+            @org.springframework.beans.factory.annotation.Value("${app.gps.default-radius-meters:50}") int defaultGpsRadiusMeters
+    ) {
         this.eventRepository = eventRepository;
         this.eventValidator = eventValidator;
         this.auditService = auditService;
         this.clock = clock;
         this.registrationRepository = registrationRepository;
         this.orgClassRepository = orgClassRepository;
+        this.defaultGpsRadiusMeters = EventValidator.isValidGpsRadius(defaultGpsRadiusMeters)
+                ? defaultGpsRadiusMeters
+                : DEFAULT_GPS_RADIUS_METERS;
     }
 
     @Transactional
     public EventDetail create(EventUpsert upsert) {
         CurrentUser currentUser = CurrentUserProvider.require();
-        eventValidator.validate(upsert);
+        AttendanceMethod effectiveMethod = upsert.attendanceMethod() != null
+                ? upsert.attendanceMethod()
+                : AttendanceMethod.DYNAMIC_QR;
+        eventValidator.validate(upsert, effectiveMethod);
 
         Event event = new Event(
                 UUID.randomUUID(),
@@ -62,7 +92,7 @@ public class EventService {
                 upsert.registrationDeadline(),
                 upsert.attendanceOpenAt(),
                 upsert.attendanceCloseAt(),
-                upsert.attendanceMethod(),
+                effectiveMethod,
                 10,
                 3,
                 upsert.quotaTotal(),
@@ -70,9 +100,11 @@ public class EventService {
                 upsert.activityPoints(),
                 upsert.audienceClassIds()
         );
+        applyGpsConfiguration(event, upsert);
+        eventValidator.validateGpsConfiguration(event);
 
         Event saved = eventRepository.saveAndFlush(event);
-        return toDetail(saved);
+        return toDetail(saved, null, currentUser);
     }
 
     @Transactional
@@ -101,7 +133,10 @@ public class EventService {
             throw new ApiException(ErrorCode.VERSION_CONFLICT);
         }
 
-        eventValidator.validate(upsert);
+        AttendanceMethod effectiveMethod = upsert.attendanceMethod() != null
+                ? upsert.attendanceMethod()
+                : event.getAttendanceMethod();
+        eventValidator.validate(upsert, effectiveMethod);
 
         event.setTitle(upsert.title());
         event.setDescription(upsert.description());
@@ -111,9 +146,9 @@ public class EventService {
         event.setRegistrationDeadline(upsert.registrationDeadline());
         event.setAttendanceOpenAt(upsert.attendanceOpenAt());
         event.setAttendanceCloseAt(upsert.attendanceCloseAt());
-        if (upsert.attendanceMethod() != null) {
-            event.setAttendanceMethod(upsert.attendanceMethod());
-        }
+        event.setAttendanceMethod(effectiveMethod);
+        applyGpsConfiguration(event, upsert);
+        eventValidator.validateGpsConfiguration(event);
         event.setQuotaTotal(upsert.quotaTotal());
         event.setActivityType(upsert.activityType());
         event.setActivityPoints(upsert.activityPoints());
@@ -124,7 +159,7 @@ public class EventService {
         event.setUpdatedAt(Instant.now(clock));
 
         eventRepository.saveAndFlush(event);
-        return toDetail(event);
+        return toDetail(event, null, currentUser);
     }
 
     @Transactional
@@ -144,7 +179,7 @@ public class EventService {
         eventRepository.updatePreviewedVersion(id);
         Event reloaded = eventRepository.findById(id).orElseThrow();
 
-        return new PreviewResponse(toDetail(reloaded), reloaded.getVersion());
+        return new PreviewResponse(toDetail(reloaded, null, currentUser), reloaded.getVersion());
     }
 
     @Transactional
@@ -159,7 +194,7 @@ public class EventService {
 
         // Idempotent: already published -> return current state without re-auditing
         if (event.getStatus() == EventStatus.PUBLISHED) {
-            return toDetail(event);
+            return toDetail(event, null, currentUser);
         }
 
         if (event.getStatus() != EventStatus.DRAFT) {
@@ -168,6 +203,24 @@ public class EventService {
 
         if (!request.confirm()) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "Cần xác nhận trước khi công bố sự kiện.");
+        }
+
+        if (event.getAttendanceMethod() == AttendanceMethod.GPS && !eventValidator.hasValidGpsConfiguration(event)) {
+            auditService.record(
+                    currentUser.userId(),
+                    "EVENT_OWNER",
+                    "EVENT_PUBLISH_DENIED",
+                    "EVENT",
+                    event.getId().toString(),
+                    "DENIED",
+                    "GPS_NOT_CONFIGURED",
+                    Map.of(
+                            "title", event.getTitle(),
+                            "version", event.getVersion() != null ? event.getVersion() : 0
+                    ),
+                    UUID.randomUUID().toString()
+            );
+            throw new ApiException(ErrorCode.GPS_NOT_CONFIGURED);
         }
 
         if (event.getPreviewedVersion() == null) {
@@ -219,7 +272,7 @@ public class EventService {
                 UUID.randomUUID().toString()
         );
 
-        return toDetail(event);
+        return toDetail(event, null, currentUser);
     }
 
     @Transactional(readOnly = true)
@@ -228,11 +281,11 @@ public class EventService {
         Event event;
         String myRegistrationStatus = null;
 
-        if (currentUser.roles().contains("EVENT_OWNER")) {
+        if (currentUser.isEventOwner()) {
             event = eventRepository.findById(id)
                     .filter(e -> e.getOwnerId().equals(currentUser.userId()))
                     .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
-        } else if (currentUser.roles().contains("STUDENT")) {
+        } else if (currentUser.isStudent()) {
             if (currentUser.classId() == null) {
                 throw new ApiException(ErrorCode.NOT_FOUND);
             }
@@ -255,10 +308,10 @@ public class EventService {
         CurrentUser currentUser = CurrentUserProvider.require();
         String escapedQuery = escapeLikePattern(q);
 
-        if (currentUser.roles().contains("EVENT_OWNER")) {
+        if (currentUser.isEventOwner()) {
             return eventRepository.findByOwnerId(currentUser.userId(), escapedQuery, activityType, pageable)
                     .map(this::toSummary);
-        } else if (currentUser.roles().contains("STUDENT")) {
+        } else if (currentUser.isStudent()) {
             if (currentUser.classId() == null) {
                 return Page.empty(pageable);
             }
@@ -317,7 +370,7 @@ public class EventService {
 
         // QE-37: eligibility do server tính (R9) — sinh viên thuộc audience mới được đăng ký
         boolean eligible = true;
-        if (currentUser != null && currentUser.roles().contains("STUDENT")) {
+        if (currentUser != null && currentUser.isStudent()) {
             eligible = currentUser.classId() != null && e.getAudienceClassIds().contains(currentUser.classId());
         }
 
@@ -327,6 +380,11 @@ public class EventService {
                 .stream()
                 .map(c -> new EventDetail.EventAudienceClass(c.getId(), c.getCode(), c.getName()))
                 .toList();
+
+        boolean exposeExactGpsCoordinates = currentUser != null
+                && (currentUser.isSystemAdmin()
+                    || (currentUser.isEventOwner() && currentUser.userId() != null
+                        && currentUser.userId().equals(e.getOwnerId())));
 
         return new EventDetail(
                 e.getId(),
@@ -356,8 +414,27 @@ public class EventService {
                 e.getPreviewedVersion(),
                 e.getPublishedAt(),
                 audienceClasses,
-                eligible
+                eligible,
+                exposeExactGpsCoordinates ? e.getGpsLat() : null,
+                exposeExactGpsCoordinates ? e.getGpsLng() : null,
+                e.getAllowedRadiusMeters()
         );
+    }
+
+    private void applyGpsConfiguration(Event event, EventUpsert upsert) {
+        if (event.getAttendanceMethod() == AttendanceMethod.GPS) {
+            event.setGpsLat(upsert.gpsLat());
+            event.setGpsLng(upsert.gpsLng());
+            if (upsert.allowedRadiusMeters() != null) {
+                event.setAllowedRadiusMeters(upsert.allowedRadiusMeters());
+            } else if (event.getAllowedRadiusMeters() == null) {
+                event.setAllowedRadiusMeters(defaultGpsRadiusMeters);
+            }
+        } else {
+            event.setGpsLat(upsert.gpsLat());
+            event.setGpsLng(upsert.gpsLng());
+            event.setAllowedRadiusMeters(upsert.allowedRadiusMeters());
+        }
     }
 
     public EventSummary toSummary(Event e) {

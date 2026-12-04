@@ -30,6 +30,25 @@ public class AttendanceAttemptService {
             int httpStatus,
             String responseBody
     ) {
+        return recordAttempt(
+                eventId, studentId, method, idempotencyKey, null,
+                outcome, reasonCode, counted, httpStatus, responseBody
+        );
+    }
+
+    @Transactional
+    public AttendanceAttempt recordAttempt(
+            UUID eventId,
+            UUID studentId,
+            String method,
+            String idempotencyKey,
+            String payloadHash,
+            String outcome,
+            String reasonCode,
+            boolean counted,
+            int httpStatus,
+            String responseBody
+    ) {
         String resolvedMethod = (method != null && !method.isBlank()) ? method : "DYNAMIC_QR";
         AttendanceAttempt attempt = new AttendanceAttempt(
                 UUID.randomUUID(),
@@ -37,6 +56,7 @@ public class AttendanceAttemptService {
                 studentId,
                 resolvedMethod,
                 idempotencyKey,
+                payloadHash,
                 outcome,
                 reasonCode,
                 counted,
