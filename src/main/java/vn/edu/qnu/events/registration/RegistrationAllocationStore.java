@@ -203,6 +203,15 @@ class RegistrationAllocationStore {
         return jdbcTemplate.update(sql, new MapSqlParameterSource("poolId", poolId));
     }
 
+    int decrementPoolUsed(UUID poolId) {
+        String sql = """
+                UPDATE event_pools
+                SET used = used - 1
+                WHERE id = :poolId AND used > 0
+                """;
+        return jdbcTemplate.update(sql, new MapSqlParameterSource("poolId", poolId));
+    }
+
     int incrementEventRegisteredCount(UUID eventId) {
         String sql = """
                 UPDATE events

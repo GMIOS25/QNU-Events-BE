@@ -346,6 +346,32 @@ class RegistrationServiceTest {
     }
 
     @Test
+    @DisplayName("Rule A5/C4: Khi incrementPoolUsed=1 nhưng incrementEventRegisteredCount=0 -> bù trừ decrementPoolUsed và vào WAITING_LIST")
+    void poolAllocationRuleA5CompensatesPoolUsedWhenQuotaIncrementFails() {
+        UUID p1 = UUID.randomUUID();
+        when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
+                new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, 10, 9, 2)
+        ));
+        when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
+                new EventPoolRow(p1, eventId, "LOP", "K49CNTT1", 20, 5, 1, false, true, null)
+        ));
+        when(allocationStore.incrementPoolUsed(p1)).thenReturn(1);
+        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(0);
+        when(allocationStore.decrementPoolUsed(p1)).thenReturn(1);
+        when(allocationStore.allocateNextWaitOrder(eventId)).thenReturn(3L);
+        when(allocationStore.computeWaitPosition(eventId, p1, 3L)).thenReturn(1);
+
+        RegistrationResponse res = registrationService.register(eventId, null, "t-c4-guard");
+
+        assertThat(res.status()).isEqualTo("WAITING_LIST");
+        assertThat(res.poolId()).isEqualTo(p1);
+        assertThat(res.waitOrder()).isEqualTo(3L);
+        assertThat(res.waitPosition()).isEqualTo(1);
+        assertThat(res.alreadyRegistered()).isFalse();
+        verify(allocationStore).decrementPoolUsed(p1);
+    }
+
+    @Test
     @DisplayName("Rule A6: reserved_until > now không cấp suất (overflow nếu allowOverflow, không thì WAITING_LIST); >= reserved_until thì cấp")
     void poolAllocationRuleA6ReservedUntil() {
         UUID p1 = UUID.randomUUID();
