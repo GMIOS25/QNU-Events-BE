@@ -95,15 +95,8 @@ public class AttendanceController {
             @RequestParam(value = "reason", required = false) String reason,
             @RequestPart(value = "file", required = false) MultipartFile file,
             HttpServletRequest httpRequest
-    ) {
-        byte[] fileBytes = null;
-        if (file != null) {
-            try {
-                fileBytes = file.getBytes();
-            } catch (IOException ex) {
-                fileBytes = new byte[0];
-            }
-        }
+    ) throws IOException {
+        byte[] fileBytes = file != null ? file.getBytes() : null;
         CheckInResult result = attendanceService.checkInWithProxyEvidence(
                 id, idempotencyKey, targetStudentId, studentCode, reason, fileBytes, resolveTraceId(httpRequest)
         );

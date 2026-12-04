@@ -35,4 +35,24 @@ class AttendanceControllerTest {
 
         verify(attendanceService, never()).checkInWithEvidence(any(), any(), any(), any());
     }
+
+    @Test
+    @DisplayName("IOException trên /attendance/proxy không bị nuốt thành byte[0] và không làm hỏng Idempotency-Key")
+    void checkInWithProxyEvidencePropagatesIoExceptionWithoutCallingService() throws Exception {
+        AttendanceService attendanceService = mock(AttendanceService.class);
+        AttendanceController controller = new AttendanceController(attendanceService);
+
+        MultipartFile brokenFile = mock(MultipartFile.class);
+        when(brokenFile.getBytes()).thenThrow(new IOException("Broken multipart stream"));
+
+        UUID eventId = UUID.randomUUID();
+        MockHttpServletRequest request = new MockHttpServletRequest();
+
+        assertThatThrownBy(() -> controller.checkInWithProxyEvidence(
+                eventId, "proxy-io-err-key", null, "4901040002", null, brokenFile, request))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("Broken multipart stream");
+
+        verify(attendanceService, never()).checkInWithProxyEvidence(any(), any(), any(), any(), any(), any(), any());
+    }
 }
