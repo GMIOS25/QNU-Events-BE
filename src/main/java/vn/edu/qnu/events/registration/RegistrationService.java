@@ -14,6 +14,7 @@ import vn.edu.qnu.events.common.CurrentUserProvider;
 import vn.edu.qnu.events.common.ErrorCode;
 import vn.edu.qnu.events.event.EventStatus;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPoolRow;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPreconditionSnapshot;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.LockedEventSnapshot;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.RegistrationRow;
 
@@ -71,17 +72,55 @@ public class RegistrationService {
         String effectiveTraceId = normalizeTraceId(traceId);
         UUID studentId = currentUser.userId();
 
+        // Kiểm tra tiền điều kiện và các nhánh replay chỉ đọc TRƯỚC khi khóa events FOR UPDATE,
+        // đảm bảo warm cache và cold path thống nhất điều kiện và tránh giữ lock vô ích.
+        AppUser student = appUserRepository.findById(studentId)
+                .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHENTICATED));
+        if (student.getStatus() != UserStatus.ACTIVE) {
+            throw rejectAndAudit(eventId, studentId, ErrorCode.FORBIDDEN, normalizedKey, effectiveTraceId);
+        }
+
+        EventPreconditionSnapshot eventSnapshot = allocationStore.findEventPreconditionSnapshot(eventId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        if (eventSnapshot.status() != EventStatus.PUBLISHED) {
+            throw rejectAndAudit(eventId, studentId, ErrorCode.EVENT_NOT_PUBLISHED, normalizedKey, effectiveTraceId);
+        }
+        Instant preCheckNow = Instant.now(clock);
+        if (eventSnapshot.registrationClosedEarly() || preCheckNow.isAfter(eventSnapshot.registrationDeadline())) {
+            throw rejectAndAudit(eventId, studentId, ErrorCode.REGISTRATION_CLOSED, normalizedKey, effectiveTraceId);
+        }
+
         if (normalizedKey != null) {
-            Optional<RegistrationResponse> fastHit = idempotencyCache.get(eventId, studentId, normalizedKey);
-            if (fastHit.isPresent()) {
-                return resolveReplayResponse(fastHit.get());
+            Optional<UUID> cachedRegistrationId = idempotencyCache.get(eventId, studentId, normalizedKey);
+            if (cachedRegistrationId.isPresent()) {
+                Optional<RegistrationRow> currentRow = allocationStore.findRegistrationById(cachedRegistrationId.get());
+                if (currentRow.isPresent()) {
+                    return toReplayResponse(currentRow.get());
+                }
+                idempotencyCache.remove(eventId, studentId, normalizedKey);
+            }
+            Optional<UUID> existingId = allocationStore.findRegistrationIdByIdempotencyKey(eventId, studentId, normalizedKey);
+            if (existingId.isPresent()) {
+                Optional<RegistrationRow> existingRow = allocationStore.findRegistrationById(existingId.get());
+                if (existingRow.isPresent()) {
+                    idempotencyCache.put(eventId, studentId, normalizedKey, existingRow.get().id());
+                    return toReplayResponse(existingRow.get());
+                }
             }
         }
 
-        // Chạy toàn bộ thao tác DB trong TransactionTemplate riêng để giải phóng connection #1
+        Optional<RegistrationRow> activeRow = allocationStore.findActiveRegistration(eventId, studentId);
+        if (activeRow.isPresent()) {
+            if (normalizedKey != null) {
+                idempotencyCache.put(eventId, studentId, normalizedKey, activeRow.get().id());
+            }
+            return toReplayResponse(activeRow.get());
+        }
+
+        // Chạy toàn bộ thao tác DB ghi trong TransactionTemplate riêng để giải phóng connection #1
         // TRƯỚC khi gọi auditService.record (REQUIRES_NEW), tránh nghẽn HikariCP pool (A-QE8-01).
         RegisterOutcome outcome = transactionTemplate.execute(status ->
-                executeRegisterTransaction(eventId, studentId, normalizedKey)
+                executeRegisterTransaction(eventId, student, normalizedKey)
         );
 
         if (outcome == null) {
@@ -89,22 +128,11 @@ public class RegistrationService {
         }
 
         if (normalizedKey != null && outcome.response() != null && outcome.cacheable()) {
-            idempotencyCache.put(eventId, studentId, normalizedKey, outcome.response());
+            idempotencyCache.put(eventId, studentId, normalizedKey, outcome.response().id());
         }
 
         if (outcome.audit() != null) {
-            AuditPayload audit = outcome.audit();
-            auditService.record(
-                    studentId,
-                    "STUDENT",
-                    audit.action(),
-                    audit.targetType(),
-                    audit.targetId(),
-                    audit.outcome(),
-                    audit.reasonCode(),
-                    audit.details(),
-                    effectiveTraceId
-            );
+            recordAudit(studentId, outcome.audit(), effectiveTraceId);
         }
 
         if (outcome.error() != null) {
@@ -114,16 +142,10 @@ public class RegistrationService {
         return outcome.response();
     }
 
-    private RegisterOutcome executeRegisterTransaction(UUID eventId, UUID studentId, String normalizedKey) {
+    private RegisterOutcome executeRegisterTransaction(UUID eventId, AppUser student, String normalizedKey) {
+        UUID studentId = student.getId();
         LockedEventSnapshot event = allocationStore.lockEventForRegistration(eventId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
-
-        AppUser student = appUserRepository.findById(studentId)
-                .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHENTICATED));
-
-        if (student.getStatus() != UserStatus.ACTIVE) {
-            return rejected(eventId, ErrorCode.FORBIDDEN, normalizedKey);
-        }
 
         if (event.status() != EventStatus.PUBLISHED) {
             return rejected(eventId, ErrorCode.EVENT_NOT_PUBLISHED, normalizedKey);
@@ -135,16 +157,13 @@ public class RegistrationService {
         }
 
         if (normalizedKey != null) {
-            Optional<RegistrationResponse> cacheHit = idempotencyCache.get(eventId, studentId, normalizedKey);
+            Optional<UUID> cacheHit = idempotencyCache.get(eventId, studentId, normalizedKey);
             if (cacheHit.isPresent()) {
-                return RegisterOutcome.replay(resolveReplayFromStore(cacheHit.get()));
-            }
-            Optional<UUID> existingId = allocationStore.findRegistrationIdByIdempotencyKey(eventId, studentId, normalizedKey);
-            if (existingId.isPresent()) {
-                Optional<RegistrationRow> existingRow = allocationStore.findRegistrationById(existingId.get());
-                if (existingRow.isPresent()) {
-                    return RegisterOutcome.replay(toReplayResponse(existingRow.get()));
+                Optional<RegistrationRow> currentRow = allocationStore.findRegistrationById(cacheHit.get());
+                if (currentRow.isPresent()) {
+                    return RegisterOutcome.replay(toReplayResponse(currentRow.get()));
                 }
+                idempotencyCache.remove(eventId, studentId, normalizedKey);
             }
         }
 
@@ -287,8 +306,8 @@ public class RegistrationService {
                     }
                     // Rule A5 / C4 defensive guard: release claimed pool seat if event quota_total increment fails
                     allocationStore.decrementPoolUsed(pool.id());
+                    break;
                 }
-                break;
             }
 
             if (!pool.allowOverflow() || pool.mandatory()) {
@@ -352,26 +371,30 @@ public class RegistrationService {
         );
     }
 
-    private RegistrationResponse resolveReplayResponse(RegistrationResponse cached) {
-        if (RegistrationStatus.WAITING_LIST.name().equals(cached.status()) && cached.waitOrder() != null) {
-            RegistrationResponse refreshed = transactionTemplate.execute(status -> {
-                status.setRollbackOnly();
-                return resolveReplayFromStore(cached);
-            });
-            return refreshed != null ? refreshed : cached;
-        }
-        return cached;
+    private ApiException rejectAndAudit(
+            UUID eventId,
+            UUID studentId,
+            ErrorCode errorCode,
+            String normalizedKey,
+            String effectiveTraceId
+    ) {
+        RegisterOutcome outcome = rejected(eventId, errorCode, normalizedKey);
+        recordAudit(studentId, outcome.audit(), effectiveTraceId);
+        return outcome.error();
     }
 
-    private RegistrationResponse resolveReplayFromStore(RegistrationResponse cached) {
-        if (!RegistrationStatus.WAITING_LIST.name().equals(cached.status())) {
-            return cached;
-        }
-        Optional<RegistrationRow> currentRow = allocationStore.findRegistrationById(cached.id());
-        if (currentRow.isEmpty()) {
-            return cached;
-        }
-        return toReplayResponse(currentRow.get());
+    private void recordAudit(UUID studentId, AuditPayload audit, String effectiveTraceId) {
+        auditService.record(
+                studentId,
+                "STUDENT",
+                audit.action(),
+                audit.targetType(),
+                audit.targetId(),
+                audit.outcome(),
+                audit.reasonCode(),
+                audit.details(),
+                effectiveTraceId
+        );
     }
 
     private RegistrationResponse toReplayResponse(RegistrationRow row) {

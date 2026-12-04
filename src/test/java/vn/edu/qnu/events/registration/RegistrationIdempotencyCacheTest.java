@@ -55,11 +55,10 @@ class RegistrationIdempotencyCacheTest {
         UUID eventId = UUID.randomUUID();
         UUID studentId = UUID.randomUUID();
         UUID regId = UUID.randomUUID();
-        RegistrationResponse response = new RegistrationResponse(regId, "REGISTERED", null, null, null, false);
 
-        cache.put(null, studentId, "k", response);
-        cache.put(eventId, null, "k", response);
-        cache.put(eventId, studentId, null, response);
+        cache.put(null, studentId, "k", regId);
+        cache.put(eventId, null, "k", regId);
+        cache.put(eventId, studentId, null, regId);
         cache.put(eventId, studentId, "k", null);
         assertThat(cache.size()).isZero();
 
@@ -67,19 +66,13 @@ class RegistrationIdempotencyCacheTest {
         assertThat(cache.get(eventId, null, "k")).isEmpty();
         assertThat(cache.get(eventId, studentId, null)).isEmpty();
 
-        cache.put(eventId, studentId, "k1", response);
-        assertThat(cache.get(eventId, studentId, "k1"))
-                .isPresent()
-                .get()
-                .satisfies(r -> {
-                    assertThat(r.id()).isEqualTo(regId);
-                    assertThat(r.alreadyRegistered()).isTrue();
-                });
+        cache.put(eventId, studentId, "k1", regId);
+        assertThat(cache.get(eventId, studentId, "k1")).contains(regId);
 
         cache.remove(eventId, studentId, "k1");
         assertThat(cache.get(eventId, studentId, "k1")).isEmpty();
 
-        cache.put(eventId, studentId, "k2", response);
+        cache.put(eventId, studentId, "k2", regId);
         cache.clear();
         assertThat(cache.size()).isZero();
     }
@@ -91,11 +84,11 @@ class RegistrationIdempotencyCacheTest {
 
         UUID eventId = UUID.randomUUID();
         UUID studentId = UUID.randomUUID();
-        RegistrationResponse response = new RegistrationResponse(UUID.randomUUID(), "REGISTERED", null, null, null, false);
+        UUID regId = UUID.randomUUID();
 
-        cache.put(eventId, studentId, "k-ttl", response);
+        cache.put(eventId, studentId, "k-ttl", regId);
         clock.advance(Duration.ofHours(23).plusMinutes(59));
-        assertThat(cache.get(eventId, studentId, "k-ttl")).isPresent();
+        assertThat(cache.get(eventId, studentId, "k-ttl")).contains(regId);
 
         clock.advance(Duration.ofMinutes(1));
         assertThat(cache.get(eventId, studentId, "k-ttl")).isEmpty();
@@ -109,21 +102,25 @@ class RegistrationIdempotencyCacheTest {
 
         UUID eventId = UUID.randomUUID();
         UUID studentId = UUID.randomUUID();
+        UUID id1 = UUID.randomUUID();
+        UUID id2 = UUID.randomUUID();
+        UUID id3 = UUID.randomUUID();
+        UUID id4 = UUID.randomUUID();
 
-        cache.put(eventId, studentId, "k1", new RegistrationResponse(UUID.randomUUID(), "REGISTERED", null, null, null, false));
+        cache.put(eventId, studentId, "k1", id1);
         clock.advance(Duration.ofSeconds(10));
-        cache.put(eventId, studentId, "k2", new RegistrationResponse(UUID.randomUUID(), "REGISTERED", null, null, null, false));
+        cache.put(eventId, studentId, "k2", id2);
         clock.advance(Duration.ofSeconds(10));
-        cache.put(eventId, studentId, "k3", new RegistrationResponse(UUID.randomUUID(), "REGISTERED", null, null, null, false));
+        cache.put(eventId, studentId, "k3", id3);
 
         clock.advance(Duration.ofSeconds(10));
         // Inserting k4 at size == 3 evicts k1 (oldest expiresAt)
-        cache.put(eventId, studentId, "k4", new RegistrationResponse(UUID.randomUUID(), "REGISTERED", null, null, null, false));
+        cache.put(eventId, studentId, "k4", id4);
 
         assertThat(cache.get(eventId, studentId, "k1")).isEmpty();
-        assertThat(cache.get(eventId, studentId, "k2")).isPresent();
-        assertThat(cache.get(eventId, studentId, "k3")).isPresent();
-        assertThat(cache.get(eventId, studentId, "k4")).isPresent();
+        assertThat(cache.get(eventId, studentId, "k2")).contains(id2);
+        assertThat(cache.get(eventId, studentId, "k3")).contains(id3);
+        assertThat(cache.get(eventId, studentId, "k4")).contains(id4);
     }
 
     @Test
@@ -144,12 +141,7 @@ class RegistrationIdempotencyCacheTest {
                 UUID eventId = UUID.randomUUID();
                 UUID studentId = UUID.randomUUID();
                 for (int i = 0; i < perThread; i++) {
-                    cache.put(
-                            eventId,
-                            studentId,
-                            "k-" + threadIdx + "-" + i,
-                            new RegistrationResponse(UUID.randomUUID(), "REGISTERED", null, null, null, false)
-                    );
+                    cache.put(eventId, studentId, "k-" + threadIdx + "-" + i, UUID.randomUUID());
                 }
                 return null;
             }));
@@ -164,12 +156,7 @@ class RegistrationIdempotencyCacheTest {
         // Guard must be released so subsequent single-threaded eviction still enforces maxEntries
         clock.advance(Duration.ofSeconds(1));
         for (int i = 0; i < 40; i++) {
-            cache.put(
-                    UUID.randomUUID(),
-                    UUID.randomUUID(),
-                    "post-" + i,
-                    new RegistrationResponse(UUID.randomUUID(), "REGISTERED", null, null, null, false)
-            );
+            cache.put(UUID.randomUUID(), UUID.randomUUID(), "post-" + i, UUID.randomUUID());
         }
         assertThat(cache.size()).isLessThanOrEqualTo(32);
     }

@@ -21,6 +21,7 @@ import vn.edu.qnu.events.common.ErrorCode;
 import vn.edu.qnu.events.event.EventStatus;
 import vn.edu.qnu.events.registration.EventPoolMatcher.StudentScopeProfile;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPoolRow;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPreconditionSnapshot;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.LockedEventSnapshot;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.RegistrationRow;
 
@@ -123,6 +124,10 @@ class RegistrationServiceTest {
         );
         when(allocationStore.findStudentScopeProfile(studentId, classId)).thenReturn(Optional.of(defaultProfile));
 
+        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
+                new EventPreconditionSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false)
+        ));
+        when(allocationStore.findActiveRegistration(eventId, studentId)).thenReturn(Optional.empty());
         when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
                 new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, 10, 0, 0)
         ));
@@ -184,24 +189,27 @@ class RegistrationServiceTest {
     @DisplayName("BUG-02: Mọi nhánh từ chối ghi action=REGISTRATION_REJECTED, outcome=REJECTED và requestId=traceId")
     void bug02AllRejectionBranchesRecordRegistrationRejectedAndTraceId() {
         // 1. EVENT_NOT_PUBLISHED
-        when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
-                new LockedEventSnapshot(eventId, EventStatus.DRAFT, now.plusSeconds(3600), false, 10, 0, 0)
+        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
+                new EventPreconditionSnapshot(eventId, EventStatus.DRAFT, now.plusSeconds(3600), false)
         ));
-        assertRejectedAudit(ErrorCode.EVENT_NOT_PUBLISHED, "trace-draft");
+        assertPreLockRejectedAudit(ErrorCode.EVENT_NOT_PUBLISHED, "trace-draft");
 
         // 2. REGISTRATION_CLOSED (quá hạn)
-        when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
-                new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.minusSeconds(1), false, 10, 0, 0)
+        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
+                new EventPreconditionSnapshot(eventId, EventStatus.PUBLISHED, now.minusSeconds(1), false)
         ));
-        assertRejectedAudit(ErrorCode.REGISTRATION_CLOSED, "trace-deadline");
+        assertPreLockRejectedAudit(ErrorCode.REGISTRATION_CLOSED, "trace-deadline");
 
         // 3. REGISTRATION_CLOSED (registration_closed_early = true)
-        when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
-                new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), true, 10, 0, 0)
+        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
+                new EventPreconditionSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), true)
         ));
-        assertRejectedAudit(ErrorCode.REGISTRATION_CLOSED, "trace-early");
+        assertPreLockRejectedAudit(ErrorCode.REGISTRATION_CLOSED, "trace-early");
 
         // 4. STUDENT_PENALIZED
+        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
+                new EventPreconditionSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false)
+        ));
         when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
                 new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, 10, 0, 0)
         ));
@@ -232,6 +240,17 @@ class RegistrationServiceTest {
         verify(auditService).record(
                 eq(studentId), eq("STUDENT"), eq("REGISTRATION_REJECTED"), eq("EVENT"),
                 eq(eventId.toString()), eq("REJECTED"), eq("FORBIDDEN"), any(), eq("x".repeat(64))
+        );
+    }
+
+    private void assertPreLockRejectedAudit(ErrorCode expectedCode, String traceId) {
+        lifecycleEvents.clear();
+        assertThatThrownBy(() -> registrationService.register(eventId, null, traceId))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getErrorCode())
+                .isEqualTo(expectedCode);
+        assertThat(lifecycleEvents).containsExactly(
+                "AUDIT:REGISTRATION_REJECTED:REJECTED:" + expectedCode.name() + ":" + traceId
         );
     }
 
@@ -444,6 +463,9 @@ class RegistrationServiceTest {
         RegistrationResponse first = registrationService.register(eventId, "idem-key-1", "t-1");
         assertThat(first.alreadyRegistered()).isFalse();
 
+        when(allocationStore.findRegistrationById(first.id())).thenReturn(Optional.of(
+                new RegistrationRow(first.id(), eventId, studentId, RegistrationStatus.REGISTERED, null, null, null, now)
+        ));
         lifecycleEvents.clear();
         RegistrationResponse replay = registrationService.register(eventId, "idem-key-1", "t-2");
         assertThat(replay.alreadyRegistered()).isTrue();

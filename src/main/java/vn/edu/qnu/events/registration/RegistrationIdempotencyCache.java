@@ -34,7 +34,7 @@ class RegistrationIdempotencyCache {
         this.maxEntries = Math.max(1, maxEntries);
     }
 
-    Optional<RegistrationResponse> get(UUID eventId, UUID studentId, String idempotencyKey) {
+    Optional<UUID> get(UUID eventId, UUID studentId, String idempotencyKey) {
         if (eventId == null || studentId == null || idempotencyKey == null) {
             return Optional.empty();
         }
@@ -48,34 +48,18 @@ class RegistrationIdempotencyCache {
             entries.remove(key, entry);
             return Optional.empty();
         }
-        RegistrationResponse cached = entry.response();
-        return Optional.of(new RegistrationResponse(
-                cached.id(),
-                cached.status(),
-                cached.poolId(),
-                cached.waitOrder(),
-                cached.waitPosition(),
-                true
-        ));
+        return Optional.of(entry.registrationId());
     }
 
-    void put(UUID eventId, UUID studentId, String idempotencyKey, RegistrationResponse response) {
-        if (eventId == null || studentId == null || idempotencyKey == null || response == null) {
+    void put(UUID eventId, UUID studentId, String idempotencyKey, UUID registrationId) {
+        if (eventId == null || studentId == null || idempotencyKey == null || registrationId == null) {
             return;
         }
         Instant now = Instant.now(clock);
         if (entries.size() >= maxEntries) {
             evictIfNeeded(now);
         }
-        RegistrationResponse snapshot = new RegistrationResponse(
-                response.id(),
-                response.status(),
-                response.poolId(),
-                response.waitOrder(),
-                response.waitPosition(),
-                true
-        );
-        entries.put(new CacheKey(eventId, studentId, idempotencyKey), new CachedEntry(snapshot, now.plus(TTL)));
+        entries.put(new CacheKey(eventId, studentId, idempotencyKey), new CachedEntry(registrationId, now.plus(TTL)));
     }
 
     void remove(UUID eventId, UUID studentId, String idempotencyKey) {
@@ -116,6 +100,6 @@ class RegistrationIdempotencyCache {
     private record CacheKey(UUID eventId, UUID studentId, String idempotencyKey) {
     }
 
-    private record CachedEntry(RegistrationResponse response, Instant expiresAt) {
+    private record CachedEntry(UUID registrationId, Instant expiresAt) {
     }
 }
