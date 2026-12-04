@@ -55,6 +55,11 @@ class SecurityConfigurationTest {
         public String postEvidenceAttendance() {
             return "evidence-ok";
         }
+
+        @PostMapping("/api/v1/events/{id}/attendance/proxy")
+        public String postProxyAttendance() {
+            return "proxy-ok";
+        }
     }
 
     @Autowired
@@ -192,6 +197,36 @@ class SecurityConfigurationTest {
     @WithMockUser(roles = "STUDENT")
     void evidenceAttendanceEndpointAllowsStudentRole() throws Exception {
         mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/evidence"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void proxyAttendanceEndpointRejectsAnonymousWith401() throws Exception {
+        mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/proxy"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void proxyAttendanceEndpointRejectsEventOwnerWith403() throws Exception {
+        mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/proxy"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "CVHT")
+    void proxyAttendanceEndpointRejectsCvhtWith403() throws Exception {
+        mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/proxy"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void proxyAttendanceEndpointAllowsStudentRole() throws Exception {
+        mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/proxy"))
                 .andExpect(status().isOk());
     }
 }
