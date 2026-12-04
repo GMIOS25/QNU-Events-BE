@@ -3,12 +3,15 @@ package vn.edu.qnu.events.registration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
+import vn.edu.qnu.events.event.EventStatus;
 import vn.edu.qnu.events.registration.EventPoolMatcher.StudentScopeProfile;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPreconditionSnapshot;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.RegistrationRow;
 
 import java.sql.ResultSet;
@@ -165,6 +168,88 @@ class RegistrationAllocationStoreTest {
         assertThat(result.get().waitOrder()).isNull();
         assertThat(result.get().status()).isEqualTo(RegistrationStatus.REGISTERED);
         verify(rs, never()).getObject(anyString(), eq(Number.class));
+    }
+
+    @Test
+    void findEventPreconditionSnapshotReadsWithoutForUpdateAndHandlesEmpty() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        Instant deadline = Instant.parse("2026-12-10T10:00:00Z");
+        ResultSet rs = createPgStrictResultSet();
+
+        when(rs.getObject("id", UUID.class)).thenReturn(eventId);
+        when(rs.getString("status")).thenReturn("PUBLISHED");
+        when(rs.getTimestamp("registration_deadline")).thenReturn(Timestamp.from(deadline));
+        when(rs.getBoolean("registration_closed_early")).thenReturn(true);
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        when(jdbcTemplate.query(sqlCaptor.capture(), any(SqlParameterSource.class), any(RowMapper.class)))
+                .thenAnswer(invocation -> {
+                    @SuppressWarnings("unchecked")
+                    RowMapper<Object> rowMapper = (RowMapper<Object>) invocation.getArgument(2);
+                    return List.of(rowMapper.mapRow(rs, 0));
+                });
+
+        Optional<EventPreconditionSnapshot> found = store.findEventPreconditionSnapshot(eventId);
+        assertThat(found).contains(new EventPreconditionSnapshot(eventId, EventStatus.PUBLISHED, deadline, true));
+        assertThat(sqlCaptor.getValue()).doesNotContainIgnoringCase("FOR UPDATE");
+
+        when(jdbcTemplate.query(anyString(), any(SqlParameterSource.class), any(RowMapper.class)))
+                .thenReturn(List.of());
+        assertThat(store.findEventPreconditionSnapshot(eventId)).isEmpty();
+    }
+
+    @Test
+    void findActiveRegistrationReadsWithoutForUpdateAndMapsNullableWaitOrder() throws Exception {
+        UUID regId = UUID.randomUUID();
+        UUID eventId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID poolId = UUID.randomUUID();
+        Instant waitingAt = Instant.parse("2026-12-01T08:00:00Z");
+        Instant createdAt = Instant.parse("2026-12-01T08:00:01Z");
+
+        ResultSet waitRs = createPgStrictResultSet();
+        when(waitRs.getObject("id", UUID.class)).thenReturn(regId);
+        when(waitRs.getObject("event_id", UUID.class)).thenReturn(eventId);
+        when(waitRs.getObject("student_id", UUID.class)).thenReturn(studentId);
+        when(waitRs.getString("status")).thenReturn("WAITING_LIST");
+        when(waitRs.getObject("pool_id", UUID.class)).thenReturn(poolId);
+        when(waitRs.getTimestamp("waiting_at")).thenReturn(Timestamp.from(waitingAt));
+        when(waitRs.getLong("wait_order")).thenReturn(4L);
+        when(waitRs.getTimestamp("created_at")).thenReturn(Timestamp.from(createdAt));
+        when(waitRs.wasNull()).thenReturn(false);
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        when(jdbcTemplate.query(sqlCaptor.capture(), any(SqlParameterSource.class), any(RowMapper.class)))
+                .thenAnswer(invocation -> {
+                    @SuppressWarnings("unchecked")
+                    RowMapper<Object> rowMapper = (RowMapper<Object>) invocation.getArgument(2);
+                    return List.of(rowMapper.mapRow(waitRs, 0));
+                });
+
+        Optional<RegistrationRow> waitResult = store.findActiveRegistration(eventId, studentId);
+        assertThat(waitResult).contains(new RegistrationRow(
+                regId, eventId, studentId, RegistrationStatus.WAITING_LIST, poolId, waitingAt, 4L, createdAt
+        ));
+        assertThat(sqlCaptor.getValue()).doesNotContainIgnoringCase("FOR UPDATE");
+        verify(waitRs, never()).getObject(anyString(), eq(Number.class));
+
+        ResultSet regRs = createPgStrictResultSet();
+        when(regRs.getObject("id", UUID.class)).thenReturn(regId);
+        when(regRs.getObject("event_id", UUID.class)).thenReturn(eventId);
+        when(regRs.getObject("student_id", UUID.class)).thenReturn(studentId);
+        when(regRs.getString("status")).thenReturn("REGISTERED");
+        when(regRs.getObject("pool_id", UUID.class)).thenReturn(null);
+        when(regRs.getTimestamp("waiting_at")).thenReturn(null);
+        when(regRs.getLong("wait_order")).thenReturn(0L);
+        when(regRs.getTimestamp("created_at")).thenReturn(Timestamp.from(createdAt));
+        when(regRs.wasNull()).thenReturn(true);
+
+        stubSingleRowQuery(regRs);
+        Optional<RegistrationRow> regResult = store.findActiveRegistration(eventId, studentId);
+        assertThat(regResult).isPresent();
+        assertThat(regResult.get().waitOrder()).isNull();
+        assertThat(regResult.get().status()).isEqualTo(RegistrationStatus.REGISTERED);
+        verify(regRs, never()).getObject(anyString(), eq(Number.class));
     }
 
     private static ResultSet createPgStrictResultSet() throws SQLException {

@@ -21,6 +21,14 @@ class RegistrationAllocationStore {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    record EventPreconditionSnapshot(
+            UUID id,
+            EventStatus status,
+            Instant registrationDeadline,
+            boolean registrationClosedEarly
+    ) {
+    }
+
     record LockedEventSnapshot(
             UUID id,
             EventStatus status,
@@ -58,6 +66,25 @@ class RegistrationAllocationStore {
     ) {
     }
 
+    Optional<EventPreconditionSnapshot> findEventPreconditionSnapshot(UUID eventId) {
+        String sql = """
+                SELECT id, status, registration_deadline, registration_closed_early
+                FROM events
+                WHERE id = :eventId
+                """;
+        List<EventPreconditionSnapshot> rows = jdbcTemplate.query(
+                sql,
+                new MapSqlParameterSource("eventId", eventId),
+                (rs, rowNum) -> new EventPreconditionSnapshot(
+                        rs.getObject("id", UUID.class),
+                        EventStatus.valueOf(rs.getString("status")),
+                        toInstant(rs.getTimestamp("registration_deadline")),
+                        rs.getBoolean("registration_closed_early")
+                )
+        );
+        return rows.stream().findFirst();
+    }
+
     Optional<LockedEventSnapshot> lockEventForRegistration(UUID eventId) {
         String sql = """
                 SELECT id, status, registration_deadline, registration_closed_early,
@@ -79,6 +106,21 @@ class RegistrationAllocationStore {
                         rs.getLong("next_wait_order")
                 )
         );
+        return rows.stream().findFirst();
+    }
+
+    Optional<RegistrationRow> findActiveRegistration(UUID eventId, UUID studentId) {
+        String sql = """
+                SELECT id, event_id, student_id, status, pool_id, waiting_at, wait_order, created_at
+                FROM registrations
+                WHERE event_id = :eventId
+                  AND student_id = :studentId
+                  AND status IN ('REGISTERED', 'WAITING_LIST')
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("eventId", eventId, Types.OTHER)
+                .addValue("studentId", studentId, Types.OTHER);
+        List<RegistrationRow> rows = jdbcTemplate.query(sql, params, this::mapRegistrationRow);
         return rows.stream().findFirst();
     }
 
