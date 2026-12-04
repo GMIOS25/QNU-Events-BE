@@ -157,10 +157,10 @@ class RegistrationAllocationStore {
                         rs.getObject("class_id", UUID.class),
                         rs.getString("class_code"),
                         rs.getString("faculty_name"),
-                        toShort(rs.getObject("cohort_year", Number.class)),
+                        getNullableShort(rs, "cohort_year"),
                         rs.getString("department_code"),
                         rs.getString("department_name"),
-                        toShort(rs.getObject("profile_intake_no", Number.class)),
+                        getNullableShort(rs, "profile_intake_no"),
                         rs.getString("profile_department_code")
                 )
         );
@@ -345,7 +345,7 @@ class RegistrationAllocationStore {
                 RegistrationStatus.valueOf(rs.getString("status")),
                 rs.getObject("pool_id", UUID.class),
                 toInstant(rs.getTimestamp("waiting_at")),
-                toLong(rs.getObject("wait_order", Number.class)),
+                getNullableLong(rs, "wait_order"),
                 toInstant(rs.getTimestamp("created_at"))
         );
     }
@@ -354,11 +354,13 @@ class RegistrationAllocationStore {
         return timestamp != null ? timestamp.toInstant() : null;
     }
 
-    private static Short toShort(Number value) {
-        return value != null ? value.shortValue() : null;
+    private static Short getNullableShort(java.sql.ResultSet rs, String columnLabel) throws java.sql.SQLException {
+        short value = rs.getShort(columnLabel);
+        return rs.wasNull() ? null : value;
     }
 
-    private static Long toLong(Number value) {
-        return value != null ? value.longValue() : null;
+    private static Long getNullableLong(java.sql.ResultSet rs, String columnLabel) throws java.sql.SQLException {
+        long value = rs.getLong(columnLabel);
+        return rs.wasNull() ? null : value;
     }
 }
