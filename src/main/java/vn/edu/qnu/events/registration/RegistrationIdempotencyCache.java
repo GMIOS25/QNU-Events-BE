@@ -1,5 +1,6 @@
 package vn.edu.qnu.events.registration;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -10,18 +11,27 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Component
 class RegistrationIdempotencyCache {
 
-    private static final int MAX_ENTRIES = 10_000;
+    private static final int DEFAULT_MAX_ENTRIES = 10_000;
     private static final Duration TTL = Duration.ofHours(24);
 
     private final Clock clock;
+    private final int maxEntries;
     private final ConcurrentHashMap<CacheKey, CachedEntry> entries = new ConcurrentHashMap<>();
+    private final AtomicBoolean evicting = new AtomicBoolean(false);
 
+    @Autowired
     RegistrationIdempotencyCache(Clock clock) {
+        this(clock, DEFAULT_MAX_ENTRIES);
+    }
+
+    RegistrationIdempotencyCache(Clock clock, int maxEntries) {
         this.clock = clock;
+        this.maxEntries = Math.max(1, maxEntries);
     }
 
     Optional<RegistrationResponse> get(UUID eventId, UUID studentId, String idempotencyKey) {
@@ -54,7 +64,7 @@ class RegistrationIdempotencyCache {
             return;
         }
         Instant now = Instant.now(clock);
-        if (entries.size() >= MAX_ENTRIES) {
+        if (entries.size() >= maxEntries) {
             evictIfNeeded(now);
         }
         RegistrationResponse snapshot = new RegistrationResponse(
@@ -68,21 +78,39 @@ class RegistrationIdempotencyCache {
         entries.put(new CacheKey(eventId, studentId, idempotencyKey), new CachedEntry(snapshot, now.plus(TTL)));
     }
 
+    void remove(UUID eventId, UUID studentId, String idempotencyKey) {
+        if (eventId == null || studentId == null || idempotencyKey == null) {
+            return;
+        }
+        entries.remove(new CacheKey(eventId, studentId, idempotencyKey));
+    }
+
+    int size() {
+        return entries.size();
+    }
+
     void clear() {
         entries.clear();
     }
 
     private void evictIfNeeded(Instant now) {
-        entries.entrySet().removeIf(e -> !now.isBefore(e.getValue().expiresAt()));
-        if (entries.size() < MAX_ENTRIES) {
+        if (!evicting.compareAndSet(false, true)) {
             return;
         }
-        int toRemove = Math.max(1, entries.size() - MAX_ENTRIES + 1);
-        entries.entrySet().stream()
-                .sorted(Comparator.comparing(e -> e.getValue().expiresAt()))
-                .limit(toRemove)
-                .map(Map.Entry::getKey)
-                .forEach(entries::remove);
+        try {
+            entries.entrySet().removeIf(e -> !now.isBefore(e.getValue().expiresAt()));
+            if (entries.size() < maxEntries) {
+                return;
+            }
+            int toRemove = Math.max(1, entries.size() - maxEntries + 1);
+            entries.entrySet().stream()
+                    .sorted(Comparator.comparing(e -> e.getValue().expiresAt()))
+                    .limit(toRemove)
+                    .map(Map.Entry::getKey)
+                    .forEach(entries::remove);
+        } finally {
+            evicting.set(false);
+        }
     }
 
     private record CacheKey(UUID eventId, UUID studentId, String idempotencyKey) {
