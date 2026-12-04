@@ -630,7 +630,7 @@ public class AttendanceService {
 
         if (fileValidation.valid()) {
             Instant preCheckNow = Instant.now(clock);
-            if (canPreWriteProxyEvidence(preCheckEvent, submitterId, targetStudentId, preCheckNow)) {
+            if (canPreWriteProxyEvidence(preCheckEvent, targetStudentId, preCheckNow)) {
                 String candidateKey = evidenceFileValidator.generateStorageKey(evidenceId, fileValidation.extension());
                 evidenceStoragePort.put(candidateKey, fileBytes);
                 writtenStorageKey.set(candidateKey);
@@ -1391,13 +1391,16 @@ public class AttendanceService {
         return !attendanceRepository.existsByEventIdAndStudentIdAndStatus(event.getId(), studentId, "PENDING");
     }
 
-    private boolean canPreWriteProxyEvidence(Event event, UUID submitterId, UUID targetStudentId, Instant now) {
-        if (!canPreWriteEvidence(event, targetStudentId, now)) {
+    private boolean canPreWriteProxyEvidence(Event event, UUID targetStudentId, Instant now) {
+        // Sự kiện PUBLISHED cùng đăng ký REGISTERED của cả B và A đã được xác nhận ngay trước bước này
+        Instant effectiveDeadline = resolveEvidenceDeadline(event);
+        if (now.isBefore(event.getAttendanceOpenAt()) || now.isAfter(effectiveDeadline)) {
             return false;
         }
-        return registrationRepository.findActiveByEventAndStudent(event.getId(), submitterId)
-                .map(registration -> registration.getStatus() == RegistrationStatus.REGISTERED)
-                .orElse(false);
+        if (attendanceRepository.existsByEventIdAndStudentIdAndStatus(event.getId(), targetStudentId, "ACCEPTED")) {
+            return false;
+        }
+        return !attendanceRepository.existsByEventIdAndStudentIdAndStatus(event.getId(), targetStudentId, "PENDING");
     }
 
     private int supersedePendingEvidences(UUID eventId, UUID studentId, Instant now) {
