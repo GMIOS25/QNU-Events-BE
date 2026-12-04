@@ -32,6 +32,7 @@ import java.sql.Types;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -647,5 +648,140 @@ class RegistrationConcurrencyIT {
         assertThat(queryPoolUsed(p3)).isEqualTo(2);
         assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(6);
         assertThat(queryEventNextWaitOrder(event.getId())).isEqualTo(6L);
+    }
+
+    @Test
+    @DisplayName("C6.1: Double-click 10 request song song kèm Idempotency-Key trên pool còn chỗ -> 1x201 + 9x200 alreadyRegistered=true, used=1, 1 audit")
+    void c6_doubleClickWithIdempotencyKeyOnPoolRegisteredIsIdempotent() throws Exception {
+        Event event = createPublishedEvent("C6 Double Click Pool Registered", 5, Set.of(k49Class1Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 5, 1, false, false, null);
+
+        StudentIdentity student = createStudentIdentity("c6_reg", k49Class1Id);
+        String idempotencyKey = "idem-c6-reg-" + UUID.randomUUID();
+        List<AttemptOutcome> outcomes = runConcurrentRegistrations(
+                event.getId(),
+                Collections.nCopies(10, student),
+                idempotencyKey,
+                10
+        );
+
+        assertThat(outcomes).hasSize(10);
+        List<AttemptOutcome> created = outcomes.stream()
+                .filter(o -> o.httpStatus() == 201 && !o.alreadyRegistered())
+                .toList();
+        List<AttemptOutcome> replayed = outcomes.stream()
+                .filter(o -> o.httpStatus() == 200 && o.alreadyRegistered())
+                .toList();
+
+        assertThat(created).hasSize(1);
+        assertThat(replayed).hasSize(9);
+
+        String expectedId = created.get(0).registrationId();
+        assertThat(outcomes).allSatisfy(o -> {
+            assertThat(o.registrationId()).isEqualTo(expectedId);
+            assertThat(o.status()).isEqualTo("REGISTERED");
+            assertThat(o.poolId()).isEqualTo(p1);
+            assertThat(o.errorCode()).isNull();
+        });
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(1);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(1);
+        assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(1L);
+        assertThat(queryCreateAuditCount(event.getId(), student.userId())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("C6.2: Double-click 10 request song song kèm Idempotency-Key khi pool đầy (WAITING_LIST) -> giữ nguyên waitOrder=1, 1 audit")
+    void c6_doubleClickWithIdempotencyKeyOnPoolWaitingListPreservesWaitOrder() throws Exception {
+        Event event = createPublishedEvent("C6 Double Click Pool Waitlist With Key", 1, Set.of(k49Class1Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 1, 1, false, false, null);
+
+        StudentIdentity holder = createStudentIdentity("c6_hold1", k49Class1Id);
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + holder.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"));
+
+        StudentIdentity target = createStudentIdentity("c6_wait_k", k49Class1Id);
+        String idempotencyKey = "idem-c6-wait-" + UUID.randomUUID();
+        List<AttemptOutcome> outcomes = runConcurrentRegistrations(
+                event.getId(),
+                Collections.nCopies(10, target),
+                idempotencyKey,
+                10
+        );
+
+        assertThat(outcomes).hasSize(10);
+        List<AttemptOutcome> created = outcomes.stream()
+                .filter(o -> o.httpStatus() == 201 && !o.alreadyRegistered())
+                .toList();
+        List<AttemptOutcome> replayed = outcomes.stream()
+                .filter(o -> o.httpStatus() == 200 && o.alreadyRegistered())
+                .toList();
+
+        assertThat(created).hasSize(1);
+        assertThat(replayed).hasSize(9);
+
+        String expectedId = created.get(0).registrationId();
+        assertThat(outcomes).allSatisfy(o -> {
+            assertThat(o.registrationId()).isEqualTo(expectedId);
+            assertThat(o.status()).isEqualTo("WAITING_LIST");
+            assertThat(o.poolId()).isEqualTo(p1);
+            assertThat(o.waitOrder()).isEqualTo(1L);
+            assertThat(o.waitPosition()).isEqualTo(1);
+            assertThat(o.errorCode()).isNull();
+        });
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(1);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(1);
+        assertThat(queryEventNextWaitOrder(event.getId())).isEqualTo(1L);
+        assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(2L);
+        assertThat(queryCreateAuditCount(event.getId(), target.userId())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("C6.3: Double-click 10 request song song KHÔNG Idempotency-Key khi pool đầy (WAITING_LIST) -> giữ nguyên waitOrder=1, 1 audit")
+    void c6_doubleClickWithoutIdempotencyKeyOnPoolWaitingListPreservesWaitOrder() throws Exception {
+        Event event = createPublishedEvent("C6 Double Click Pool Waitlist No Key", 1, Set.of(k49Class1Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 1, 1, false, false, null);
+
+        StudentIdentity holder = createStudentIdentity("c6_hold2", k49Class1Id);
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + holder.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"));
+
+        StudentIdentity target = createStudentIdentity("c6_wait_nok", k49Class1Id);
+        List<AttemptOutcome> outcomes = runConcurrentRegistrations(
+                event.getId(),
+                Collections.nCopies(10, target),
+                null,
+                10
+        );
+
+        assertThat(outcomes).hasSize(10);
+        List<AttemptOutcome> created = outcomes.stream()
+                .filter(o -> o.httpStatus() == 201 && !o.alreadyRegistered())
+                .toList();
+        List<AttemptOutcome> replayed = outcomes.stream()
+                .filter(o -> o.httpStatus() == 200 && o.alreadyRegistered())
+                .toList();
+
+        assertThat(created).hasSize(1);
+        assertThat(replayed).hasSize(9);
+
+        String expectedId = created.get(0).registrationId();
+        assertThat(outcomes).allSatisfy(o -> {
+            assertThat(o.registrationId()).isEqualTo(expectedId);
+            assertThat(o.status()).isEqualTo("WAITING_LIST");
+            assertThat(o.poolId()).isEqualTo(p1);
+            assertThat(o.waitOrder()).isEqualTo(1L);
+            assertThat(o.waitPosition()).isEqualTo(1);
+            assertThat(o.errorCode()).isNull();
+        });
+
+        assertThat(queryEventNextWaitOrder(event.getId())).isEqualTo(1L);
+        assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(2L);
+        assertThat(queryCreateAuditCount(event.getId(), target.userId())).isEqualTo(1);
     }
 }
