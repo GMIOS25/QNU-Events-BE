@@ -91,7 +91,7 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(requests -> {
                     // Public endpoints
                     requests.requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll();
-                    requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll();
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh").permitAll();
 
                     if (docsEnabled) {
                         requests.requestMatchers(
@@ -101,15 +101,15 @@ public class SecurityConfiguration {
                     }
 
                     // Authenticated general endpoints
-                    requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").authenticated();
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/logout", "/api/v1/auth/logout-all").authenticated();
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/auth/me").authenticated();
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/me/notifications").authenticated();
                     requests.requestMatchers(HttpMethod.PATCH, "/api/v1/me/notifications/{id}/read", "/api/v1/me/notifications/read-all")
                             .authenticated();
 
-                    // Event listing & viewing: STUDENT or EVENT_OWNER
+                    // Event listing & viewing: STUDENT, CLASS_REPRESENTATIVE, CVHT or EVENT_OWNER
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events", "/api/v1/events/{id}")
-                            .hasAnyRole("STUDENT", "EVENT_OWNER");
+                            .hasAnyRole("STUDENT", "CLASS_REPRESENTATIVE", "CVHT", "EVENT_OWNER");
 
                     // Event management: EVENT_OWNER
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events").hasRole("EVENT_OWNER");
@@ -215,7 +215,9 @@ public class SecurityConfiguration {
             for (OAuth2Error oauthError : jwtValidationException.getErrors()) {
                 String code = oauthError.getErrorCode();
                 String desc = oauthError.getDescription();
-                if ("session_revoked".equalsIgnoreCase(code) || containsIgnoreCase(desc, "SESSION_REVOKED")) {
+                if ("session_revoked".equalsIgnoreCase(code)
+                        || "user_locked".equalsIgnoreCase(code)
+                        || containsIgnoreCase(desc, "SESSION_REVOKED")) {
                     return ErrorCode.SESSION_REVOKED;
                 }
                 if ("session_expired".equalsIgnoreCase(code)
@@ -306,12 +308,18 @@ public class SecurityConfiguration {
     @Bean
     CorsConfigurationSource corsConfigurationSource(
             @Value("${app.cors.allowed-origins:}") List<String> allowedOrigins) {
+        if (allowedOrigins != null && allowedOrigins.stream().anyMatch(origin -> "*".equals(origin.trim()))) {
+            throw new IllegalStateException("CORS allowed-origins không được phép chứa '*' khi bật allowCredentials.");
+        }
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(allowedOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "X-Request-Id", "X-Trace-Id"));
+        configuration.setAllowedHeaders(List.of(
+                "Authorization", "Content-Type", "Idempotency-Key",
+                "X-Request-Id", "X-Trace-Id", "X-XSRF-TOKEN"
+        ));
         configuration.setExposedHeaders(List.of("X-Request-Id", "X-Trace-Id"));
-        configuration.setAllowCredentials(false);
+        configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);

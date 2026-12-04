@@ -43,12 +43,17 @@ public class JwtService {
     }
 
     public String createToken(UUID userId, UUID sessionId, List<String> roles, UUID classId, Instant expiresAt) {
+        return createToken(userId, sessionId, roles, classId, expiresAt, 0);
+    }
+
+    public String createToken(UUID userId, UUID sessionId, List<String> roles, UUID classId, Instant expiresAt, int tokenVersion) {
         try {
             Instant now = Instant.now(clock);
             JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder()
                     .subject(userId.toString())
                     .claim("sid", sessionId.toString())
                     .claim("roles", roles)
+                    .claim("ver", tokenVersion)
                     .issueTime(Date.from(now))
                     .expirationTime(Date.from(expiresAt));
 

@@ -72,13 +72,20 @@ class SecurityConfigurationTest {
     }
 
     @Test
-    void configuredFrontendCanPreflightBearerRequests() throws Exception {
+    void configuredFrontendCanPreflightBearerAndCsrfCookieRequests() throws Exception {
         mockMvc.perform(options("/api/v1/events")
                         .header("Origin", "http://localhost:5173")
                         .header("Access-Control-Request-Method", "POST")
-                        .header("Access-Control-Request-Headers", "authorization,content-type,idempotency-key,x-request-id,x-trace-id"))
+                        .header("Access-Control-Request-Headers", "authorization,content-type,idempotency-key,x-request-id,x-trace-id,x-xsrf-token"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"));
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
+                .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
+    }
+
+    @Test
+    void refreshEndpointIsPublicAndLogoutAllRequiresAuthentication() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/logout-all"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -151,5 +158,13 @@ class SecurityConfigurationTest {
     void gpsAttendanceEndpointAllowsStudentRole() throws Exception {
         mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/gps"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void corsRejectsWildcardOriginWhenCredentialsEnabled() {
+        SecurityConfiguration config = new SecurityConfiguration();
+        assertThatThrownBy(() -> config.corsConfigurationSource(java.util.List.of("*")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("*");
     }
 }

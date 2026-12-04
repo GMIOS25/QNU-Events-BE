@@ -91,4 +91,27 @@ class SessionJwtValidatorTest {
         var result = validator.validate(validJwt);
         assertThat(result.hasErrors()).isFalse();
     }
+
+    @Test
+    @DisplayName("JWT có ver không khớp app_user.auth_version -> session_revoked (A-AUTH-02)")
+    void mismatchedAuthVersionReturnsSessionRevoked() {
+        UUID sessionId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        when(sessionRepository.findById(sessionId))
+                .thenReturn(Optional.of(new AuthSession(sessionId, userId, now.minusSeconds(60), now.plusSeconds(3600))));
+        AppUser user = new AppUser(userId, "sv001", "$2a$12$hash", "SV 1", "4651050001", null, Set.of("STUDENT"));
+        user.setAuthVersion(2);
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+
+        Jwt staleJwt = Jwt.withTokenValue("tok")
+                .header("alg", "HS256")
+                .subject(userId.toString())
+                .claim("sid", sessionId.toString())
+                .claim("ver", 1)
+                .build();
+
+        var result = validator.validate(staleJwt);
+        assertThat(result.hasErrors()).isTrue();
+        assertThat(result.getErrors()).anyMatch(e -> "session_revoked".equals(e.getErrorCode()));
+    }
 }

@@ -27,6 +27,12 @@ public class AuthSession {
     @Column(name = "revoked_at")
     private Instant revokedAt;
 
+    @Column(name = "refresh_token_hash", length = 64)
+    private String refreshTokenHash;
+
+    @Column(name = "remember_me", nullable = false)
+    private boolean rememberMe = false;
+
     public AuthSession() {}
 
     public AuthSession(UUID id, UUID userId, Instant issuedAt, Instant expiresAt) {
@@ -35,6 +41,11 @@ public class AuthSession {
         this.issuedAt = issuedAt != null ? issuedAt : Instant.now();
         this.expiresAt = expiresAt;
     }
+
+    public String getRefreshTokenHash() { return refreshTokenHash; }
+    public void setRefreshTokenHash(String refreshTokenHash) { this.refreshTokenHash = refreshTokenHash; }
+    public boolean isRememberMe() { return rememberMe; }
+    public void setRememberMe(boolean rememberMe) { this.rememberMe = rememberMe; }
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }

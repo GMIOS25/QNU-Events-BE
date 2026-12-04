@@ -73,6 +73,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         seedUser("sv002", hash, "Lê Sinh Viên 2", "4901040002", class1.getId(), Set.of("STUDENT"));
         seedUser("sv003", hash, "Phạm Sinh Viên 3", "4901040003", class2.getId(), Set.of("STUDENT"));
         seedUser("admin01", hash, "Quản Trị Viên Hệ Thống", null, null, Set.of("SYSTEM_ADMIN"));
+        seedUser("cvht01", hash, "Cố Vấn Học Tập 1", null, class1.getId(), Set.of("CVHT"));
 
         log.info("DemoDataSeeder completed successfully.");
     }
