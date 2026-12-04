@@ -782,7 +782,7 @@ class EvidenceAttendanceIT {
                 .andExpect(jsonPath("$.evidenceDeadline").value(updatedDeadline.toString()));
 
         // 4. Preview & publish sự kiện, đăng ký SV và nộp ảnh sau 30h (> mặc định 24h nhưng <= 72h)
-        MvcResult previewRes = mockMvc.perform(post("/api/v1/events/{id}/preview", eventId)
+        MvcResult previewRes = mockMvc.perform(get("/api/v1/events/{id}/preview", eventId)
                         .header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isOk())
                 .andReturn();

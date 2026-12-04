@@ -76,15 +76,8 @@ public class AttendanceController {
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestPart(value = "file", required = false) MultipartFile file,
             HttpServletRequest httpRequest
-    ) {
-        byte[] fileBytes = null;
-        if (file != null) {
-            try {
-                fileBytes = file.getBytes();
-            } catch (IOException ex) {
-                fileBytes = new byte[0];
-            }
-        }
+    ) throws IOException {
+        byte[] fileBytes = file != null ? file.getBytes() : null;
         CheckInResult result = attendanceService.checkInWithEvidence(
                 id, idempotencyKey, fileBytes, resolveTraceId(httpRequest)
         );

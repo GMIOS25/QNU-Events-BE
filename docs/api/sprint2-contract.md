@@ -111,14 +111,72 @@ interface NotificationPageResponse {
 
 ## 6. Khiếu nại 2 Vòng & Tuyến thẳng `NO_SHOW_WAIVER` (`QE-59`, `QE-60`)
 
+> **Cập nhật 03/12/2026 (`QE-59`, `A-REV-03..A-REV-12`, chờ duyệt qua PR):** bổ sung `GET /api/v1/me/appeals`, định nghĩa `AppealDto`, ma trận điều kiện nộp đơn và mã lỗi. Chế tài No-show tạm dừng khi nộp Vòng 1 hợp lệ, kể cả `NO_SHOW_WAIVER` (giữ nguyên `A-REV-01`, xem `A-REV-05`). Sprint 2 **chưa** nhận `attachments` (`A-REV-08`).
+
 | Method | Endpoint | Quyền hạn | Request | Response | Quy tắc định tuyến & Thời hạn |
 |---|---|---|---|---|---|
-| `POST` | `/api/v1/events/{id}/appeals` | `STUDENT` | `{ category: "ATTENDANCE_MISSING"\|"EVIDENCE_REJECTED"\|"GPS_OR_QR_ERROR"\|"NO_SHOW_WAIVER"\|"OTHER", attendanceId?, reason, attachments? }` | `201 AppealDto` | Tối đa 01 đơn Vòng 1 trong **5 ngày lịch** từ `T0` (`23:59:59` GMT+7). Nếu `category === "NO_SHOW_WAIVER"`, server gán `assignedRole = "EVENT_OWNER"` (`round = 1`, bỏ qua CVHT); các category khác gán `assignedRole = "CVHT"`. Tạm dừng No-show trên `student_restrictions`. |
-| `POST` | `/api/v1/appeals/{id}/escalate` | `STUDENT` | `{ reason, attachments? }` | `201 AppealDto` (`round = 2`, `assignedRole = "EVENT_OWNER"`) | Chỉ cho phép khi đơn Vòng 1 đã `REJECTED` bởi `CVHT`, trong **3 ngày lịch** từ kết quả Vòng 1 và **<= 30 ngày** từ `T0`. **Cấm** escalate với `NO_SHOW_WAIVER` (`409 VERSION_CONFLICT`). |
+| `POST` | `/api/v1/events/{id}/appeals` | `STUDENT` | `{ category: "ATTENDANCE_MISSING"\|"EVIDENCE_REJECTED"\|"GPS_OR_QR_ERROR"\|"NO_SHOW_WAIVER"\|"OTHER", attendanceId?, reason }` | `201 AppealDto` | Tối đa 01 đơn Vòng 1 trong **5 ngày lịch** từ `T0` (`23:59:59` GMT+7). Nếu `category === "NO_SHOW_WAIVER"`, server gán `assignedRole = "EVENT_OWNER"` (`round = 1`, bỏ qua CVHT); các category khác gán `assignedRole = "CVHT"`. Nộp hợp lệ thì tạm dừng chế tài No-show của sự kiện đó (`student_restrictions.paused_by_appeal_id`, `A-REV-05`). Điều kiện nộp và mã lỗi: xem bảng bên dưới. |
+| `POST` | `/api/v1/appeals/{id}/escalate` | `STUDENT` | `{ reason }` | `201 AppealDto` (`round = 2`, `assignedRole = "EVENT_OWNER"`) | Chỉ cho phép khi đơn Vòng 1 đã `REJECTED` bởi `CVHT`, trong **3 ngày lịch** từ kết quả Vòng 1 và **<= 30 ngày** từ `T0`. **Cấm** escalate với `NO_SHOW_WAIVER` (`409 VERSION_CONFLICT`). Chế tài đã tạm dừng từ Vòng 1 tiếp tục giữ tới khi có quyết định cuối. |
+| `GET` | `/api/v1/me/appeals` | `STUDENT` | Query: `eventId?`, `status?`, `page`, `size` | `200 Page<AppealDto>` | Chỉ trả đơn của `currentUser.userId()`, sắp `createdAt DESC`. |
 | `GET` | `/api/v1/advisor/appeals` | `CVHT` | Query: `status?`, `eventId?`, `page`, `size` | `200 Page<AppealDto>` | Lọc `assigned_role = 'CVHT'` & lớp trong `advisor_class_assignment WHERE revoked_at IS NULL`. |
 | `POST` | `/api/v1/advisor/appeals/{id}/decide` | `CVHT` | `{ decision: "ACCEPTED"\|"REJECTED", note: string }` | `200 AppealDto` | Trong 1 TX: nếu `ACCEPTED` → cập nhật `attendances.status = 'ACCEPTED'`, tự động gỡ `student_restrictions` sự kiện đó, ghi `audit_logs` before/after + `NOTIFY_APPEAL_DECIDED` (gửi SV & `EVENT_OWNER`). |
 | `GET` | `/api/v1/owner/appeals` | `EVENT_OWNER` | Query: `status?`, `eventId?`, `page`, `size` | `200 Page<AppealDto>` | Trả đơn thuộc sự kiện của Owner có `assigned_role = 'EVENT_OWNER'` (gồm Vòng 2 phúc khảo VÀ `NO_SHOW_WAIVER` Vòng 1). |
 | `POST` | `/api/v1/owner/appeals/{id}/decide` | `EVENT_OWNER` | `{ decision: "ACCEPTED"\|"REJECTED", note: string }` | `200 AppealDto` | Quyết định cuối; nếu `ACCEPTED` xử lý cập nhật/gỡ phạt + `audit_logs` + `NOTIFY_APPEAL_DECIDED`. |
+
+### `AppealDto` (`A-REV-07`)
+
+```typescript
+interface AppealDto {
+  id: string;
+  eventId: string;
+  eventTitle: string;
+  attendanceId?: string;
+  round: 1 | 2;
+  parentAppealId?: string;          // Vòng 2 trỏ về đơn Vòng 1
+  category: "ATTENDANCE_MISSING" | "EVIDENCE_REJECTED" | "GPS_OR_QR_ERROR" | "NO_SHOW_WAIVER" | "OTHER";
+  assignedRole: "CVHT" | "EVENT_OWNER";
+  status: "PENDING" | "ACCEPTED" | "REJECTED" | "EXPIRED";
+  reason: string;
+  t0At: string;                     // appeals.t0_anchor_at
+  deadlineAt: string;               // Hạn nộp của vòng này (appeals.deadline_at)
+  createdAt: string;
+  decidedAt?: string;
+  decidedRole?: "CVHT" | "EVENT_OWNER";
+  decisionNote?: string;
+  // Server tính (R9), phục vụ timeline đếm ngược phía FE:
+  canEscalate: boolean;             // round = 1, status = REJECTED, decidedRole = CVHT, chưa có Vòng 2, còn hạn
+  escalateDeadlineAt?: string;      // min(decidedAt + 3 ngày, t0At + 30 ngày), kết thúc 23:59:59 GMT+7
+  // Chỉ trả cho người xử lý (GET /advisor/appeals, GET /owner/appeals); không có email cá nhân:
+  student?: { studentCode: string; fullName: string };
+}
+```
+
+> Không trả `decidedBy` (ID người xử lý). Trường tùy chọn vắng mặt trong JSON khi không có dữ liệu.
+
+### Điều kiện nộp Vòng 1 & Mốc `T0` (`A-REV-03`, `A-REV-04`)
+
+| `category` | Điều kiện (server kiểm tra) | `T0` |
+|---|---|---|
+| `EVIDENCE_REJECTED` | Có minh chứng bị BCS từ chối; `attendanceId` **bắt buộc** và phải thuộc đúng SV + sự kiện | `reviewed_at` của minh chứng |
+| `ATTENDANCE_MISSING`, `GPS_OR_QR_ERROR`, `OTHER` | Đăng ký `REGISTERED` hoặc `NO_SHOW` (job No-show chạy lúc `attendanceCloseAt + 24h`, trong cửa sổ 5 ngày); `now > attendanceCloseAt`; chưa có điểm danh `ACCEPTED` | `attendanceCloseAt` |
+| `NO_SHOW_WAIVER` | Đăng ký ở trạng thái `NO_SHOW` | `attendanceCloseAt` |
+
+`reason` bắt buộc, `10..2000` ký tự (`A-REV-09`). Sự kiện đã hủy không hiển thị với SV (`A-EVT-02`) nên trả `404 NOT_FOUND`.
+
+### Mã lỗi (`A-REV-06`, [`error-codes.md`](error-codes.md))
+
+| Tình huống | Mã lỗi |
+|---|---|
+| Chưa đăng nhập | `401 UNAUTHENTICATED` |
+| Không phải `STUDENT` | `403 FORBIDDEN` |
+| Sự kiện/đơn không tồn tại, không được xem, hoặc `attendanceId`/đơn không thuộc SV | `404 NOT_FOUND` |
+| Không có đăng ký hợp lệ cho sự kiện (kể cả `CANCELLED`) | `403 NOT_REGISTERED` |
+| Đã điểm danh `ACCEPTED` mà vẫn nộp đơn chứng minh có tham gia | `409 ALREADY_CHECKED_IN` |
+| Sai `category`, thiếu/sai độ dài `reason`, thiếu `attendanceId` khi `EVIDENCE_REJECTED` | `400 VALIDATION_FAILED` |
+| Không đủ điều kiện theo bảng trên (vd. chưa đóng điểm danh, không có minh chứng bị từ chối, không ở `NO_SHOW`) | `409 APPEAL_NOT_ELIGIBLE` `{ category, reason }` |
+| Quá hạn Vòng 1 / Vòng 2 / trần 30 ngày | `409 APPEAL_WINDOW_CLOSED` `{ round, deadlineAt }` |
+| Đã có đơn ở vòng này (kể cả 2 request đồng thời vướng `UNIQUE (event_id, student_id, round)`) | `409 APPEAL_ALREADY_SUBMITTED` `{ appealId, round }` |
+| Escalate đơn `NO_SHOW_WAIVER`; escalate khi Vòng 1 còn `PENDING` hoặc đã `ACCEPTED` | `409 VERSION_CONFLICT` |
 
 ---
 
