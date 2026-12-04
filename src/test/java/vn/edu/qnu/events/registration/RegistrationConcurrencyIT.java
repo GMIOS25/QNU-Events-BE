@@ -551,4 +551,101 @@ class RegistrationConcurrencyIT {
         assertThat(p2Used).isEqualTo(queryRegistrationCountByStatusAndPool(event.getId(), "REGISTERED", p2));
         assertThat(queryEventNextWaitOrder(event.getId())).isEqualTo(9L);
     }
+
+    @Test
+    @DisplayName("C5.1: Mandatory pool (allow_overflow=false) đầy dưới tải đồng thời -> WAITING_LIST đúng pool, không mượn pool phụ")
+    void c5_concurrentMandatoryNoOverflowPoolNeverBorrowsFromFallbackPools() throws Exception {
+        Event event = createPublishedEvent("C5 Isolated Mandatory No Overflow", 20, Set.of(k49Class1Id, k49Class2Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 2, 1, false, true, null);
+        UUID p2 = insertPool(event.getId(), "KHOA", "Khoa Công nghệ Thông tin", 8, 2, true, false, null);
+        UUID p3 = insertPool(event.getId(), "ALL", "ALL", 10, 3, true, false, null);
+
+        List<StudentIdentity> racers = createStudents("c5_iso", k49Class1Id, 12);
+        List<AttemptOutcome> outcomes = runConcurrentRegistrations(event.getId(), racers, null, 12);
+
+        assertThat(outcomes).hasSize(12);
+        assertThat(outcomes).allSatisfy(o -> {
+            assertThat(o.httpStatus()).isEqualTo(201);
+            assertThat(o.alreadyRegistered()).isFalse();
+            assertThat(o.poolId()).isEqualTo(p1);
+            assertThat(o.errorCode()).isNull();
+        });
+
+        List<AttemptOutcome> registered = outcomes.stream()
+                .filter(o -> "REGISTERED".equals(o.status()))
+                .toList();
+        List<AttemptOutcome> waitlisted = outcomes.stream()
+                .filter(o -> "WAITING_LIST".equals(o.status()))
+                .toList();
+
+        assertThat(registered).hasSize(2);
+        assertThat(waitlisted).hasSize(10);
+        assertThat(waitlisted.stream().map(AttemptOutcome::waitOrder).toList())
+                .containsExactlyInAnyOrderElementsOf(LongStream.rangeClosed(1, 10).boxed().toList());
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(2);
+        assertThat(queryPoolUsed(p2)).isEqualTo(0);
+        assertThat(queryPoolUsed(p3)).isEqualTo(0);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(2);
+        assertThat(queryEventNextWaitOrder(event.getId())).isEqualTo(10L);
+    }
+
+    @Test
+    @DisplayName("C5.2: Race hỗn hợp: K49CNTT1 mandatory dừng tại P1 trong khi K49CNTT2 được overflow P2 -> P3")
+    void c5_mixedConcurrentRaceMandatoryStopsWhileOverflowClassBorrows() throws Exception {
+        Event event = createPublishedEvent("C5 Mixed Mandatory And Overflow Race", 6, Set.of(k49Class1Id, k49Class2Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 2, 1, false, true, null);
+        UUID p2 = insertPool(event.getId(), "KHOA", "Khoa Công nghệ Thông tin", 2, 2, true, false, null);
+        UUID p3 = insertPool(event.getId(), "ALL", "ALL", 2, 3, true, false, null);
+
+        List<StudentIdentity> class1Racers = createStudents("c5_m1", k49Class1Id, 6);
+        List<StudentIdentity> class2Racers = createStudents("c5_m2", k49Class2Id, 6);
+        List<StudentIdentity> interleaved = new ArrayList<>(12);
+        for (int i = 0; i < 6; i++) {
+            interleaved.add(class1Racers.get(i));
+            interleaved.add(class2Racers.get(i));
+        }
+
+        List<AttemptOutcome> outcomes = runConcurrentRegistrations(event.getId(), interleaved, null, 12);
+
+        assertThat(outcomes).hasSize(12);
+        assertThat(outcomes).allSatisfy(o -> {
+            assertThat(o.httpStatus()).isEqualTo(201);
+            assertThat(o.alreadyRegistered()).isFalse();
+            assertThat(o.errorCode()).isNull();
+        });
+
+        List<AttemptOutcome> class1Outcomes = outcomes.stream()
+                .filter(o -> k49Class1Id.equals(o.student().classId()))
+                .toList();
+        List<AttemptOutcome> class2Outcomes = outcomes.stream()
+                .filter(o -> k49Class2Id.equals(o.student().classId()))
+                .toList();
+
+        assertThat(class1Outcomes).hasSize(6);
+        assertThat(class1Outcomes).allSatisfy(o -> assertThat(o.poolId()).isEqualTo(p1));
+        assertThat(class1Outcomes.stream().filter(o -> "REGISTERED".equals(o.status())).count()).isEqualTo(2);
+        assertThat(class1Outcomes.stream().filter(o -> "WAITING_LIST".equals(o.status())).count()).isEqualTo(4);
+
+        assertThat(class2Outcomes).hasSize(6);
+        assertThat(class2Outcomes.stream()
+                .filter(o -> "REGISTERED".equals(o.status()) && p2.equals(o.poolId())).count()).isEqualTo(2);
+        assertThat(class2Outcomes.stream()
+                .filter(o -> "REGISTERED".equals(o.status()) && p3.equals(o.poolId())).count()).isEqualTo(2);
+        assertThat(class2Outcomes.stream()
+                .filter(o -> "WAITING_LIST".equals(o.status()) && p2.equals(o.poolId())).count()).isEqualTo(2);
+
+        List<AttemptOutcome> allWaitlisted = outcomes.stream()
+                .filter(o -> "WAITING_LIST".equals(o.status()))
+                .toList();
+        assertThat(allWaitlisted).hasSize(6);
+        assertThat(allWaitlisted.stream().map(AttemptOutcome::waitOrder).toList())
+                .containsExactlyInAnyOrderElementsOf(LongStream.rangeClosed(1, 6).boxed().toList());
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(2);
+        assertThat(queryPoolUsed(p2)).isEqualTo(2);
+        assertThat(queryPoolUsed(p3)).isEqualTo(2);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(6);
+        assertThat(queryEventNextWaitOrder(event.getId())).isEqualTo(6L);
+    }
 }
