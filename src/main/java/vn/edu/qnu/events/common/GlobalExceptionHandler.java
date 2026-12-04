@@ -207,15 +207,33 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ApiError> handleMaxUploadSizeExceeded(MaxUploadSizeExceededException ex, HttpServletRequest request) {
         String traceId = resolveTraceId(request);
-        log.warn("Upload size exceeded (traceId: {}): {}", traceId, ex.getMessage());
+        String requestUri = request != null ? request.getRequestURI() : null;
+        log.warn("Upload size exceeded (traceId: {}, uri: {}): {}", traceId, requestUri, ex.getMessage());
+
+        if (isEvidenceUploadPath(requestUri)) {
+            ApiError error = new ApiError(
+                    ErrorCode.INVALID_EVIDENCE_FILE.name(),
+                    ErrorCode.INVALID_EVIDENCE_FILE.getDefaultMessage(),
+                    Map.of(),
+                    traceId,
+                    Instant.now(clock)
+            );
+            return ResponseEntity.status(ErrorCode.INVALID_EVIDENCE_FILE.getHttpStatus()).body(error);
+        }
+
         ApiError error = new ApiError(
-                ErrorCode.INVALID_EVIDENCE_FILE.name(),
-                ErrorCode.INVALID_EVIDENCE_FILE.getDefaultMessage(),
+                ErrorCode.VALIDATION_FAILED.name(),
+                "Kích thước tệp tải lên vượt quá giới hạn cho phép.",
                 Map.of(),
                 traceId,
                 Instant.now(clock)
         );
-        return ResponseEntity.status(ErrorCode.INVALID_EVIDENCE_FILE.getHttpStatus()).body(error);
+        return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.getHttpStatus()).body(error);
+    }
+
+    private static boolean isEvidenceUploadPath(String requestUri) {
+        return requestUri != null
+                && requestUri.matches("^/api/v1/events/[^/]+/attendance/(evidence|proxy)/?$");
     }
 
     @ExceptionHandler({MissingServletRequestPartException.class, MultipartException.class})

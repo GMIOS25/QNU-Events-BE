@@ -111,15 +111,29 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    @DisplayName("MaxUploadSizeExceededException -> 422 INVALID_EVIDENCE_FILE")
-    void handleMaxUploadSizeExceededReturns422() {
+    @DisplayName("MaxUploadSizeExceededException trên /attendance/evidence -> 422 INVALID_EVIDENCE_FILE")
+    void handleMaxUploadSizeExceededReturns422ForEvidencePath() {
         MaxUploadSizeExceededException ex = new MaxUploadSizeExceededException(10L * 1024 * 1024);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/evidence");
 
-        ResponseEntity<ApiError> response = handler.handleMaxUploadSizeExceeded(ex, new MockHttpServletRequest());
+        ResponseEntity<ApiError> response = handler.handleMaxUploadSizeExceeded(ex, request);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().code()).isEqualTo("INVALID_EVIDENCE_FILE");
+    }
+
+    @Test
+    @DisplayName("MaxUploadSizeExceededException trên endpoint multipart khác -> 400 VALIDATION_FAILED (không gắn cứng INVALID_EVIDENCE_FILE)")
+    void handleMaxUploadSizeExceededReturns400ForOtherMultipartPaths() {
+        MaxUploadSizeExceededException ex = new MaxUploadSizeExceededException(10L * 1024 * 1024);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/admin/students/import");
+
+        ResponseEntity<ApiError> response = handler.handleMaxUploadSizeExceeded(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("VALIDATION_FAILED");
     }
 
     @Test
