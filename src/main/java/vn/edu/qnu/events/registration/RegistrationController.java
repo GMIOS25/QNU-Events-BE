@@ -1,12 +1,15 @@
 package vn.edu.qnu.events.registration;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import vn.edu.qnu.events.common.GlobalExceptionHandler;
 
 import java.util.UUID;
 
@@ -21,8 +24,13 @@ public class RegistrationController {
     }
 
     @PostMapping
-    public ResponseEntity<RegistrationResponse> register(@PathVariable("id") UUID id) {
-        RegistrationResponse response = registrationService.register(id);
+    public ResponseEntity<RegistrationResponse> register(
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            HttpServletRequest httpRequest
+    ) {
+        String traceId = GlobalExceptionHandler.resolveTraceId(httpRequest);
+        RegistrationResponse response = registrationService.register(id, idempotencyKey, traceId);
         if (response.alreadyRegistered()) {
             return ResponseEntity.ok(response);
         }
@@ -35,4 +43,3 @@ public class RegistrationController {
         return ResponseEntity.ok(response);
     }
 }
-
