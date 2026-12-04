@@ -751,7 +751,7 @@ class RegistrationIT {
                 .andExpect(jsonPath("$.id").value(regId1))
                 .andExpect(jsonPath("$.alreadyRegistered").value(true));
 
-        // 4. Giả lập đã hủy (CANCELLED) + xóa cache để test fallback audit_logs
+        // 4. Giả lập đã hủy (CANCELLED) khi cache còn NÓNG -> warm cache phải trả CANCELLED (không trả REGISTERED cũ)
         jdbcTemplate.update(
                 "UPDATE registrations SET status = 'CANCELLED' WHERE id = :id",
                 new MapSqlParameterSource().addValue("id", UUID.fromString(regId1), Types.OTHER)
@@ -760,6 +760,16 @@ class RegistrationIT {
                 "UPDATE events SET registered_count = 0 WHERE id = :id",
                 new MapSqlParameterSource().addValue("id", event.getId(), Types.OTHER)
         );
+
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", key1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(regId1))
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.alreadyRegistered").value(true));
+
+        // Xóa cache để test fallback audit_logs
         idempotencyCache.clear();
 
         // Retry gói tin cũ với K1 -> vẫn replay 200 alreadyRegistered=true, không tạo dòng mới!
@@ -877,5 +887,71 @@ class RegistrationIT {
         assertThat(rejectedLogs.get(0).getOutcome()).isEqualTo("REJECTED");
         assertThat(rejectedLogs.get(0).getReasonCode()).isEqualTo("NOT_IN_AUDIENCE");
         assertThat(rejectedLogs.get(0).getTargetId()).isEqualTo(event.getId().toString());
+    }
+
+    @Test
+    @DisplayName("19. Warm cache replay: làm mới NO_SHOW từ DB và giữ nguyên kiểm tra precondition (closedEarly, CANCELLED, LOCKED)")
+    void warmCacheReplayRefreshesNoShowAndEnforcesPreconditions() throws Exception {
+        StudentIdentity student = createStudentIdentity("warm_pre_" + UUID.randomUUID().toString().substring(0, 6), k49Class1Id);
+        Event event = createPublishedEvent("Sự kiện Warm Cache Preconditions", 5, null, Set.of(k49Class1Id));
+        String key = "idem-warm-" + UUID.randomUUID();
+
+        MvcResult created = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student.token())
+                        .header("Idempotency-Key", key))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andReturn();
+        UUID regId = UUID.fromString(objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asText());
+
+        // Chuyển sang NO_SHOW khi cache còn nóng -> warm replay phải trả NO_SHOW
+        jdbcTemplate.update(
+                "UPDATE registrations SET status = 'NO_SHOW' WHERE id = :id",
+                new MapSqlParameterSource().addValue("id", regId, Types.OTHER)
+        );
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student.token())
+                        .header("Idempotency-Key", key))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(regId.toString()))
+                .andExpect(jsonPath("$.status").value("NO_SHOW"))
+                .andExpect(jsonPath("$.alreadyRegistered").value(true));
+
+        // Đóng đăng ký sớm khi cache còn nóng -> 409 REGISTRATION_CLOSED
+        jdbcTemplate.update(
+                "UPDATE events SET registration_closed_early = true WHERE id = :id",
+                new MapSqlParameterSource().addValue("id", event.getId(), Types.OTHER)
+        );
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student.token())
+                        .header("Idempotency-Key", key))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REGISTRATION_CLOSED"));
+
+        // Sự kiện bị hủy khi cache còn nóng -> 409 EVENT_NOT_PUBLISHED
+        jdbcTemplate.update(
+                "UPDATE events SET registration_closed_early = false, status = 'CANCELLED' WHERE id = :id",
+                new MapSqlParameterSource().addValue("id", event.getId(), Types.OTHER)
+        );
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student.token())
+                        .header("Idempotency-Key", key))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EVENT_NOT_PUBLISHED"));
+
+        // Khôi phục PUBLISHED nhưng khóa tài khoản SV khi cache còn nóng -> 403 FORBIDDEN
+        jdbcTemplate.update(
+                "UPDATE events SET status = 'PUBLISHED' WHERE id = :id",
+                new MapSqlParameterSource().addValue("id", event.getId(), Types.OTHER)
+        );
+        jdbcTemplate.update(
+                "UPDATE app_user SET status = 'LOCKED' WHERE id = :id",
+                new MapSqlParameterSource().addValue("id", student.userId(), Types.OTHER)
+        );
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student.token())
+                        .header("Idempotency-Key", key))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 }

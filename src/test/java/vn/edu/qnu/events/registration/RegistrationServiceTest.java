@@ -491,4 +491,197 @@ class RegistrationServiceTest {
         verify(allocationStore, never()).insertRegistration(any(), any(), any(), any(), any(), any(), anyLong(), any());
         verify(auditService, never()).record(any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
+
+    @Test
+    @DisplayName("Warm cache replay luôn đọc mới từ DB cho mọi trạng thái (CANCELLED, NO_SHOW, WAITING_LIST, promoted) và không mở write TX")
+    void warmCacheReplayRefreshesStatusFromDatabaseWithoutWriteTransaction() {
+        UUID poolId = UUID.randomUUID();
+        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        RegistrationResponse first = registrationService.register(eventId, "idem-warm-refresh", "t-init");
+        UUID regId = first.id();
+
+        // 1. CANCELLED
+        when(allocationStore.findRegistrationById(regId)).thenReturn(Optional.of(
+                new RegistrationRow(regId, eventId, studentId, RegistrationStatus.CANCELLED, poolId, null, null, now)
+        ));
+        lifecycleEvents.clear();
+        RegistrationResponse cancelledReplay = registrationService.register(eventId, "idem-warm-refresh", "t-cancel");
+        assertThat(cancelledReplay.status()).isEqualTo("CANCELLED");
+        assertThat(cancelledReplay.alreadyRegistered()).isTrue();
+        assertThat(lifecycleEvents).isEmpty();
+
+        // 2. NO_SHOW
+        when(allocationStore.findRegistrationById(regId)).thenReturn(Optional.of(
+                new RegistrationRow(regId, eventId, studentId, RegistrationStatus.NO_SHOW, poolId, null, null, now)
+        ));
+        lifecycleEvents.clear();
+        RegistrationResponse noShowReplay = registrationService.register(eventId, "idem-warm-refresh", "t-noshow");
+        assertThat(noShowReplay.status()).isEqualTo("NO_SHOW");
+        assertThat(noShowReplay.alreadyRegistered()).isTrue();
+        assertThat(lifecycleEvents).isEmpty();
+
+        // 3. WAITING_LIST (fresh waitPosition)
+        when(allocationStore.findRegistrationById(regId)).thenReturn(Optional.of(
+                new RegistrationRow(regId, eventId, studentId, RegistrationStatus.WAITING_LIST, poolId, now, 5L, now)
+        ));
+        when(allocationStore.computeWaitPosition(eventId, poolId, 5L)).thenReturn(2);
+        lifecycleEvents.clear();
+        RegistrationResponse waitReplay = registrationService.register(eventId, "idem-warm-refresh", "t-wait");
+        assertThat(waitReplay.status()).isEqualTo("WAITING_LIST");
+        assertThat(waitReplay.waitOrder()).isEqualTo(5L);
+        assertThat(waitReplay.waitPosition()).isEqualTo(2);
+        assertThat(waitReplay.alreadyRegistered()).isTrue();
+        assertThat(lifecycleEvents).isEmpty();
+
+        // 4. Promoted REGISTERED
+        when(allocationStore.findRegistrationById(regId)).thenReturn(Optional.of(
+                new RegistrationRow(regId, eventId, studentId, RegistrationStatus.REGISTERED, poolId, null, null, now)
+        ));
+        lifecycleEvents.clear();
+        RegistrationResponse promotedReplay = registrationService.register(eventId, "idem-warm-refresh", "t-promoted");
+        assertThat(promotedReplay.status()).isEqualTo("REGISTERED");
+        assertThat(promotedReplay.waitOrder()).isNull();
+        assertThat(promotedReplay.waitPosition()).isNull();
+        assertThat(promotedReplay.alreadyRegistered()).isTrue();
+        assertThat(lifecycleEvents).isEmpty();
+
+        verify(allocationStore, org.mockito.Mockito.times(1)).lockEventForRegistration(eventId);
+    }
+
+    @Test
+    @DisplayName("Warm cache replay: nếu dòng DB không còn tồn tại thì evict cache key và rơi xuống luồng đăng ký")
+    void warmCacheReplayEvictsMissingRowAndFallsThrough() {
+        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        RegistrationResponse first = registrationService.register(eventId, "idem-evict", "t-1");
+
+        when(allocationStore.findRegistrationById(first.id())).thenReturn(Optional.empty());
+        when(allocationStore.findRegistrationIdByIdempotencyKey(eventId, studentId, "idem-evict"))
+                .thenReturn(Optional.empty());
+
+        RegistrationResponse second = registrationService.register(eventId, "idem-evict", "t-2");
+        assertThat(second.alreadyRegistered()).isFalse();
+        assertThat(second.id()).isNotEqualTo(first.id());
+        verify(allocationStore, org.mockito.Mockito.times(2)).lockEventForRegistration(eventId);
+    }
+
+    @Test
+    @DisplayName("Warm cache replay kiểm tra đầy đủ precondition giống cold path (ACTIVE, PUBLISHED, closedEarly, deadline)")
+    void warmCacheReplayEnforcesIdenticalPreconditionsAsColdPath() {
+        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        RegistrationResponse first = registrationService.register(eventId, "idem-precond", "t-1");
+        when(allocationStore.findRegistrationById(first.id())).thenReturn(Optional.of(
+                new RegistrationRow(first.id(), eventId, studentId, RegistrationStatus.REGISTERED, null, null, null, now)
+        ));
+
+        // 1. User LOCKED -> 403 FORBIDDEN + audit, không gọi lockEventForRegistration lần 2
+        activeStudent.setStatus(UserStatus.LOCKED);
+        assertPreLockRejectedAuditOnKey("idem-precond", ErrorCode.FORBIDDEN, "t-locked");
+        activeStudent.setStatus(UserStatus.ACTIVE);
+
+        // 2. Event CANCELLED -> 409 EVENT_NOT_PUBLISHED
+        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
+                new EventPreconditionSnapshot(eventId, EventStatus.CANCELLED, now.plusSeconds(3600), false)
+        ));
+        assertPreLockRejectedAuditOnKey("idem-precond", ErrorCode.EVENT_NOT_PUBLISHED, "t-cancelled");
+
+        // 3. registrationClosedEarly -> 409 REGISTRATION_CLOSED
+        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
+                new EventPreconditionSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), true)
+        ));
+        assertPreLockRejectedAuditOnKey("idem-precond", ErrorCode.REGISTRATION_CLOSED, "t-closed-early");
+
+        // 4. Past deadline -> 409 REGISTRATION_CLOSED
+        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
+                new EventPreconditionSnapshot(eventId, EventStatus.PUBLISHED, now.minusSeconds(1), false)
+        ));
+        assertPreLockRejectedAuditOnKey("idem-precond", ErrorCode.REGISTRATION_CLOSED, "t-past-deadline");
+
+        verify(allocationStore, org.mockito.Mockito.times(1)).lockEventForRegistration(eventId);
+    }
+
+    private void assertPreLockRejectedAuditOnKey(String idempotencyKey, ErrorCode expectedCode, String traceId) {
+        lifecycleEvents.clear();
+        assertThatThrownBy(() -> registrationService.register(eventId, idempotencyKey, traceId))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getErrorCode())
+                .isEqualTo(expectedCode);
+        assertThat(lifecycleEvents).containsExactly(
+                "AUDIT:REGISTRATION_REJECTED:REJECTED:" + expectedCode.name() + ":" + traceId
+        );
+    }
+
+    @Test
+    @DisplayName("Pre-lock audit_logs fallback và findActiveRegistration không khóa FOR UPDATE và không mở write TX")
+    void preLockAuditFallbackAndActiveRegistrationAvoidEventRowLock() {
+        UUID auditRegId = UUID.randomUUID();
+        when(allocationStore.findRegistrationIdByIdempotencyKey(eventId, studentId, "idem-cold"))
+                .thenReturn(Optional.of(auditRegId));
+        when(allocationStore.findRegistrationById(auditRegId)).thenReturn(Optional.of(
+                new RegistrationRow(auditRegId, eventId, studentId, RegistrationStatus.REGISTERED, null, null, null, now)
+        ));
+
+        lifecycleEvents.clear();
+        RegistrationResponse auditReplay = registrationService.register(eventId, "idem-cold", "t-audit");
+        assertThat(auditReplay.id()).isEqualTo(auditRegId);
+        assertThat(auditReplay.alreadyRegistered()).isTrue();
+        assertThat(lifecycleEvents).isEmpty();
+        verify(allocationStore, never()).lockEventForRegistration(eventId);
+
+        UUID activeId = UUID.randomUUID();
+        when(allocationStore.findActiveRegistration(eventId, studentId)).thenReturn(Optional.of(
+                new RegistrationRow(activeId, eventId, studentId, RegistrationStatus.REGISTERED, null, null, null, now)
+        ));
+        lifecycleEvents.clear();
+        RegistrationResponse activeReplay = registrationService.register(eventId, null, "t-active");
+        assertThat(activeReplay.id()).isEqualTo(activeId);
+        assertThat(activeReplay.alreadyRegistered()).isTrue();
+        assertThat(lifecycleEvents).isEmpty();
+        verify(allocationStore, never()).lockEventForRegistration(eventId);
+    }
+
+    @Test
+    @DisplayName("allocateWithPools: khi incrementPoolUsed=0 và allowOverflow=true -> tiếp tục overflow sang pool kế tiếp")
+    void allocateWithPoolsOverflowsWhenIncrementPoolUsedReturnsZeroAndAllowOverflowTrue() {
+        UUID p1 = UUID.randomUUID();
+        UUID p2 = UUID.randomUUID();
+        when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
+                new EventPoolRow(p1, eventId, "KHOA", "CNTT", 1, 0, 1, true, false, null),
+                new EventPoolRow(p2, eventId, "ALL", "ALL", 5, 0, 2, true, false, null)
+        ));
+        when(allocationStore.incrementPoolUsed(p1)).thenReturn(0);
+        when(allocationStore.incrementPoolUsed(p2)).thenReturn(1);
+        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+
+        RegistrationResponse res = registrationService.register(eventId, null, "t-race-overflow");
+
+        assertThat(res.status()).isEqualTo("REGISTERED");
+        assertThat(res.poolId()).isEqualTo(p2);
+        verify(allocationStore).incrementPoolUsed(p1);
+        verify(allocationStore).incrementPoolUsed(p2);
+    }
+
+    @Test
+    @DisplayName("allocateWithPools: khi incrementPoolUsed=0 và allowOverflow=false -> gán đúng targetWaitlistPool, không nhảy sang pool sau")
+    void allocateWithPoolsAssignsNoOverflowPoolToWaitlistWhenIncrementPoolUsedReturnsZero() {
+        UUID p0 = UUID.randomUUID();
+        UUID p1 = UUID.randomUUID();
+        UUID p2 = UUID.randomUUID();
+        when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
+                new EventPoolRow(p0, eventId, "KHOI", "K49", 5, 5, 1, true, false, null),
+                new EventPoolRow(p1, eventId, "LOP", "K49CNTT1", 1, 0, 2, false, false, null),
+                new EventPoolRow(p2, eventId, "ALL", "ALL", 5, 0, 3, true, false, null)
+        ));
+        when(allocationStore.incrementPoolUsed(p1)).thenReturn(0);
+        when(allocationStore.allocateNextWaitOrder(eventId)).thenReturn(4L);
+        when(allocationStore.computeWaitPosition(eventId, p1, 4L)).thenReturn(1);
+
+        RegistrationResponse res = registrationService.register(eventId, null, "t-race-no-overflow");
+
+        assertThat(res.status()).isEqualTo("WAITING_LIST");
+        assertThat(res.poolId()).isEqualTo(p1);
+        assertThat(res.waitOrder()).isEqualTo(4L);
+        assertThat(res.waitPosition()).isEqualTo(1);
+        verify(allocationStore).incrementPoolUsed(p1);
+        verify(allocationStore, never()).incrementPoolUsed(p2);
+    }
 }
