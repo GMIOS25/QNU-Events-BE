@@ -49,9 +49,9 @@
 | `409` | `GPS_NOT_CONFIGURED` | Sprint 2+ | `false` | Sự kiện chưa được cấu hình tọa độ GPS để điểm danh (`QE-55`) |
 | `409` | `ALREADY_CHECKED_IN` | Sprint 1+ | `false` | Sinh viên đã có bản ghi `attendances.status = 'ACCEPTED'` |
 | `409` | `ATTEMPT_LIMIT_REACHED` | Sprint 1+ | `false` | Đã tiêu tốn hết 3 lượt thất bại (`counted = true`) trên các kênh tự động; lần thử thứ 4+ trả `409` với `counted = false` (**thay thế `429 Too Many Requests`** trong `SRS UC015 5a`) |
-| `409` | `APPEAL_NOT_ELIGIBLE` | Sprint 2 | `false` | Không đủ điều kiện nộp khiếu nại theo `category` (chưa đóng điểm danh, không có minh chứng bị từ chối, không ở `NO_SHOW`…); `details: { category, reason }` (`QE-59`, `A-REV-06`) — *chờ A0 bổ sung vào `ErrorCode.java`* |
-| `409` | `APPEAL_WINDOW_CLOSED` | Sprint 2 | `false` | Quá hạn nộp Vòng 1 (5 ngày từ `T0`), Vòng 2 (3 ngày từ kết quả Vòng 1) hoặc trần 30 ngày từ `T0`; `details: { round, deadlineAt }` (`QE-59`, `A-REV-06`) — *chờ A0 bổ sung vào `ErrorCode.java`* |
-| `409` | `APPEAL_ALREADY_SUBMITTED` | Sprint 2 | `false` | Đã có đơn khiếu nại ở vòng này cho cùng sự kiện (`UNIQUE (event_id, student_id, round)`); `details: { appealId, round }` (`QE-59`, `A-REV-06`) — *chờ A0 bổ sung vào `ErrorCode.java`* |
+| `409` | `APPEAL_NOT_ELIGIBLE` | Sprint 2 | `false` | Không đủ điều kiện nộp khiếu nại theo `category` (chưa đóng điểm danh, không có minh chứng bị từ chối, không ở `NO_SHOW`…); `details: { category, reason }` (`QE-59`, `A-REV-06`) |
+| `409` | `APPEAL_WINDOW_CLOSED` | Sprint 2 | `false` | Quá hạn nộp Vòng 1 (5 ngày từ `T0`), Vòng 2 (3 ngày từ kết quả Vòng 1) hoặc trần 30 ngày từ `T0`; `details: { round, deadlineAt }` (`QE-59`, `A-REV-06`) |
+| `409` | `APPEAL_ALREADY_SUBMITTED` | Sprint 2 | `false` | Đã có đơn khiếu nại ở vòng này cho cùng sự kiện (`UNIQUE (event_id, student_id, round)`); `details: { appealId, round }` (`QE-59`, `A-REV-06`) |
 | `422` | `QR_MALFORMED` | Sprint 1+ | `true` | Token QR sai cấu trúc 4 phần |
 | `422` | `QR_BAD_SIGNATURE` | Sprint 1+ | `true` | Chữ ký HMAC-SHA256 của mã QR không hợp lệ |
 | `422` | `QR_WRONG_EVENT` | Sprint 1+ | `true` | Token QR không thuộc về `eventId` đang điểm danh |

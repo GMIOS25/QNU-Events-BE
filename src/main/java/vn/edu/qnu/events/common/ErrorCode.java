@@ -36,6 +36,9 @@ public enum ErrorCode {
     GPS_NOT_CONFIGURED(HttpStatus.CONFLICT, "Sự kiện chưa được cấu hình tọa độ GPS để điểm danh."),
     ALREADY_CHECKED_IN(HttpStatus.CONFLICT, "Bạn đã điểm danh sự kiện này rồi."),
     ATTEMPT_LIMIT_REACHED(HttpStatus.CONFLICT, "Bạn đã vượt quá số lần thử điểm danh cho phép."),
+    APPEAL_NOT_ELIGIBLE(HttpStatus.CONFLICT, "Không đủ điều kiện nộp đơn khiếu nại cho sự kiện này."),
+    APPEAL_WINDOW_CLOSED(HttpStatus.CONFLICT, "Đã quá thời hạn nộp đơn khiếu nại."),
+    APPEAL_ALREADY_SUBMITTED(HttpStatus.CONFLICT, "Bạn đã nộp đơn khiếu nại ở vòng này cho sự kiện này."),
 
     // 422 Unprocessable Entity
     QR_MALFORMED(HttpStatus.UNPROCESSABLE_ENTITY, "Mã QR không đúng định dạng."),
