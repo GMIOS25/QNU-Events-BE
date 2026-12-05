@@ -129,6 +129,10 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/attendance/me").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/me/history").hasRole("STUDENT");
 
+                    // Evidence file proxy: per-request scope check in EvidenceFileService (QE-24 / QE-161)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/review/evidences/{id}/file")
+                            .hasAnyRole("STUDENT", "CLASS_REPRESENTATIVE", "CVHT", "EVENT_OWNER");
+
                     // Deny all other requests
                     requests.anyRequest().denyAll();
                 });
