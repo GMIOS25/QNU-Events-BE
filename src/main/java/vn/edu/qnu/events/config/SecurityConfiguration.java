@@ -117,7 +117,15 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/preview").hasRole("EVENT_OWNER");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/publish").hasRole("EVENT_OWNER");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/qr").hasRole("EVENT_OWNER");
-                    requests.requestMatchers(HttpMethod.GET, "/api/v1/classes").hasRole("EVENT_OWNER");
+                    // SYSTEM_ADMIN cũng cần danh sách lớp cho màn phân công BCS/CVHT
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/classes").hasAnyRole("EVENT_OWNER", "SYSTEM_ADMIN");
+
+                    // Class assignments for BCS / CVHT: SYSTEM_ADMIN
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/class-assignments").hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/admin/class-assignments/bcs", "/api/v1/admin/class-assignments/advisor")
+                            .hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.DELETE, "/api/v1/admin/class-assignments/bcs/{id}", "/api/v1/admin/class-assignments/advisor/{id}")
+                            .hasRole("SYSTEM_ADMIN");
 
                     // Student registration & attendance: STUDENT
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/registrations").hasRole("STUDENT");
@@ -133,6 +141,20 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/review/evidences").hasRole("CLASS_REPRESENTATIVE");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/review/evidences/{id}/approve").hasRole("CLASS_REPRESENTATIVE");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/review/evidences/{id}/reject").hasRole("CLASS_REPRESENTATIVE");
+                    // Evidence file proxy: per-request scope check in EvidenceFileService (QE-24 / QE-161)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/review/evidences/{id}/file")
+                            .hasAnyRole("STUDENT", "CLASS_REPRESENTATIVE", "CVHT", "EVENT_OWNER");
+
+                    // Student appeals: round 1, round 2 escalation & own list (QE-59 / QE-155)
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/appeals").hasRole("STUDENT");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/appeals/{id}/escalate").hasRole("STUDENT");
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/me/appeals").hasRole("STUDENT");
+
+                    // Appeal review queues & decisions: CVHT round 1, EVENT_OWNER round 2 / NO_SHOW_WAIVER (QE-60 / QE-158)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/advisor/appeals").hasRole("CVHT");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/advisor/appeals/{id}/decide").hasRole("CVHT");
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/owner/appeals").hasRole("EVENT_OWNER");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/owner/appeals/{id}/decide").hasRole("EVENT_OWNER");
 
                     // Deny all other requests
                     requests.anyRequest().denyAll();
