@@ -51,7 +51,8 @@ class EventServiceAndValidatorTest {
                 mock(AuditService.class),
                 Clock.fixed(Instant.parse("2026-11-24T12:00:00Z"), ZoneOffset.UTC),
                 mock(RegistrationRepository.class),
-                orgClassRepository
+                orgClassRepository,
+                mock(EventPoolRepository.class)
         );
     }
 
@@ -309,6 +310,7 @@ class EventServiceAndValidatorTest {
                 Clock.fixed(Instant.parse("2026-11-24T12:00:00Z"), ZoneOffset.UTC),
                 mock(RegistrationRepository.class),
                 orgClassRepository,
+                mock(EventPoolRepository.class),
                 configuredRadius
         );
         UUID ownerId = UUID.randomUUID();
@@ -563,7 +565,7 @@ class EventServiceAndValidatorTest {
         EventService configuredService = new EventService(
                 eventRepository, eventValidator, mock(AuditService.class),
                 Clock.fixed(now, ZoneOffset.UTC), mock(RegistrationRepository.class), orgClassRepository,
-                50, 15, 4
+                mock(EventPoolRepository.class), 50, 15, 4
         );
         EventDetail customDetail = configuredService.create(upsert);
         assertThat(customDetail.qrRotationSeconds()).isEqualTo(15);
@@ -572,7 +574,7 @@ class EventServiceAndValidatorTest {
         EventService invalidConfigService = new EventService(
                 eventRepository, eventValidator, mock(AuditService.class),
                 Clock.fixed(now, ZoneOffset.UTC), mock(RegistrationRepository.class), orgClassRepository,
-                50, 2, 99
+                mock(EventPoolRepository.class), 50, 2, 99
         );
         EventDetail fallbackDetail = invalidConfigService.create(upsert);
         assertThat(fallbackDetail.qrRotationSeconds()).isEqualTo(10);
@@ -613,7 +615,8 @@ class EventServiceAndValidatorTest {
                 start, start.plusSeconds(3600),
                 start.minusSeconds(3600), start.minusSeconds(600), attClose,
                 AttendanceMethod.EVIDENCE, 50, Set.of(classId), "Workshop", 5, null,
-                null, null, null, attClose.minusSeconds(1)
+                null, null, null, attClose.minusSeconds(1),
+                null, null, null, null, null, null
         );
 
         assertThatThrownBy(() -> eventValidator.validate(invalid))
@@ -654,7 +657,8 @@ class EventServiceAndValidatorTest {
                 now.plusSeconds(7200), now.plusSeconds(14400),
                 now.plusSeconds(3600), now.plusSeconds(7000), attClose,
                 AttendanceMethod.EVIDENCE, 50, Set.of(classId), "Workshop", 5, null,
-                null, null, null, initialDeadline
+                null, null, null, initialDeadline,
+                null, null, null, null, null, null
         );
         EventDetail created = eventService.create(createReq);
         assertThat(created.evidenceDeadline()).isEqualTo(initialDeadline);
@@ -674,7 +678,8 @@ class EventServiceAndValidatorTest {
                 now.plusSeconds(7200), now.plusSeconds(14400),
                 now.plusSeconds(3600), now.plusSeconds(7000), attClose,
                 AttendanceMethod.EVIDENCE, 50, Set.of(classId), "Workshop", 5, 0,
-                null, null, null, updatedDeadline
+                null, null, null, updatedDeadline,
+                null, null, null, null, null, null
         );
         EventDetail updated = eventService.update(created.id(), updateReq);
         assertThat(updated.evidenceDeadline()).isEqualTo(updatedDeadline);

@@ -37,7 +37,13 @@ public record EventDetail(
         Double gpsLat,
         Double gpsLng,
         Integer allowedRadiusMeters,
-        Instant evidenceDeadline
+        Instant evidenceDeadline,
+        String bannerUrl,
+        String organizerUnit,
+        String participationConditions,
+        String participationFee,
+        boolean allowOfflineSync,
+        List<EventPoolResponse> pools
 ) {
     public EventDetail(
             UUID id,
@@ -79,7 +85,8 @@ public record EventDetail(
                 registrationOpen, attendanceOpen, myRegistrationStatus, status,
                 activityType, activityPoints, ownerId, audienceClassIds, version,
                 previewedVersion, publishedAt, audienceClasses, eligible,
-                gpsLat, gpsLng, allowedRadiusMeters, null
+                gpsLat, gpsLng, allowedRadiusMeters,
+                null, null, null, null, null, true, List.of()
         );
     }
 
@@ -120,7 +127,7 @@ public record EventDetail(
                 registrationOpen, attendanceOpen, myRegistrationStatus, status,
                 activityType, activityPoints, ownerId, audienceClassIds, version,
                 previewedVersion, publishedAt, audienceClasses, eligible,
-                null, null, null, null
+                null, null, null, null, null, null, null, null, true, List.of()
         );
     }
 
