@@ -160,7 +160,7 @@ interface AppealDto {
 
 | `category` | Điều kiện (server kiểm tra) | `T0` |
 |---|---|---|
-| `EVIDENCE_REJECTED` | Có minh chứng bị BCS từ chối; `attendanceId` **bắt buộc** và phải thuộc đúng SV + sự kiện | `reviewed_at` của minh chứng |
+| `EVIDENCE_REJECTED` | Có minh chứng bị BCS từ chối; `attendanceId` **bắt buộc** và phải thuộc đúng SV + sự kiện (FE lấy từ `HistoryItem.attendanceId` khi `evidenceStatus = "REJECTED"`) | `reviewed_at` của minh chứng |
 | `ATTENDANCE_MISSING`, `GPS_OR_QR_ERROR`, `OTHER` | Đăng ký `REGISTERED` hoặc `NO_SHOW` (job No-show chạy sau mốc `MAX(attendanceCloseAt + 24h, COALESCE(evidenceDeadline, attendanceCloseAt))`, có thể rơi vào trong cửa sổ 5 ngày); `now > attendanceCloseAt`; chưa có điểm danh `ACCEPTED` | `attendanceCloseAt` |
 | `NO_SHOW_WAIVER` | Đăng ký ở trạng thái `NO_SHOW` | `events.noshow_processed_at` (thời điểm job chốt `NO_SHOW`; `NULL` → `409 APPEAL_NOT_ELIGIBLE`) |
 
