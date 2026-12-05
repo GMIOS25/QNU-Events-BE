@@ -14,6 +14,8 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.edu.qnu.events.audit.AuditService;
+import vn.edu.qnu.events.auth.AppUser;
+import vn.edu.qnu.events.auth.AppUserRepository;
 import vn.edu.qnu.events.common.ApiError;
 import vn.edu.qnu.events.common.ApiException;
 import vn.edu.qnu.events.common.CurrentUser;
@@ -57,7 +59,10 @@ public class AttendanceService {
     private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 100;
     private static final long DEFAULT_EVIDENCE_WINDOW_HOURS = 24L;
     private static final String IDEMPOTENCY_PAYLOAD_MISMATCH = "IDEMPOTENCY_PAYLOAD_MISMATCH";
+    static final String SELF_PROXY_NOT_ALLOWED = "SELF_PROXY_NOT_ALLOWED";
     static final String SUPERSEDED_BY_ACCEPTED = "SUPERSEDED_BY_ACCEPTED";
+    static final String TARGET_OUT_OF_SCOPE_MESSAGE =
+            "Không tìm thấy sinh viên đã đăng ký chính thức cho sự kiện này.";
 
     private final EventRepository eventRepository;
     private final RegistrationRepository registrationRepository;
@@ -69,6 +74,7 @@ public class AttendanceService {
     private final AttendanceEvidenceRepository evidenceRepository;
     private final EvidenceFileValidator evidenceFileValidator;
     private final EvidenceStoragePort evidenceStoragePort;
+    private final AppUserRepository appUserRepository;
     private final AuditService auditService;
     private final Clock clock;
     private final ObjectMapper objectMapper = new ObjectMapper()
@@ -108,7 +114,6 @@ public class AttendanceService {
         );
     }
 
-    @Autowired
     public AttendanceService(
             EventRepository eventRepository,
             RegistrationRepository registrationRepository,
@@ -125,6 +130,43 @@ public class AttendanceService {
             EntityManager entityManager,
             PlatformTransactionManager transactionManager
     ) {
+        this(
+                eventRepository,
+                registrationRepository,
+                attendanceRepository,
+                attemptRepository,
+                attemptService,
+                qrTokenService,
+                gpsVerificationService,
+                evidenceRepository,
+                evidenceFileValidator,
+                evidenceStoragePort,
+                null,
+                auditService,
+                clock,
+                entityManager,
+                transactionManager
+        );
+    }
+
+    @Autowired
+    public AttendanceService(
+            EventRepository eventRepository,
+            RegistrationRepository registrationRepository,
+            AttendanceRepository attendanceRepository,
+            AttendanceAttemptRepository attemptRepository,
+            AttendanceAttemptService attemptService,
+            QrTokenService qrTokenService,
+            GpsVerificationService gpsVerificationService,
+            AttendanceEvidenceRepository evidenceRepository,
+            EvidenceFileValidator evidenceFileValidator,
+            EvidenceStoragePort evidenceStoragePort,
+            AppUserRepository appUserRepository,
+            AuditService auditService,
+            Clock clock,
+            EntityManager entityManager,
+            PlatformTransactionManager transactionManager
+    ) {
         this.eventRepository = eventRepository;
         this.registrationRepository = registrationRepository;
         this.attendanceRepository = attendanceRepository;
@@ -135,6 +177,7 @@ public class AttendanceService {
         this.evidenceRepository = evidenceRepository;
         this.evidenceFileValidator = evidenceFileValidator != null ? evidenceFileValidator : new EvidenceFileValidator();
         this.evidenceStoragePort = evidenceStoragePort;
+        this.appUserRepository = appUserRepository;
         this.auditService = auditService;
         this.clock = clock;
         this.entityManager = entityManager;
@@ -224,7 +267,8 @@ public class AttendanceService {
                     remainingAttempts > 0,
                     pendingEvidence.map(AttendanceEvidence::getId).orElse(null),
                     pendingEvidence.map(AttendanceEvidence::getCreatedAt).orElse(pendingAtt.getRecordedAt()),
-                    null
+                    null,
+                    pendingEvidence.map(AttendanceEvidence::isProxy).orElse(null)
             );
         }
 
@@ -246,7 +290,8 @@ public class AttendanceService {
                         remainingAttempts > 0,
                         rejectedEvidence.map(AttendanceEvidence::getId).orElse(null),
                         rejectedEvidence.map(AttendanceEvidence::getCreatedAt).orElse(rejectedAtt.getRecordedAt()),
-                        reason
+                        reason,
+                        rejectedEvidence.map(AttendanceEvidence::isProxy).orElse(null)
                 );
             }
         }
@@ -505,6 +550,371 @@ public class AttendanceService {
         recordAuditOutsideTransaction(execution.audit());
         return execution.result();
     }
+
+    public CheckInResult checkInWithProxyEvidence(
+            UUID eventId,
+            String idempotencyKey,
+            String rawTargetStudentId,
+            String rawStudentCode,
+            byte[] fileBytes,
+            String traceId
+    ) {
+        return checkInWithProxyEvidence(
+                eventId, idempotencyKey, rawTargetStudentId, rawStudentCode, null, fileBytes, traceId
+        );
+    }
+
+    public CheckInResult checkInWithProxyEvidence(
+            UUID eventId,
+            String idempotencyKey,
+            String rawTargetStudentId,
+            String rawStudentCode,
+            String rawReason,
+            byte[] fileBytes,
+            String traceId
+    ) {
+        CurrentUser currentUser = CurrentUserProvider.require();
+        if (!currentUser.hasRole("STUDENT")) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+        validateIdempotencyKey(idempotencyKey);
+
+        if (rawReason != null && !rawReason.isBlank()) {
+            throw new ApiException(
+                    ErrorCode.VALIDATION_FAILED,
+                    "Trường reason không được hỗ trợ cho điểm danh hộ trong phiên bản hiện tại.",
+                    Map.of("fields", Map.of("reason", "Trường reason không được lưu và không được chấp nhận ở phiên bản hiện tại."))
+            );
+        }
+
+        if (evidenceRepository == null || evidenceStoragePort == null || appUserRepository == null) {
+            throw new ApiException(ErrorCode.INTERNAL_ERROR, "Hệ thống lưu trữ minh chứng hộ chưa được cấu hình.");
+        }
+
+        // Bước 1: Kiểm tra cú pháp đầu vào trước (chưa tra cứu bảng người dùng để chống dò MSSV)
+        ParsedProxyTargetInput targetInput = parseProxyTargetInput(rawTargetStudentId, rawStudentCode);
+
+        // Bước 2: Kiểm tra sự kiện và quyền tham gia (REGISTERED) của người nộp TRƯỚC KHI tra cứu MSSV mục tiêu
+        UUID submitterId = currentUser.userId();
+        Event preCheckEvent = eventRepository.findById(eventId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        if (preCheckEvent.getStatus() != EventStatus.PUBLISHED) {
+            throw new ApiException(ErrorCode.EVENT_NOT_PUBLISHED);
+        }
+        boolean submitterPreRegistered = registrationRepository.findActiveByEventAndStudent(eventId, submitterId)
+                .map(registration -> registration.getStatus() == RegistrationStatus.REGISTERED)
+                .orElse(false);
+        if (!submitterPreRegistered) {
+            throw new ApiException(
+                    ErrorCode.NOT_REGISTERED,
+                    "Bạn chưa có suất đăng ký chính thức cho sự kiện này nên không thể điểm danh hộ.",
+                    Map.of("reason", "SUBMITTER_NOT_REGISTERED")
+            );
+        }
+
+        // Bước 3: Tra cứu sinh viên mục tiêu và thống nhất lỗi 404 cho mọi mục tiêu ngoài phạm vi sự kiện
+        String method = "PROXY_EVIDENCE";
+        AppUser targetStudent = resolveProxyTargetStudent(eventId, submitterId, targetInput);
+        UUID targetStudentId = targetStudent.getId();
+        String payloadHash = computeProxyEvidencePayloadHash(targetStudentId, fileBytes);
+
+        Optional<AttendanceAttempt> fastCached = findCachedAttempt(eventId, submitterId, idempotencyKey);
+        if (fastCached.isPresent()) {
+            return cachedResult(fastCached.get(), method, payloadHash, true);
+        }
+
+        EvidenceFileValidator.ValidationResult fileValidation = evidenceFileValidator.validate(fileBytes);
+        UUID evidenceId = UUID.randomUUID();
+        AtomicReference<String> writtenStorageKey = new AtomicReference<>(null);
+        AtomicBoolean shouldCleanupWrittenFile = new AtomicBoolean(false);
+
+        if (fileValidation.valid()) {
+            Instant preCheckNow = Instant.now(clock);
+            if (canPreWriteProxyEvidence(preCheckEvent, targetStudentId, preCheckNow)) {
+                String candidateKey = evidenceFileValidator.generateStorageKey(evidenceId, fileValidation.extension());
+                evidenceStoragePort.put(candidateKey, fileBytes);
+                writtenStorageKey.set(candidateKey);
+            }
+        }
+
+        CheckInExecution execution;
+        try {
+            execution = executeInTransaction(() -> {
+                Optional<AttendanceAttempt> cached = findCachedAttempt(eventId, submitterId, idempotencyKey);
+                if (cached.isPresent()) {
+                    shouldCleanupWrittenFile.set(true);
+                    return CheckInExecution.of(cachedResult(cached.get(), method, payloadHash, true));
+                }
+
+                Event event = eventRepository.findById(eventId)
+                        .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+
+                // Khóa 2 cặp (event, submitter) và (event, target) theo thứ tự UUID chuẩn hóa để chống deadlock chéo
+                acquireStudentEventLocks(eventId, submitterId, targetStudentId);
+
+                cached = findCachedAttempt(eventId, submitterId, idempotencyKey);
+                if (cached.isPresent()) {
+                    shouldCleanupWrittenFile.set(true);
+                    return CheckInExecution.of(cachedResult(cached.get(), method, payloadHash, true));
+                }
+
+                entityManager.refresh(event);
+                Instant now = Instant.now(clock);
+                CheckInContext ctx = new CheckInContext(
+                        eventId, submitterId, method, idempotencyKey, payloadHash, now, traceId
+                );
+                Map<String, Object> baseDetails = Map.of(
+                        "eventId", eventId.toString(),
+                        "targetStudentId", targetStudentId.toString(),
+                        "submittedBy", submitterId.toString(),
+                        "isProxy", true
+                );
+
+                if (event.getStatus() != EventStatus.PUBLISHED) {
+                    shouldCleanupWrittenFile.set(true);
+                    return reject(ctx, ErrorCode.EVENT_NOT_PUBLISHED, false, "REJECTED", baseDetails);
+                }
+
+                Instant effectiveDeadline = resolveEvidenceDeadline(event);
+                if (now.isBefore(event.getAttendanceOpenAt()) || now.isAfter(effectiveDeadline)) {
+                    shouldCleanupWrittenFile.set(true);
+                    return reject(ctx, ErrorCode.ATTENDANCE_NOT_OPEN, false, "REJECTED", baseDetails);
+                }
+
+                boolean submitterRegistered = registrationRepository.findActiveByEventAndStudent(eventId, submitterId)
+                        .map(registration -> registration.getStatus() == RegistrationStatus.REGISTERED)
+                        .orElse(false);
+                if (!submitterRegistered) {
+                    shouldCleanupWrittenFile.set(true);
+                    return reject(
+                            ctx,
+                            ErrorCode.NOT_REGISTERED,
+                            false,
+                            "DENIED",
+                            baseDetails,
+                            Map.of("reason", "SUBMITTER_NOT_REGISTERED"),
+                            "Bạn chưa có suất đăng ký chính thức cho sự kiện này nên không thể điểm danh hộ."
+                    );
+                }
+
+                boolean targetRegistered = registrationRepository.findActiveByEventAndStudent(eventId, targetStudentId)
+                        .map(registration -> registration.getStatus() == RegistrationStatus.REGISTERED)
+                        .orElse(false);
+                if (!targetRegistered) {
+                    shouldCleanupWrittenFile.set(true);
+                    return reject(
+                            ctx,
+                            ErrorCode.NOT_FOUND,
+                            false,
+                            "DENIED",
+                            baseDetails,
+                            Map.of(),
+                            TARGET_OUT_OF_SCOPE_MESSAGE
+                    );
+                }
+
+                if (attendanceRepository.existsByEventIdAndStudentIdAndStatus(eventId, targetStudentId, "ACCEPTED")) {
+                    shouldCleanupWrittenFile.set(true);
+                    return reject(
+                            ctx,
+                            ErrorCode.ALREADY_CHECKED_IN,
+                            false,
+                            "REJECTED",
+                            baseDetails,
+                            Map.of(),
+                            "Sinh viên này đã được ghi nhận điểm danh hợp lệ cho sự kiện."
+                    );
+                }
+
+                if (attendanceRepository.existsByEventIdAndStudentIdAndStatus(eventId, targetStudentId, "PENDING")) {
+                    shouldCleanupWrittenFile.set(true);
+                    return reject(
+                            ctx,
+                            ErrorCode.VERSION_CONFLICT,
+                            false,
+                            "REJECTED",
+                            baseDetails,
+                            Map.of(),
+                            "Sinh viên này đã có một hồ sơ minh chứng đang chờ Ban cán sự duyệt."
+                    );
+                }
+
+                if (!fileValidation.valid()) {
+                    shouldCleanupWrittenFile.set(true);
+                    Map<String, Object> fileAuditDetails = new HashMap<>(baseDetails);
+                    if (fileValidation.failureReason() != null) {
+                        fileAuditDetails.put("validationReason", fileValidation.failureReason());
+                    }
+                    return reject(ctx, ErrorCode.INVALID_EVIDENCE_FILE, false, "REJECTED", fileAuditDetails);
+                }
+
+                String storageKey = writtenStorageKey.get();
+                if (storageKey == null) {
+                    storageKey = evidenceFileValidator.generateStorageKey(evidenceId, fileValidation.extension());
+                    evidenceStoragePort.put(storageKey, fileBytes);
+                    writtenStorageKey.set(storageKey);
+                }
+
+                Attendance attendance = new Attendance(
+                        UUID.randomUUID(), eventId, targetStudentId, method, "PENDING", now
+                );
+                attendance.setCreatedAt(now);
+                attendanceRepository.saveAndFlush(attendance);
+
+                AttendanceEvidence evidence = new AttendanceEvidence(
+                        evidenceId,
+                        attendance.getId(),
+                        eventId,
+                        targetStudentId,
+                        submitterId,
+                        true,
+                        storageKey,
+                        fileValidation.mimeType(),
+                        fileValidation.fileSizeBytes(),
+                        now
+                );
+                evidenceRepository.saveAndFlush(evidence);
+
+                ProxyEvidenceCheckInResponse response = new ProxyEvidenceCheckInResponse(
+                        attendance.getId(),
+                        evidence.getId(),
+                        "PENDING",
+                        true
+                );
+                String responseBody = serialize(response);
+                AttendanceAttempt attempt = attemptService.recordAttempt(
+                        eventId,
+                        submitterId,
+                        method,
+                        idempotencyKey,
+                        payloadHash,
+                        "ACCEPTED",
+                        null,
+                        false,
+                        HttpStatus.CREATED.value(),
+                        responseBody
+                );
+
+                CheckInResult result = persistedResult(attempt);
+                AuditEntry auditEntry = new AuditEntry(
+                        submitterId,
+                        "STUDENT",
+                        "ATTENDANCE_PROXY_SUBMIT",
+                        "ATTENDANCE",
+                        attendance.getId().toString(),
+                        "SUCCESS",
+                        null,
+                        Map.of(
+                                "eventId", eventId.toString(),
+                                "attendanceId", attendance.getId().toString(),
+                                "evidenceId", evidence.getId().toString(),
+                                "targetStudentId", targetStudentId.toString(),
+                                "submittedBy", submitterId.toString(),
+                                "isProxy", true,
+                                "mimeType", fileValidation.mimeType(),
+                                "fileSizeBytes", fileValidation.fileSizeBytes()
+                        ),
+                        traceId
+                );
+
+                return CheckInExecution.of(result, auditEntry);
+            });
+        } catch (ApiException ex) {
+            cleanupEvidenceFile(writtenStorageKey.get(), false);
+            throw ex;
+        } catch (TransactionException ex) {
+            cleanupEvidenceFile(writtenStorageKey.get(), true);
+            throw ex;
+        } catch (RuntimeException ex) {
+            cleanupEvidenceFile(writtenStorageKey.get(), true);
+            throw ex;
+        }
+
+        if (shouldCleanupWrittenFile.get()) {
+            cleanupEvidenceFile(writtenStorageKey.get(), false);
+        }
+
+        recordAuditOutsideTransaction(execution.audit());
+        return execution.result();
+    }
+
+    private ParsedProxyTargetInput parseProxyTargetInput(String rawTargetStudentId, String rawStudentCode) {
+        String trimmedTargetId = rawTargetStudentId != null ? rawTargetStudentId.trim() : "";
+        String trimmedStudentCode = rawStudentCode != null ? rawStudentCode.trim() : "";
+        if (trimmedTargetId.isEmpty() && trimmedStudentCode.isEmpty()) {
+            throw new ApiException(
+                    ErrorCode.VALIDATION_FAILED,
+                    "Vui lòng cung cấp mã sinh viên (studentCode) hoặc targetStudentId cần điểm danh hộ.",
+                    Map.of("fields", Map.of("studentCode", "Thiếu thông tin sinh viên cần điểm danh hộ."))
+            );
+        }
+
+        UUID parsedTargetId = null;
+        if (!trimmedTargetId.isEmpty()) {
+            try {
+                parsedTargetId = UUID.fromString(trimmedTargetId);
+            } catch (IllegalArgumentException ex) {
+                throw new ApiException(
+                        ErrorCode.VALIDATION_FAILED,
+                        "Mã định danh targetStudentId không đúng định dạng UUID.",
+                        Map.of("fields", Map.of("targetStudentId", "Giá trị targetStudentId phải là UUID hợp lệ."))
+                );
+            }
+        }
+        return new ParsedProxyTargetInput(parsedTargetId, trimmedStudentCode);
+    }
+
+    private AppUser resolveProxyTargetStudent(UUID eventId, UUID submitterId, ParsedProxyTargetInput input) {
+        AppUser byId = null;
+        if (input.targetStudentId() != null) {
+            byId = appUserRepository.findById(input.targetStudentId())
+                    .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, TARGET_OUT_OF_SCOPE_MESSAGE));
+        }
+
+        AppUser byCode = null;
+        if (!input.studentCode().isEmpty()) {
+            byCode = appUserRepository.findByStudentCode(input.studentCode())
+                    .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, TARGET_OUT_OF_SCOPE_MESSAGE));
+        }
+
+        if (byId != null && byCode != null && !byId.getId().equals(byCode.getId())) {
+            requireRegisteredProxyTarget(eventId, byId);
+            requireRegisteredProxyTarget(eventId, byCode);
+            throw new ApiException(
+                    ErrorCode.VALIDATION_FAILED,
+                    "targetStudentId và studentCode không khớp cùng một sinh viên.",
+                    Map.of("fields", Map.of("studentCode", "targetStudentId và studentCode trỏ tới hai tài khoản khác nhau."))
+            );
+        }
+
+        AppUser target = byId != null ? byId : byCode;
+        requireRegisteredProxyTarget(eventId, target);
+
+        if (target.getId().equals(submitterId)) {
+            throw new ApiException(
+                    ErrorCode.VALIDATION_FAILED,
+                    "Không thể tự điểm danh hộ cho chính mình. Vui lòng dùng chức năng nộp ảnh minh chứng cá nhân.",
+                    Map.of("reason", SELF_PROXY_NOT_ALLOWED)
+            );
+        }
+
+        return target;
+    }
+
+    private void requireRegisteredProxyTarget(UUID eventId, AppUser target) {
+        if (target == null || target.getRoles() == null || !target.getRoles().contains("STUDENT")) {
+            throw new ApiException(ErrorCode.NOT_FOUND, TARGET_OUT_OF_SCOPE_MESSAGE);
+        }
+        boolean targetRegistered = registrationRepository.findActiveByEventAndStudent(eventId, target.getId())
+                .map(registration -> registration.getStatus() == RegistrationStatus.REGISTERED)
+                .orElse(false);
+        if (!targetRegistered) {
+            throw new ApiException(ErrorCode.NOT_FOUND, TARGET_OUT_OF_SCOPE_MESSAGE);
+        }
+
+    }
+
+    private record ParsedProxyTargetInput(UUID targetStudentId, String studentCode) {}
 
     private CheckInResult executeStudentCheckIn(
             UUID eventId,
@@ -829,6 +1239,18 @@ public class AttendanceService {
             Map<String, Object> auditDetails,
             Map<String, Object> extraErrorDetails
     ) {
+        return reject(ctx, errorCode, counted, auditOutcome, auditDetails, extraErrorDetails, null);
+    }
+
+    private CheckInExecution reject(
+            CheckInContext ctx,
+            ErrorCode errorCode,
+            boolean counted,
+            String auditOutcome,
+            Map<String, Object> auditDetails,
+            Map<String, Object> extraErrorDetails,
+            String customMessage
+    ) {
         long currentFailed = attemptRepository.countByEventIdAndStudentIdAndCountedTrue(ctx.eventId(), ctx.studentId());
         long totalFailedAfterThis = counted ? currentFailed + 1 : currentFailed;
         long remainingAttempts = Math.max(0, MAX_COUNTED_ATTEMPTS - totalFailedAfterThis);
@@ -852,7 +1274,7 @@ public class AttendanceService {
 
         ApiError error = new ApiError(
                 errorCode.name(),
-                errorCode.getDefaultMessage(),
+                (customMessage != null && !customMessage.isBlank()) ? customMessage : errorCode.getDefaultMessage(),
                 errorDetails,
                 ctx.traceId(),
                 ctx.now()
@@ -876,9 +1298,11 @@ public class AttendanceService {
 
         Map<String, Object> safeDetails = new HashMap<>(auditDetails);
         safeDetails.put("reasonCode", errorCode.name());
-        String auditAction = "DYNAMIC_QR".equals(resolvedMethod)
-                ? "ATTENDANCE_QR_REJECT"
-                : "ATTENDANCE_" + resolvedMethod + "_REJECT";
+        String auditAction = switch (resolvedMethod) {
+            case "DYNAMIC_QR" -> "ATTENDANCE_QR_REJECT";
+            case "PROXY_EVIDENCE" -> "ATTENDANCE_PROXY_REJECT";
+            default -> "ATTENDANCE_" + resolvedMethod + "_REJECT";
+        };
         AuditEntry auditEntry = new AuditEntry(
                 ctx.studentId(),
                 "STUDENT",
@@ -967,6 +1391,18 @@ public class AttendanceService {
         return !attendanceRepository.existsByEventIdAndStudentIdAndStatus(event.getId(), studentId, "PENDING");
     }
 
+    private boolean canPreWriteProxyEvidence(Event event, UUID targetStudentId, Instant now) {
+        // Sự kiện PUBLISHED cùng đăng ký REGISTERED của cả B và A đã được xác nhận ngay trước bước này
+        Instant effectiveDeadline = resolveEvidenceDeadline(event);
+        if (now.isBefore(event.getAttendanceOpenAt()) || now.isAfter(effectiveDeadline)) {
+            return false;
+        }
+        if (attendanceRepository.existsByEventIdAndStudentIdAndStatus(event.getId(), targetStudentId, "ACCEPTED")) {
+            return false;
+        }
+        return !attendanceRepository.existsByEventIdAndStudentIdAndStatus(event.getId(), targetStudentId, "PENDING");
+    }
+
     private int supersedePendingEvidences(UUID eventId, UUID studentId, Instant now) {
         List<Attendance> pendingAttendances = attendanceRepository
                 .findAllByEventIdAndStudentIdAndStatus(eventId, studentId, "PENDING");
@@ -1015,6 +1451,19 @@ public class AttendanceService {
         }
     }
 
+    private void acquireStudentEventLocks(UUID eventId, UUID firstStudentId, UUID secondStudentId) {
+        if (firstStudentId.equals(secondStudentId)) {
+            acquireStudentEventLock(eventId, firstStudentId);
+            return;
+        }
+        UUID first = firstStudentId.toString().compareTo(secondStudentId.toString()) <= 0
+                ? firstStudentId
+                : secondStudentId;
+        UUID second = first.equals(firstStudentId) ? secondStudentId : firstStudentId;
+        acquireStudentEventLock(eventId, first);
+        acquireStudentEventLock(eventId, second);
+    }
+
     private void acquireStudentEventLock(UUID eventId, UUID studentId) {
         entityManager.createNativeQuery("""
                         SELECT pg_advisory_xact_lock(
@@ -1049,6 +1498,11 @@ public class AttendanceService {
     static String computeEvidencePayloadHash(byte[] fileBytes) {
         String contentHash = sha256HexBytes(fileBytes != null ? fileBytes : new byte[0]);
         return sha256Hex("EVIDENCE|" + contentHash);
+    }
+
+    static String computeProxyEvidencePayloadHash(UUID targetStudentId, byte[] fileBytes) {
+        String contentHash = sha256HexBytes(fileBytes != null ? fileBytes : new byte[0]);
+        return sha256Hex("PROXY_EVIDENCE|" + targetStudentId + "|" + contentHash);
     }
 
     private static String canonicalNumber(Double value) {

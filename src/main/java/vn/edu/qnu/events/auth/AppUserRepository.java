@@ -11,6 +11,7 @@ import java.util.UUID;
 
 public interface AppUserRepository extends JpaRepository<AppUser, UUID> {
     Optional<AppUser> findByLoginId(String loginId);
+    Optional<AppUser> findByStudentCode(String studentCode);
     boolean existsByLoginId(String loginId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

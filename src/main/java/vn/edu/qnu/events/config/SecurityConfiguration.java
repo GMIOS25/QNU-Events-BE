@@ -125,6 +125,7 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/attendance/qr").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/attendance/gps").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/attendance/evidence").hasRole("STUDENT");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/attendance/proxy").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/attendance/me").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/me/history").hasRole("STUDENT");
 

@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
@@ -79,6 +80,25 @@ public class AttendanceController {
         byte[] fileBytes = file != null ? file.getBytes() : null;
         CheckInResult result = attendanceService.checkInWithEvidence(
                 id, idempotencyKey, fileBytes, resolveTraceId(httpRequest)
+        );
+        return ResponseEntity.status(result.httpStatus())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(result.responseBody());
+    }
+
+    @PostMapping(value = "/attendance/proxy", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<String> checkInWithProxyEvidence(
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestParam(value = "targetStudentId", required = false) String targetStudentId,
+            @RequestParam(value = "studentCode", required = false) String studentCode,
+            @RequestParam(value = "reason", required = false) String reason,
+            @RequestPart(value = "file", required = false) MultipartFile file,
+            HttpServletRequest httpRequest
+    ) throws IOException {
+        byte[] fileBytes = file != null ? file.getBytes() : null;
+        CheckInResult result = attendanceService.checkInWithProxyEvidence(
+                id, idempotencyKey, targetStudentId, studentCode, reason, fileBytes, resolveTraceId(httpRequest)
         );
         return ResponseEntity.status(result.httpStatus())
                 .contentType(MediaType.APPLICATION_JSON)
