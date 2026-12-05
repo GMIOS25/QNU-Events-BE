@@ -717,4 +717,121 @@ class AppealReviewIT {
             assertThat(pausedBy).isNull();
         }
     }
+
+    // ------------------------------------------------------------------ evidenceId & tóm tắt Vòng 1 (QE-158 / QE-159)
+
+    private UUID evidenceRow(UUID attendanceId, UUID eventId, UUID studentId, Instant createdAt,
+                             String rejectionReason, boolean deleted) {
+        UUID id = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO attendance_evidences (id, attendance_id, event_id, student_id, submitted_by, storage_key,
+                    mime_type, file_size_bytes, reviewed_at, rejection_reason, deleted_at, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'image/png', 1024, ?, ?, ?, ?)
+                """, id, attendanceId, eventId, studentId, studentId, id + ".png",
+                rejectionReason != null ? Timestamp.from(createdAt.plus(1, ChronoUnit.MINUTES)) : null,
+                rejectionReason, deleted ? Timestamp.from(Instant.now()) : null, Timestamp.from(createdAt));
+        return id;
+    }
+
+    @Test
+    @DisplayName("18. evidenceId: đơn có attendanceId -> minh chứng mới nhất của đúng bản ghi đó; bỏ qua bản đã xóa và SUPERSEDED")
+    void evidenceIdFollowsAppealAttendance() throws Exception {
+        Event event = closedEvent();
+        Instant base = Instant.now().minus(1, ChronoUnit.DAYS);
+        UUID attA = attendance(event.getId(), student1Id, "REJECTED");
+        UUID attB = attendance(event.getId(), student1Id, "REJECTED");
+        evidenceRow(attA, event.getId(), student1Id, base, "Ảnh mờ", false);
+        UUID expected = evidenceRow(attA, event.getId(), student1Id, base.plus(1, ChronoUnit.HOURS), "Ảnh mờ", false);
+        evidenceRow(attA, event.getId(), student1Id, base.plus(2, ChronoUnit.HOURS), "Ảnh mờ", true);
+        evidenceRow(attA, event.getId(), student1Id, base.plus(3, ChronoUnit.HOURS), "SUPERSEDED_BY_ACCEPTED", false);
+        evidenceRow(attB, event.getId(), student1Id, base.plus(4, ChronoUnit.HOURS), null, false); // bản ghi khác
+        UUID appealId = cvhtAppeal(event.getId(), student1Id, "EVIDENCE_REJECTED", attA);
+
+        mockMvc.perform(get("/api/v1/advisor/appeals").header("Authorization", "Bearer " + cvhtToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].id").value(appealId.toString()))
+                .andExpect(jsonPath("$.content[0].evidenceId").value(expected.toString()))
+                .andExpect(jsonPath("$.content[0].parentReason").doesNotExist());
+
+        // Kết quả quyết định cũng mang evidenceId
+        advisorDecide(appealId, decision("REJECTED", "Không đủ căn cứ"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.evidenceId").value(expected.toString()));
+    }
+
+    @Test
+    @DisplayName("19. evidenceId: đơn không có attendanceId -> minh chứng mới nhất của SV cho sự kiện; không có minh chứng -> vắng mặt")
+    void evidenceIdWithoutAttendanceOrAbsent() throws Exception {
+        Event withEvidence = closedEvent();
+        Event withoutEvidence = closedEvent();
+        Instant base = Instant.now().minus(1, ChronoUnit.DAYS);
+        UUID att = attendance(withEvidence.getId(), student1Id, "REJECTED");
+        evidenceRow(att, withEvidence.getId(), student1Id, base, "Ảnh mờ", false);
+        UUID latest = evidenceRow(att, withEvidence.getId(), student1Id, base.plus(1, ChronoUnit.HOURS), null, false);
+        UUID a1 = appeal(withEvidence.getId(), student1Id, 1, "CVHT", "ATTENDANCE_MISSING", null, null,
+                Instant.now().minus(2, ChronoUnit.HOURS));
+        UUID a2 = appeal(withoutEvidence.getId(), student1Id, 1, "CVHT", "OTHER", null, null,
+                Instant.now().minus(1, ChronoUnit.HOURS));
+
+        mockMvc.perform(get("/api/v1/advisor/appeals").header("Authorization", "Bearer " + cvhtToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].id").value(a1.toString()))
+                .andExpect(jsonPath("$.content[0].evidenceId").value(latest.toString()))
+                .andExpect(jsonPath("$.content[1].id").value(a2.toString()))
+                .andExpect(jsonPath("$.content[1].evidenceId").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("20. Owner xem đơn Vòng 2 có tóm tắt Vòng 1 (lý do, ghi chú CVHT, thời điểm); NO_SHOW_WAIVER không có")
+    void ownerSeesRound1SummaryOnRound2() throws Exception {
+        Event event = closedEvent();
+        Instant decidedAt = Instant.now().minus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS);
+        UUID round1 = appeal(event.getId(), student1Id, 1, "CVHT", "ATTENDANCE_MISSING", null, null,
+                Instant.now().minus(3, ChronoUnit.DAYS));
+        jdbcTemplate.update("""
+                UPDATE appeals SET status = 'REJECTED', decided_role = 'CVHT', decided_by = ?, decided_at = ?,
+                    decision_note = 'Không có tên trong danh sách' WHERE id = ?
+                """, cvhtId, Timestamp.from(decidedAt), round1);
+        UUID round2 = appeal(event.getId(), student1Id, 2, "EVENT_OWNER", "ATTENDANCE_MISSING", null, round1,
+                Instant.now().minus(1, ChronoUnit.DAYS));
+        UUID waiver = appeal(event.getId(), userId("sv002"), 1, "EVENT_OWNER", "NO_SHOW_WAIVER", null, null,
+                Instant.now().minus(1, ChronoUnit.HOURS));
+
+        mockMvc.perform(get("/api/v1/owner/appeals").header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(2)))
+                .andExpect(jsonPath("$.content[0].id").value(round2.toString()))
+                .andExpect(jsonPath("$.content[0].parentAppealId").value(round1.toString()))
+                .andExpect(jsonPath("$.content[0].parentReason").value(REASON))
+                .andExpect(jsonPath("$.content[0].parentDecisionNote").value("Không có tên trong danh sách"))
+                .andExpect(jsonPath("$.content[0].parentDecidedAt").value(decidedAt.toString()))
+                .andExpect(jsonPath("$.content[1].id").value(waiver.toString()))
+                .andExpect(jsonPath("$.content[1].parentReason").doesNotExist())
+                .andExpect(jsonPath("$.content[1].parentDecidedAt").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("21. SV xem đơn của mình -> không có evidenceId, tóm tắt Vòng 1 hay khối student")
+    void studentViewHasNoReviewerFields() throws Exception {
+        Event event = closedEvent();
+        UUID att = attendance(event.getId(), student1Id, "REJECTED");
+        evidenceRow(att, event.getId(), student1Id, Instant.now().minus(1, ChronoUnit.DAYS), "Ảnh mờ", false);
+        UUID round1 = appeal(event.getId(), student1Id, 1, "CVHT", "EVIDENCE_REJECTED", att, null,
+                Instant.now().minus(3, ChronoUnit.DAYS));
+        jdbcTemplate.update("""
+                UPDATE appeals SET status = 'REJECTED', decided_role = 'CVHT', decided_at = ?, decision_note = 'Ảnh mờ'
+                WHERE id = ?
+                """, Timestamp.from(Instant.now().minus(2, ChronoUnit.DAYS)), round1);
+        appeal(event.getId(), student1Id, 2, "EVENT_OWNER", "EVIDENCE_REJECTED", att, round1,
+                Instant.now().minus(1, ChronoUnit.DAYS));
+
+        mockMvc.perform(get("/api/v1/me/appeals").header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(2)))
+                .andExpect(jsonPath("$.content[*].evidenceId").isEmpty())
+                .andExpect(jsonPath("$.content[*].parentReason").isEmpty())
+                .andExpect(jsonPath("$.content[*].parentDecisionNote").isEmpty())
+                .andExpect(jsonPath("$.content[*].parentDecidedAt").isEmpty())
+                .andExpect(jsonPath("$.content[*].student").isEmpty());
+    }
 }

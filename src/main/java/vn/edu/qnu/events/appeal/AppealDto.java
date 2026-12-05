@@ -29,7 +29,14 @@ public record AppealDto(
         String decisionNote,
         boolean canEscalate,
         Instant escalateDeadlineAt,
-        AppealStudent student
+        AppealStudent student,
+        // ---- Chỉ trả cho người xử lý đơn (CVHT/Owner) ----
+        /** Minh chứng mới nhất liên quan để mở {@code GET /api/v1/review/evidences/{id}/file}. */
+        UUID evidenceId,
+        /** Tóm tắt Vòng 1 cho đơn Vòng 2 (Owner không đọc được đơn Vòng 1 trong hàng chờ của mình). */
+        String parentReason,
+        String parentDecisionNote,
+        Instant parentDecidedAt
 ) {
 
     /** Chỉ trả cho người xử lý đơn (QE-60); không có email cá nhân. */
