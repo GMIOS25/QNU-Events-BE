@@ -36,6 +36,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
@@ -44,7 +50,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** QE-158 / QE-160: hàng chờ và ra quyết định khiếu nại của CVHT và EVENT_OWNER (A-REV-13..A-REV-16). */
+/** QE-158 / QE-160: hàng chờ và ra quyết định khiếu nại của CVHT và EVENT_OWNER (A-REV-13..A-REV-17). */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
@@ -404,7 +410,7 @@ class AppealReviewIT {
     }
 
     @Test
-    @DisplayName("6. Quyết định lần 2 cho cùng đơn -> 409 VERSION_CONFLICT, không đổi dữ liệu")
+    @DisplayName("6. Quyết định khác cho đơn đã xử lý -> 409 VERSION_CONFLICT, không đổi dữ liệu (A-REV-17)")
     void decidingTwiceConflicts() throws Exception {
         Event event = closedEvent();
         UUID appealId = cvhtAppeal(event.getId(), student1Id, "OTHER", null);
@@ -532,5 +538,183 @@ class AppealReviewIT {
                 UUID.class, event.getId(), student1Id)).containsExactly(accepted);
         assertThat(audits("ATTENDANCE_ACCEPTED_BY_APPEAL", accepted.toString())).isEmpty();
         assertThat(restrictionRow(restrictionId).get("lifted_at")).isNotNull();
+    }
+
+    // ------------------------------------------------------------------ QE-160: lặp, audit, phân quyền, đồng thời
+
+    private int count(String sql, Object... args) {
+        Integer n = jdbcTemplate.queryForObject(sql, Integer.class, args);
+        return n != null ? n : 0;
+    }
+
+    private int auditCount(String action, UUID targetId) {
+        return count("SELECT COUNT(*) FROM audit_logs WHERE action = ? AND target_id = ?", action, targetId.toString());
+    }
+
+    @Test
+    @DisplayName("12. Gửi lặp đúng quyết định đã có -> 200 kết quả cũ, không ghi thêm audit/thông báo/attendance (A-REV-17)")
+    void repeatingSameDecisionReturnsPreviousResult() throws Exception {
+        Event event = closedEvent();
+        UUID appealId = cvhtAppeal(event.getId(), student1Id, "ATTENDANCE_MISSING", null);
+        advisorDecide(appealId, decision("ACCEPTED", "Đúng có tham gia")).andExpect(status().isOk());
+        Object decidedAt = appealRow(appealId).get("decided_at");
+
+        advisorDecide(appealId, decision("ACCEPTED", "Ghi chú khác"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACCEPTED"))
+                .andExpect(jsonPath("$.decisionNote").value("Đúng có tham gia"));
+
+        assertThat(appealRow(appealId).get("decided_at")).isEqualTo(decidedAt);
+        assertThat(count("SELECT COUNT(*) FROM attendances WHERE event_id = ? AND student_id = ?",
+                event.getId(), student1Id)).isEqualTo(1);
+        assertThat(auditCount("APPEAL_DECIDED", appealId)).isEqualTo(1);
+        assertThat(notifications(appealId)).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("13. Audit APPEAL_DECIDED ghi before/after trạng thái đơn và số chế tài bị ảnh hưởng")
+    void decisionAuditCarriesBeforeAfter() throws Exception {
+        Event event = closedEvent();
+        UUID appealId = cvhtAppeal(event.getId(), student1Id, "OTHER", null);
+        restriction(student1Id, event.getId(), Instant.now().plus(3, ChronoUnit.DAYS), appealId);
+
+        advisorDecide(appealId, decision("REJECTED", "Không đủ căn cứ")).andExpect(status().isOk());
+
+        Map<String, Object> audit = jdbcTemplate.queryForMap("""
+                SELECT actor_role, outcome, details->'before'->>'status' AS before_status,
+                       details->'after'->>'status' AS after_status, details->>'restrictionsResumed' AS resumed,
+                       details->>'eventId' AS event_id, details->>'round' AS round
+                FROM audit_logs WHERE action = 'APPEAL_DECIDED' AND target_id = ?
+                """, appealId.toString());
+        assertThat(audit.get("actor_role")).isEqualTo("CVHT");
+        assertThat(audit.get("outcome")).isEqualTo("SUCCESS");
+        assertThat(audit.get("before_status")).isEqualTo("PENDING");
+        assertThat(audit.get("after_status")).isEqualTo("REJECTED");
+        assertThat(audit.get("resumed")).isEqualTo("1");
+        assertThat(audit.get("event_id")).isEqualTo(event.getId().toString());
+        assertThat(audit.get("round")).isEqualTo("1");
+    }
+
+    @Test
+    @DisplayName("14. SYSTEM_ADMIN không phải người xử lý đơn -> 403 trên cả 4 endpoint, đơn giữ PENDING")
+    void systemAdminIsForbidden() throws Exception {
+        String adminToken = login("admin01");
+        Event event = closedEvent();
+        UUID appealId = cvhtAppeal(event.getId(), student1Id, "OTHER", null);
+
+        for (String path : List.of("advisor", "owner")) {
+            mockMvc.perform(get("/api/v1/" + path + "/appeals").header("Authorization", "Bearer " + adminToken))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+            decide(path, adminToken, appealId, decision("ACCEPTED", null))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        }
+        assertThat(appealRow(appealId).get("status")).isEqualTo("PENDING");
+    }
+
+    /** Chạy đồng thời các request, trả HTTP status theo thứ tự truyền vào. */
+    private List<Integer> concurrently(List<Callable<Integer>> calls) throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(calls.size());
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<Integer>> futures = new ArrayList<>();
+            for (Callable<Integer> call : calls) {
+                futures.add(executor.submit(() -> {
+                    start.await();
+                    return call.call();
+                }));
+            }
+            start.countDown();
+            List<Integer> statuses = new ArrayList<>();
+            for (Future<Integer> f : futures) {
+                statuses.add(f.get(30, TimeUnit.SECONDS));
+            }
+            return statuses;
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("15. CVHT ACCEPTED và REJECTED đồng thời cùng đơn -> đúng 1 thắng (200), bên kia 409; dữ liệu khớp bên thắng")
+    void concurrentOppositeDecisionsOnlyOneWins() throws Exception {
+        Event event = closedEvent();
+        UUID appealId = cvhtAppeal(event.getId(), student1Id, "ATTENDANCE_MISSING", null);
+        UUID restrictionId = restriction(student1Id, event.getId(), Instant.now().plus(3, ChronoUnit.DAYS), appealId);
+
+        List<Integer> statuses = concurrently(List.of(
+                () -> advisorDecide(appealId, decision("ACCEPTED", null)).andReturn().getResponse().getStatus(),
+                () -> advisorDecide(appealId, decision("REJECTED", "Không đủ căn cứ")).andReturn().getResponse().getStatus()));
+
+        assertThat(statuses).containsExactlyInAnyOrder(200, 409);
+        String winner = statuses.get(0) == 200 ? "ACCEPTED" : "REJECTED";
+        assertThat(appealRow(appealId).get("status")).isEqualTo(winner);
+        assertThat(auditCount("APPEAL_DECIDED", appealId)).isEqualTo(1);
+
+        int attendances = count("SELECT COUNT(*) FROM attendances WHERE event_id = ? AND student_id = ? AND status = 'ACCEPTED'",
+                event.getId(), student1Id);
+        Map<String, Object> restriction = restrictionRow(restrictionId);
+        if ("ACCEPTED".equals(winner)) {
+            assertThat(attendances).isEqualTo(1);
+            assertThat(restriction.get("lifted_at")).isNotNull();
+            assertThat(notifications(appealId)).hasSize(2);
+        } else {
+            assertThat(attendances).isZero();
+            assertThat(restriction.get("lifted_at")).isNull();
+            assertThat(restriction.get("paused_by_appeal_id")).isNull();
+            assertThat(notifications(appealId)).hasSize(1);
+        }
+    }
+
+    @Test
+    @DisplayName("16. Cùng ACCEPTED gửi đồng thời 4 lần -> tất cả 200, chỉ 1 attendance, 1 audit, 1 lượt thông báo")
+    void concurrentSameDecisionAppliedOnce() throws Exception {
+        Event event = closedEvent();
+        UUID appealId = cvhtAppeal(event.getId(), student1Id, "ATTENDANCE_MISSING", null);
+        UUID restrictionId = restriction(student1Id, event.getId(), Instant.now().plus(3, ChronoUnit.DAYS), appealId);
+
+        List<Callable<Integer>> calls = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            calls.add(() -> advisorDecide(appealId, decision("ACCEPTED", null)).andReturn().getResponse().getStatus());
+        }
+        assertThat(concurrently(calls)).containsOnly(200);
+
+        assertThat(count("SELECT COUNT(*) FROM attendances WHERE event_id = ? AND student_id = ?",
+                event.getId(), student1Id)).isEqualTo(1);
+        assertThat(auditCount("APPEAL_DECIDED", appealId)).isEqualTo(1);
+        assertThat(notifications(appealId)).hasSize(2);
+        assertThat(restrictionRow(restrictionId).get("lifted_by")).isEqualTo(cvhtId);
+    }
+
+    @Test
+    @DisplayName("17. CVHT quyết định và SV escalate đồng thời không làm chế tài kẹt ở trạng thái tạm dừng sai")
+    void decideAndEscalateDoNotInterleave() throws Exception {
+        Event event = closedEvent();
+        UUID appealId = cvhtAppeal(event.getId(), student1Id, "ATTENDANCE_MISSING", null);
+        UUID restrictionId = restriction(student1Id, event.getId(), Instant.now().plus(3, ChronoUnit.DAYS), appealId);
+
+        List<Integer> statuses = concurrently(List.of(
+                () -> advisorDecide(appealId, decision("REJECTED", "Không đủ căn cứ")).andReturn().getResponse().getStatus(),
+                () -> mockMvc.perform(post("/api/v1/appeals/" + appealId + "/escalate")
+                                .header("Authorization", "Bearer " + student1Token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"reason\":\"" + REASON + "\"}"))
+                        .andReturn().getResponse().getStatus()));
+
+        assertThat(statuses.get(0)).isEqualTo(200);
+        UUID round2 = jdbcTemplate.query("SELECT id FROM appeals WHERE parent_appeal_id = ?",
+                (rs, n) -> rs.getObject("id", UUID.class), appealId).stream().findFirst().orElse(null);
+        Object pausedBy = restrictionRow(restrictionId).get("paused_by_appeal_id");
+        if (statuses.get(1) == 201) {
+            // Escalate chạy sau quyết định: chế tài tạm dừng theo đơn Vòng 2.
+            assertThat(round2).isNotNull();
+            assertThat(pausedBy).isEqualTo(round2);
+        } else {
+            // Escalate chạy trước khi có quyết định: bị từ chối, chế tài đã bỏ tạm dừng.
+            assertThat(statuses.get(1)).isEqualTo(409);
+            assertThat(round2).isNull();
+            assertThat(pausedBy).isNull();
+        }
     }
 }

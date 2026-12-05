@@ -123,7 +123,7 @@ interface NotificationPageResponse {
 | `GET` | `/api/v1/owner/appeals` | `EVENT_OWNER` | Query: `status?`, `eventId?`, `page`, `size` | `200 Page<AppealDto>` | Trả đơn thuộc sự kiện của Owner có `assigned_role = 'EVENT_OWNER'` (gồm Vòng 2 phúc khảo VÀ `NO_SHOW_WAIVER` Vòng 1). |
 | `POST` | `/api/v1/owner/appeals/{id}/decide` | `EVENT_OWNER` | `{ decision: "ACCEPTED"\|"REJECTED", note: string }` | `200 AppealDto` | Quyết định cuối; nếu `ACCEPTED` xử lý cập nhật/gỡ phạt + `audit_logs` + `NOTIFY_APPEAL_DECIDED`. |
 
-> **Quy tắc ra quyết định (`QE-60`, `A-REV-13..A-REV-16`, chờ duyệt qua PR):** `note` bắt buộc khi `REJECTED` (`1..2000` ký tự), tùy chọn khi `ACCEPTED`. `ACCEPTED` đơn chứng minh có tham gia: cập nhật `attendance_id` của đơn thành `ACCEPTED`, hoặc tạo bản ghi mới với `method = events.attendance_method` nếu đơn không có `attendance_id`; gỡ chế tài của sự kiện. `REJECTED` ở mọi vòng: bỏ tạm dừng chế tài đang bị tạm dừng bởi đơn đó và cộng khoảng đã tạm dừng (`decided_at − created_at` của đơn) vào `banned_until`.
+> **Quy tắc ra quyết định (`QE-60`, `A-REV-13..A-REV-17`, chờ duyệt qua PR):** `note` bắt buộc khi `REJECTED` (`1..2000` ký tự), tùy chọn khi `ACCEPTED`. `ACCEPTED` đơn chứng minh có tham gia: cập nhật `attendance_id` của đơn thành `ACCEPTED`, hoặc tạo bản ghi mới với `method = events.attendance_method` nếu đơn không có `attendance_id`; gỡ chế tài của sự kiện. `REJECTED` ở mọi vòng: bỏ tạm dừng chế tài đang bị tạm dừng bởi đơn đó và cộng khoảng đã tạm dừng (`decided_at − created_at` của đơn) vào `banned_until`. Gửi lặp đúng quyết định đã có → `200` kết quả cũ; quyết định khác khi đơn đã xử lý → `409 VERSION_CONFLICT`.
 
 ### `AppealDto` (`A-REV-07`)
 

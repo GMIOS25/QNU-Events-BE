@@ -36,7 +36,7 @@ import static vn.edu.qnu.events.appeal.AppealRows.STATUS_REJECTED;
 /**
  * Hàng chờ và ra quyết định khiếu nại cho CVHT (Vòng 1) và EVENT_OWNER (Vòng 2, {@code NO_SHOW_WAIVER}) — QE-60 / QE-158.
  *
- * <p>Quy tắc: {@code sprint2-contract.md} §6, {@code decisions.md} A-REV-01, A-REV-02, A-REV-13..A-REV-16.
+ * <p>Quy tắc: {@code sprint2-contract.md} §6, {@code decisions.md} A-REV-01, A-REV-02, A-REV-13..A-REV-17.
  * Phạm vi đơn (lớp được phân công / sự kiện sở hữu) do server kiểm tra (R9); đơn ngoài phạm vi trả 404.
  */
 @Service
@@ -144,9 +144,13 @@ public class AppealReviewService {
         AppealTarget target = findInScope(reviewer, user.userId(), appealId);
         lockStudentEvent(target.eventId(), target.studentId());
 
-        // Đọc lại trạng thái sau khi giữ khóa: chỉ đơn PENDING được ra quyết định (sai trạng thái -> VERSION_CONFLICT).
+        // Đọc lại trạng thái sau khi giữ khóa: chỉ đơn PENDING được ra quyết định.
         String currentStatus = jdbcTemplate.queryForObject("SELECT status FROM appeals WHERE id = ? FOR UPDATE",
                 String.class, appealId);
+        if (decision.equals(currentStatus)) {
+            // A-REV-17: gửi lặp đúng quyết định đã có (retry/double-click) -> trả kết quả cũ, không ghi thêm gì.
+            return getInScope(reviewer, user.userId(), appealId);
+        }
         if (!STATUS_PENDING.equals(currentStatus)) {
             throw new ApiException(ErrorCode.VERSION_CONFLICT, "Đơn khiếu nại đã được xử lý.",
                     Map.of("status", String.valueOf(currentStatus)));
