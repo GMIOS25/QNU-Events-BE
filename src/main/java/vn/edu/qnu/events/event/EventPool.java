@@ -4,6 +4,8 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
@@ -15,6 +17,7 @@ import java.util.UUID;
 public class EventPool {
 
     @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
     @Column(name = "event_id", nullable = false)
@@ -61,7 +64,6 @@ public class EventPool {
             boolean isMandatory,
             Instant reservedUntil
     ) {
-        this.id = UUID.randomUUID();
         this.eventId = eventId;
         this.scopeType = scopeType;
         this.scopeRef = scopeRef;

@@ -17,13 +17,16 @@ import tools.jackson.databind.ObjectMapper;
 import vn.edu.qnu.events.auth.AuthService;
 import vn.edu.qnu.events.auth.LoginRequest;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static vn.edu.qnu.events.event.EventTestRequests.eventWithPools;
+import static vn.edu.qnu.events.event.EventTestRequests.pool;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -215,33 +218,56 @@ class EventPoolIT {
         return rows.get(0);
     }
 
-    @SafeVarargs
-    private static Map<String, Object> eventWithPools(String title, Map<String, Object>... pools) {
-        Map<String, Object> body = EventTestRequests.validEvent(title);
-        body.put("pools", List.of(pools));
-        return body;
+    @Test
+    @DisplayName("QE-12: pool đã được cấp suất thì không thay được danh sách pool (409), pool cũ giữ nguyên")
+    void poolsWithGrantedSeatsCannotBeReplaced() throws Exception {
+        String created = createEvent(eventWithPools("Hội thảo pool đã cấp suất",
+                pool("LOP", K49CNTT1, 30, 1, false, true)));
+        jdbcClient.sql("UPDATE event_pools SET used = 1 WHERE event_id = :id")
+                .param("id", UUID.fromString(JsonPath.<String>read(created, "$.id")))
+                .update();
+
+        updateEventRequest(created, eventWithPools("Hội thảo pool đã cấp suất",
+                pool("ALL", null, 50, 1, false, false)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+
+        assertThat(onlyPoolRow(created))
+                .containsEntry("scope_type", "LOP")
+                .containsEntry("capacity", 30)
+                .containsEntry("used", 1);
     }
 
-    private static Map<String, Object> pool(String scopeType, String scopeRef, int capacity, int priority,
-                                            boolean allowOverflow, boolean isMandatory) {
-        Map<String, Object> pool = new LinkedHashMap<>();
-        pool.put("scopeType", scopeType);
-        pool.put("scopeRef", scopeRef);
-        pool.put("capacity", capacity);
-        pool.put("priority", priority);
-        pool.put("allowOverflow", allowOverflow);
-        pool.put("isMandatory", isMandatory);
-        return pool;
+    @Test
+    @DisplayName("QE-12: reservedUntil của pool được lưu và trả về đúng")
+    void reservedUntilIsStoredAndReturned() throws Exception {
+        Map<String, Object> reserved = pool("LOP", K49CNTT1, 30, 1, false, true);
+        reserved.put("reservedUntil", "2026-12-20T09:00:00Z");
+
+        String response = createEvent(eventWithPools("Hội thảo pool giữ chỗ", reserved));
+
+        assertThat(Instant.parse(JsonPath.<String>read(response, "$.pools[0].reservedUntil")))
+                .isEqualTo(Instant.parse("2026-12-20T09:00:00Z"));
+        assertThat(jdbcClient.sql("SELECT reserved_until FROM event_pools WHERE event_id = :id")
+                .param("id", UUID.fromString(JsonPath.<String>read(response, "$.id")))
+                .query(OffsetDateTime.class)
+                .single()
+                .toInstant())
+                .isEqualTo(Instant.parse("2026-12-20T09:00:00Z"));
     }
 
     private String updateEvent(String createdJson, Map<String, Object> body) throws Exception {
-        body.put("version", JsonPath.<Integer>read(createdJson, "$.version"));
-        return mockMvc.perform(put("/api/v1/events/{id}", JsonPath.<String>read(createdJson, "$.id"))
-                        .header("Authorization", "Bearer " + ownerToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(body)))
+        return updateEventRequest(createdJson, body)
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
+    }
+
+    private ResultActions updateEventRequest(String createdJson, Map<String, Object> body) throws Exception {
+        body.put("version", JsonPath.<Integer>read(createdJson, "$.version"));
+        return mockMvc.perform(put("/api/v1/events/{id}", JsonPath.<String>read(createdJson, "$.id"))
+                .header("Authorization", "Bearer " + ownerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(body)));
     }
 
     private List<Map<String, Object>> poolRows(String eventJson) {

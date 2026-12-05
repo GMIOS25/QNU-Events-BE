@@ -14,14 +14,17 @@ import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class EventPoolValidatorTest {
@@ -37,10 +40,42 @@ class EventPoolValidatorTest {
         orgClassRepository = mock(OrgClassRepository.class);
         eventValidator = new EventValidator(orgClassRepository);
         when(orgClassRepository.existsById(AUDIENCE_CLASS_ID)).thenReturn(true);
-        when(orgClassRepository.findByCode("K49CNTT1")).thenReturn(Optional.of(
+        when(orgClassRepository.findAllById(any())).thenReturn(List.of(
                 new OrgClass(AUDIENCE_CLASS_ID, "K49CNTT1", "K49 Công nghệ thông tin 1", "Khoa Công nghệ Thông tin", (short) 2024)));
-        when(orgClassRepository.findByCode("K49CNTT2")).thenReturn(Optional.of(
-                new OrgClass(OTHER_CLASS_ID, "K49CNTT2", "K49 Công nghệ thông tin 2", "Khoa Công nghệ Thông tin", (short) 2024)));
+    }
+
+    @Test
+    @DisplayName("EventValidator từ chối tổng sức chứa vượt quotaTotal kể cả khi tổng tràn int")
+    void rejectsTotalCapacityAboveQuotaWithoutIntegerOverflow() {
+        assertFieldRejected(
+                upsertWithQuotaAndPools(50,
+                        pool(PoolScopeType.LOP, "K49CNTT1", 2_000_000_000, 1, false, true),
+                        pool(PoolScopeType.ALL, null, 2_000_000_000, 2, true, false)),
+                "pools");
+    }
+
+    @Test
+    @DisplayName("EventValidator kiểm tra mã lớp của các pool LOP bằng một lần findAllById theo audience")
+    void lopPoolsAreCheckedWithASingleAudienceLookup() {
+        EventUpsert upsert = upsertWithQuotaAndPools(100,
+                pool(PoolScopeType.LOP, "K49CNTT1", 30, 1, false, true),
+                pool(PoolScopeType.LOP, "K49CNTT2", 10, 2, false, false));
+
+        assertFieldRejected(upsert, "pools[1].scopeRef");
+
+        verify(orgClassRepository, times(1)).findAllById(Set.of(AUDIENCE_CLASS_ID));
+        verify(orgClassRepository, never()).findByCode(any());
+    }
+
+    @Test
+    @DisplayName("EventValidator không tra cứu lớp đối tượng khi không có pool loại LOP")
+    void doesNotLoadAudienceClassesWithoutLopPool() {
+        EventUpsert upsert = upsertWithQuotaAndPools(100,
+                pool(PoolScopeType.ALL, null, 20, 1, true, false),
+                pool(PoolScopeType.KHOA, "Khoa Công nghệ Thông tin", 30, 2, true, false));
+
+        assertThatCode(() -> eventValidator.validate(upsert)).doesNotThrowAnyException();
+        verify(orgClassRepository, never()).findAllById(any());
     }
 
     @Test

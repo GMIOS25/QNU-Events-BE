@@ -31,6 +31,8 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class EventServiceAndValidatorTest {
@@ -38,6 +40,7 @@ class EventServiceAndValidatorTest {
     private OrgClassRepository orgClassRepository;
     private EventValidator eventValidator;
     private EventRepository eventRepository;
+    private EventPoolRepository eventPoolRepository;
     private EventService eventService;
 
     @BeforeEach
@@ -45,6 +48,7 @@ class EventServiceAndValidatorTest {
         orgClassRepository = mock(OrgClassRepository.class);
         eventValidator = new EventValidator(orgClassRepository);
         eventRepository = mock(EventRepository.class);
+        eventPoolRepository = mock(EventPoolRepository.class);
         eventService = new EventService(
                 eventRepository,
                 eventValidator,
@@ -52,7 +56,7 @@ class EventServiceAndValidatorTest {
                 Clock.fixed(Instant.parse("2026-11-24T12:00:00Z"), ZoneOffset.UTC),
                 mock(RegistrationRepository.class),
                 orgClassRepository,
-                mock(EventPoolRepository.class)
+                eventPoolRepository
         );
     }
 
@@ -683,5 +687,108 @@ class EventServiceAndValidatorTest {
         );
         EventDetail updated = eventService.update(created.id(), updateReq);
         assertThat(updated.evidenceDeadline()).isEqualTo(updatedDeadline);
+    }
+
+    @Test
+    @DisplayName("update() tăng version khi chỉ đổi pool mà dòng sự kiện không có gì thay đổi (QE-12)")
+    void updateForcesVersionIncrementWhenOnlyPoolsChange() {
+        UUID eventId = UUID.randomUUID();
+        UUID classId = UUID.randomUUID();
+        givenDraftEvent(UUID.randomUUID(), eventId, classId);
+
+        eventService.update(eventId, upsertWithPools(classId, 0,
+                List.of(new EventPoolUpsert(PoolScopeType.ALL, null, 20, 1, true, false, null))));
+
+        verify(eventRepository).forceIncrementVersion(eventId);
+    }
+
+    @Test
+    @DisplayName("update() không tăng version thêm khi dòng sự kiện đã được cập nhật (QE-12)")
+    void updateDoesNotForceVersionIncrementWhenEventRowChanged() {
+        UUID eventId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID classId = UUID.randomUUID();
+        givenDraftEvent(ownerId, eventId, classId);
+        when(eventRepository.saveAndFlush(any(Event.class))).thenAnswer(inv -> {
+            Event event = inv.getArgument(0);
+            event.setVersion(event.getVersion() + 1);
+            return event;
+        });
+
+        eventService.update(eventId, upsertWithPools(classId, 0,
+                List.of(new EventPoolUpsert(PoolScopeType.ALL, null, 20, 1, true, false, null))));
+
+        verify(eventRepository, never()).forceIncrementVersion(any());
+    }
+
+    @Test
+    @DisplayName("update() không đổi pool và không đổi dữ liệu thì không tăng version (QE-12)")
+    void updateWithoutAnyChangeKeepsVersion() {
+        UUID eventId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID classId = UUID.randomUUID();
+        givenDraftEvent(ownerId, eventId, classId);
+
+        eventService.update(eventId, upsertWithPools(classId, 0, null));
+
+        verify(eventRepository, never()).forceIncrementVersion(any());
+    }
+
+    @Test
+    @DisplayName("update() từ chối thay danh sách pool khi đã có pool được cấp suất -> 409 VERSION_CONFLICT (QE-12)")
+    void updateRejectsReplacingPoolsWithGrantedSeats() {
+        UUID eventId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID classId = UUID.randomUUID();
+        givenDraftEvent(ownerId, eventId, classId);
+        EventPool granted = mock(EventPool.class);
+        when(granted.getUsed()).thenReturn(1);
+        when(eventPoolRepository.findByEventIdOrderByPriorityAscIdAsc(eventId)).thenReturn(List.of(granted));
+
+        assertThatThrownBy(() -> eventService.update(eventId, upsertWithPools(classId, 0,
+                        List.of(new EventPoolUpsert(PoolScopeType.ALL, null, 20, 1, true, false, null)))))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getErrorCode())
+                .isEqualTo(ErrorCode.VERSION_CONFLICT);
+        verify(eventRepository, never()).saveAndFlush(any());
+        verify(eventPoolRepository, never()).deleteByEventId(any());
+    }
+
+    private Event givenDraftEvent(UUID ownerId, UUID eventId, UUID classId) {
+        when(orgClassRepository.existsById(classId)).thenReturn(true);
+        when(orgClassRepository.findAllById(any())).thenReturn(List.of());
+        when(eventRepository.saveAndFlush(any(Event.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Jwt jwt = Jwt.withTokenValue("tok")
+                .header("alg", "HS256")
+                .subject(ownerId.toString())
+                .claim("sid", UUID.randomUUID().toString())
+                .claim("roles", List.of("EVENT_OWNER"))
+                .build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(jwt, null, List.of(new SimpleGrantedAuthority("ROLE_EVENT_OWNER")))
+        );
+
+        Instant now = Instant.parse("2026-11-24T12:00:00Z");
+        Event draft = new Event(
+                eventId, ownerId, "Hội thảo QE-12", "Mô tả", "Hội trường A",
+                now.plusSeconds(7200), now.plusSeconds(14400),
+                now.plusSeconds(3600), now.plusSeconds(7000), now.plusSeconds(15000),
+                AttendanceMethod.DYNAMIC_QR, 10, 3, 50, "Workshop", 5, Set.of(classId)
+        );
+        draft.setVersion(0);
+        when(eventRepository.findById(eventId)).thenReturn(Optional.of(draft));
+        return draft;
+    }
+
+    private static EventUpsert upsertWithPools(UUID classId, int version, List<EventPoolUpsert> pools) {
+        Instant now = Instant.parse("2026-11-24T12:00:00Z");
+        return new EventUpsert(
+                "Hội thảo QE-12", "Mô tả", "Hội trường A",
+                now.plusSeconds(7200), now.plusSeconds(14400),
+                now.plusSeconds(3600), now.plusSeconds(7000), now.plusSeconds(15000),
+                AttendanceMethod.DYNAMIC_QR, 50, Set.of(classId), "Workshop", 5, version,
+                null, null, null, null, null, null, null, null, null, pools
+        );
     }
 }

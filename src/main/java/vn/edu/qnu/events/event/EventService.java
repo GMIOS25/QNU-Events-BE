@@ -184,6 +184,12 @@ public class EventService {
                 : event.getAttendanceMethod();
         eventValidator.validate(upsert, effectiveMethod);
 
+        if (upsert.pools() != null && eventPoolRepository.findByEventIdOrderByPriorityAscIdAsc(id).stream()
+                .anyMatch(pool -> pool.getUsed() > 0)) {
+            throw new ApiException(ErrorCode.VERSION_CONFLICT,
+                    "Sự kiện đã có pool được cấp suất nên không thể thay đổi danh sách pool.");
+        }
+
         event.setTitle(upsert.title());
         event.setDescription(upsert.description());
         event.setLocation(upsert.location());
@@ -204,12 +210,23 @@ public class EventService {
         if (upsert.audienceClassIds() != null) {
             event.getAudienceClassIds().addAll(upsert.audienceClassIds());
         }
+        Integer versionBefore = event.getVersion();
         event.setUpdatedAt(Instant.now(clock));
 
         eventRepository.saveAndFlush(event);
+        if (upsert.pools() != null && versionBefore.equals(event.getVersion())) {
+            event = forceNewVersion(id);
+        }
         eventPoolRepository.deleteByEventId(id);
         savePools(id, upsert.pools());
         return toDetail(event, null, currentUser);
+    }
+
+    // Pool nằm ở bảng riêng nên đổi pool không khiến dòng events được ghi lại; version vẫn phải tăng
+    // để preview dựa trên version cũ hết hiệu lực.
+    private Event forceNewVersion(UUID id) {
+        eventRepository.forceIncrementVersion(id);
+        return eventRepository.findById(id).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
     }
 
     @Transactional
@@ -502,10 +519,10 @@ public class EventService {
     }
 
     private static void applyMetadata(Event event, EventUpsert upsert) {
-        event.setBannerUrl(blankToNull(upsert.bannerUrl()));
-        event.setOrganizerUnit(blankToNull(upsert.organizerUnit()));
+        event.setBannerUrl(EventValidator.normalizeSingleLine(upsert.bannerUrl()));
+        event.setOrganizerUnit(EventValidator.normalizeSingleLine(upsert.organizerUnit()));
         event.setParticipationConditions(blankToNull(upsert.participationConditions()));
-        event.setParticipationFee(blankToNull(upsert.participationFee()));
+        event.setParticipationFee(EventValidator.normalizeSingleLine(upsert.participationFee()));
         event.setAllowOfflineSync(upsert.allowOfflineSync() == null || upsert.allowOfflineSync());
     }
 

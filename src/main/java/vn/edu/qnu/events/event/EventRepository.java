@@ -16,6 +16,10 @@ public interface EventRepository extends JpaRepository<Event, UUID> {
     @Query("UPDATE Event e SET e.previewedVersion = e.version WHERE e.id = :id")
     int updatePreviewedVersion(@Param("id") UUID id);
 
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE Event e SET e.version = e.version + 1 WHERE e.id = :id")
+    int forceIncrementVersion(@Param("id") UUID id);
+
     @Query("""
         SELECT e FROM Event e
         WHERE e.ownerId = :ownerId

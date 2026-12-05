@@ -172,6 +172,59 @@ class EventMetadataIT {
     }
 
     @Test
+    @DisplayName("QE-12: bannerUrl, organizerUnit, participationFee được cắt khoảng trắng hai đầu trước khi lưu; participationConditions giữ nguyên")
+    void singleLineMetadataIsStoredTrimmed() throws Exception {
+        Map<String, Object> body = EventTestRequests.validEvent("Hội thảo khoảng trắng thừa");
+        body.put("bannerUrl", "  https://example.edu.vn/banner.png \n");
+        body.put("organizerUnit", "  Đoàn Thanh khoa Công nghệ Thông tin\t");
+        body.put("participationFee", " Miễn phí ");
+        body.put("participationConditions", "  Điều kiện dòng 1\n  dòng 2  ");
+
+        String response = createEvent(body);
+
+        assertThat(JsonPath.<String>read(response, "$.bannerUrl")).isEqualTo("https://example.edu.vn/banner.png");
+        assertThat(JsonPath.<String>read(response, "$.organizerUnit")).isEqualTo("Đoàn Thanh khoa Công nghệ Thông tin");
+        assertThat(JsonPath.<String>read(response, "$.participationFee")).isEqualTo("Miễn phí");
+        assertThat(JsonPath.<String>read(response, "$.participationConditions"))
+                .isEqualTo("  Điều kiện dòng 1\n  dòng 2  ");
+        assertThat(metadataRow(response))
+                .containsEntry("banner_url", "https://example.edu.vn/banner.png")
+                .containsEntry("organizer_unit", "Đoàn Thanh khoa Công nghệ Thông tin")
+                .containsEntry("participation_fee", "Miễn phí");
+    }
+
+    @Test
+    @DisplayName("QE-12: chuỗi chỉ chứa khoảng trắng dù dài hơn giới hạn vẫn được coi là để trống")
+    void whitespaceOnlyLongValuesAreTreatedAsBlank() throws Exception {
+        Map<String, Object> body = EventTestRequests.validEvent("Hội thảo chỉ khoảng trắng");
+        body.put("bannerUrl", " ".repeat(600));
+        body.put("organizerUnit", " ".repeat(151));
+        body.put("participationFee", "\n".repeat(151));
+
+        String response = createEvent(body);
+
+        assertThat(JsonPath.<String>read(response, "$.bannerUrl")).isNull();
+        assertThat(JsonPath.<String>read(response, "$.organizerUnit")).isNull();
+        assertThat(JsonPath.<String>read(response, "$.participationFee")).isNull();
+    }
+
+    @Test
+    @DisplayName("QE-12: giới hạn độ dài tính trên chuỗi đã cắt khoảng trắng hai đầu")
+    void lengthLimitsApplyToTrimmedValues() throws Exception {
+        String bannerUrl = "https://example.edu.vn/" + "a".repeat(500 - "https://example.edu.vn/".length());
+        Map<String, Object> body = EventTestRequests.validEvent("Hội thảo giới hạn sau cắt");
+        body.put("bannerUrl", "  " + bannerUrl + "  ");
+        body.put("organizerUnit", "  " + "u".repeat(150) + "  ");
+        body.put("participationFee", " " + "f".repeat(150) + " ");
+
+        String response = createEvent(body);
+
+        assertThat(JsonPath.<String>read(response, "$.bannerUrl")).isEqualTo(bannerUrl);
+        assertThat(JsonPath.<String>read(response, "$.organizerUnit")).isEqualTo("u".repeat(150));
+        assertThat(JsonPath.<String>read(response, "$.participationFee")).isEqualTo("f".repeat(150));
+    }
+
+    @Test
     @DisplayName("QE-12: sửa sự kiện nháp thay toàn bộ thông tin mở rộng; chuỗi rỗng được lưu là trống")
     void updateReplacesOptionalMetadata() throws Exception {
         Map<String, Object> body = EventTestRequests.validEvent("Hội thảo sửa thông tin mở rộng");

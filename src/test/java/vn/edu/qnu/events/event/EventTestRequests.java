@@ -35,4 +35,23 @@ final class EventTestRequests {
         body.put("activityPoints", 5);
         return body;
     }
+
+    @SafeVarargs
+    static Map<String, Object> eventWithPools(String title, Map<String, Object>... pools) {
+        Map<String, Object> body = validEvent(title);
+        body.put("pools", List.of(pools));
+        return body;
+    }
+
+    static Map<String, Object> pool(String scopeType, String scopeRef, int capacity, int priority,
+                                    boolean allowOverflow, boolean isMandatory) {
+        Map<String, Object> pool = new LinkedHashMap<>();
+        pool.put("scopeType", scopeType);
+        pool.put("scopeRef", scopeRef);
+        pool.put("capacity", capacity);
+        pool.put("priority", priority);
+        pool.put("allowOverflow", allowOverflow);
+        pool.put("isMandatory", isMandatory);
+        return pool;
+    }
 }

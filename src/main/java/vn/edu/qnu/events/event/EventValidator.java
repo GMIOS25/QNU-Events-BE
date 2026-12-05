@@ -12,8 +12,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Component
 public class EventValidator {
@@ -154,25 +156,35 @@ public class EventValidator {
     }
 
     private static void validateOptionalMetadata(EventUpsert upsert, Map<String, String> fieldErrors) {
-        String bannerUrl = upsert.bannerUrl();
-        if (bannerUrl != null && !bannerUrl.isBlank()) {
+        String bannerUrl = normalizeSingleLine(upsert.bannerUrl());
+        if (bannerUrl != null) {
             if (bannerUrl.length() > MAX_BANNER_URL_LENGTH) {
                 fieldErrors.put("bannerUrl", "Đường dẫn banner không vượt quá 500 ký tự.");
             } else if (!isHttpUrl(bannerUrl)) {
                 fieldErrors.put("bannerUrl", "Đường dẫn banner phải là địa chỉ http:// hoặc https://.");
             }
         }
-        if (upsert.organizerUnit() != null && upsert.organizerUnit().length() > MAX_SHORT_TEXT_LENGTH) {
+        String organizerUnit = normalizeSingleLine(upsert.organizerUnit());
+        if (organizerUnit != null && organizerUnit.length() > MAX_SHORT_TEXT_LENGTH) {
             fieldErrors.put("organizerUnit", "Đơn vị tổ chức không vượt quá 150 ký tự.");
         }
-        if (upsert.participationFee() != null && upsert.participationFee().length() > MAX_SHORT_TEXT_LENGTH) {
+        String participationFee = normalizeSingleLine(upsert.participationFee());
+        if (participationFee != null && participationFee.length() > MAX_SHORT_TEXT_LENGTH) {
             fieldErrors.put("participationFee", "Phí tham gia không vượt quá 150 ký tự.");
         }
     }
 
+    static String normalizeSingleLine(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
     private static boolean isHttpUrl(String value) {
         try {
-            URI uri = URI.create(value.trim());
+            URI uri = URI.create(value);
             String scheme = uri.getScheme();
             return uri.getHost() != null
                     && ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme));
@@ -186,7 +198,8 @@ public class EventValidator {
         if (pools == null || pools.isEmpty()) {
             return;
         }
-        int totalCapacity = 0;
+        Set<String> audienceClassCodes = loadAudienceClassCodes(pools, upsert.audienceClassIds());
+        long totalCapacity = 0L;
         Set<String> seenScopes = new HashSet<>();
         for (int i = 0; i < pools.size(); i++) {
             EventPoolUpsert pool = pools.get(i);
@@ -195,7 +208,7 @@ public class EventValidator {
                 fieldErrors.put("pools[" + i + "]", "Pool không được rỗng.");
                 continue;
             }
-            String scopeKey = validateScope(pool, upsert, fieldErrors, fieldPrefix);
+            String scopeKey = validateScope(pool, audienceClassCodes, fieldErrors, fieldPrefix);
             if (scopeKey != null && !seenScopes.add(scopeKey)) {
                 fieldErrors.put(fieldPrefix + "scopeRef", "Trùng phạm vi với một pool khác trong cùng sự kiện.");
             }
@@ -218,8 +231,19 @@ public class EventValidator {
         }
     }
 
-    private String validateScope(EventPoolUpsert pool, EventUpsert upsert, Map<String, String> fieldErrors,
-                                 String fieldPrefix) {
+    private Set<String> loadAudienceClassCodes(List<EventPoolUpsert> pools, Set<UUID> audienceClassIds) {
+        boolean hasClassPool = pools.stream().anyMatch(pool -> pool != null && pool.scopeType() == PoolScopeType.LOP);
+        if (!hasClassPool || audienceClassIds == null || audienceClassIds.isEmpty()
+                || audienceClassIds.stream().anyMatch(Objects::isNull)) {
+            return Set.of();
+        }
+        return orgClassRepository.findAllById(audienceClassIds).stream()
+                .map(OrgClass::getCode)
+                .collect(Collectors.toSet());
+    }
+
+    private String validateScope(EventPoolUpsert pool, Set<String> audienceClassCodes,
+                                 Map<String, String> fieldErrors, String fieldPrefix) {
         if (pool.scopeType() == null) {
             fieldErrors.put(fieldPrefix + "scopeType", "Loại phạm vi pool là bắt buộc.");
             return null;
@@ -236,22 +260,12 @@ public class EventValidator {
             fieldErrors.put(fieldPrefix + "scopeRef", "Phạm vi pool không vượt quá 100 ký tự.");
             return null;
         }
-        if (pool.scopeType() == PoolScopeType.LOP && !isAudienceClassCode(scopeRef, upsert.audienceClassIds())) {
+        if (pool.scopeType() == PoolScopeType.LOP && !audienceClassCodes.contains(scopeRef)) {
             fieldErrors.put(fieldPrefix + "scopeRef",
                     "Mã lớp " + scopeRef + " không nằm trong danh sách lớp đối tượng của sự kiện.");
             return null;
         }
         return pool.scopeType().name() + ":" + scopeRef.toUpperCase(Locale.ROOT);
-    }
-
-    private boolean isAudienceClassCode(String classCode, Set<UUID> audienceClassIds) {
-        if (audienceClassIds == null || audienceClassIds.isEmpty()) {
-            return false;
-        }
-        return orgClassRepository.findByCode(classCode)
-                .map(OrgClass::getId)
-                .filter(audienceClassIds::contains)
-                .isPresent();
     }
 
     private void populateGpsFieldErrors(
