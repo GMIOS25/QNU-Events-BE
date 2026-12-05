@@ -49,6 +49,12 @@ public class EventValidator {
             }
         }
 
+        if (upsert.evidenceDeadline() != null && upsert.attendanceCloseAt() != null) {
+            if (upsert.evidenceDeadline().isBefore(upsert.attendanceCloseAt())) {
+                fieldErrors.put("evidenceDeadline", "Hạn nộp minh chứng phải lớn hơn hoặc bằng thời gian đóng điểm danh.");
+            }
+        }
+
         if (upsert.quotaTotal() == null || upsert.quotaTotal() < 1) {
             fieldErrors.put("quotaTotal", "Số lượng chỗ tối thiểu là 1.");
         }

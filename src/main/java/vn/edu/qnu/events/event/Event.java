@@ -70,6 +70,9 @@ public class Event {
     @Column(name = "allowed_radius_meters")
     private Integer allowedRadiusMeters;
 
+    @Column(name = "evidence_deadline")
+    private Instant evidenceDeadline;
+
     @Column(name = "quota_total", nullable = false)
     private int quotaTotal;
 
@@ -212,5 +215,7 @@ public class Event {
     public void setGpsLng(Double gpsLng) { this.gpsLng = gpsLng; }
     public Integer getAllowedRadiusMeters() { return allowedRadiusMeters; }
     public void setAllowedRadiusMeters(Integer allowedRadiusMeters) { this.allowedRadiusMeters = allowedRadiusMeters; }
+    public Instant getEvidenceDeadline() { return evidenceDeadline; }
+    public void setEvidenceDeadline(Instant evidenceDeadline) { this.evidenceDeadline = evidenceDeadline; }
 }
 
