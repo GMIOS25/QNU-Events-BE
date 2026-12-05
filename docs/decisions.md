@@ -156,7 +156,7 @@
 
 ---
 
-## Nhóm 11 · Phân công lớp BCS & CVHT — QE-103 (A-QE103-01..08).
+## Nhóm 11 · Phân công lớp BCS & CVHT — `QE-103` (`A-QE103-01..08`)
 
 > **Nguồn:** Rà soát `QE-103` ngày `05/12/2026` đối chiếu `sprint2-contract.md` §1, `V2__sprint2_core_extensions.sql`, `rbac-5-role-access-policy.md` và AC Jira `QE-103`. Owner `QE-103` (A1) đã chốt các mục dưới đây; theo `R11` giữ nhãn **Assumption** cho tới khi Tech Lead/PO duyệt qua PR.
 

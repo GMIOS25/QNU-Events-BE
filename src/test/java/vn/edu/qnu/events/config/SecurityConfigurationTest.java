@@ -54,6 +54,8 @@ class SecurityConfigurationTest {
         @GetMapping("/api/v1/classes")
         public String getClasses() {
             return "classes";
+        }
+
         @PostMapping("/api/v1/events/{id}/attendance/evidence")
         public String postEvidenceAttendance() {
             return "evidence-ok";
