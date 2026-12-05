@@ -788,10 +788,12 @@ class EventIT {
     @Test
     @DisplayName("16. [AC1] Sinh viên chỉ thấy sự kiện PUBLISHED dành cho lớp mình; DRAFT và sự kiện lớp khác bị ẩn ở server")
     void studentOnlySeesPublishedEventsForTheirClass() throws Exception {
-        String publishedTitle = "Sự kiện công bố K49 " + UUID.randomUUID().toString().substring(0, 8);
+        // Danh sách mặc định 20 dòng/trang: lọc theo marker để không phụ thuộc sự kiện IT khác để lại
+        String marker = UUID.randomUUID().toString().substring(0, 8);
+        String publishedTitle = "Sự kiện công bố K49 " + marker;
         createAndPublishEvent(publishedTitle, "Hội thảo học thuật", 50);
 
-        String draftTitle = "Sự kiện nháp ẩn " + UUID.randomUUID().toString().substring(0, 8);
+        String draftTitle = "Sự kiện nháp ẩn " + marker;
         mockMvc.perform(post("/api/v1/events")
                         .header("Authorization", "Bearer " + ownerToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -799,6 +801,7 @@ class EventIT {
                 .andExpect(status().isCreated());
 
         MvcResult listRes = mockMvc.perform(get("/api/v1/events")
+                        .queryParam("q", marker)
                         .header("Authorization", "Bearer " + studentToken))
                 .andExpect(status().isOk())
                 .andReturn();
@@ -808,6 +811,7 @@ class EventIT {
         assertFalse(body.contains(draftTitle), "Sinh viên tuyệt đối không được thấy sự kiện nháp DRAFT");
 
         mockMvc.perform(get("/api/v1/events")
+                        .queryParam("q", marker)
                         .header("Authorization", "Bearer " + student3Token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[?(@.title == '" + publishedTitle + "')]", empty()));

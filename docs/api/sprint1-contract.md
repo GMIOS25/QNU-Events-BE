@@ -53,7 +53,7 @@ Mọi phản hồi lỗi (HTTP status ≥ 400) đều trả về cấu trúc Api
 | `POST` | `/api/v1/auth/login` | Public | `{loginId, password}` | 200 `{accessToken, expiresAt, user:{id,loginId,fullName,studentCode,roles,classId}}` | TTL 8 giờ |
 | `POST` | `/api/v1/auth/logout` | Authenticated | — | 204 No Content | Thu hồi phiên làm việc tức thì |
 | `GET` | `/api/v1/auth/me` | Authenticated | — | 200 `{id, loginId, fullName, studentCode, roles, classId}` | Lấy thông tin người dùng từ JWT |
-| `GET` | `/api/v1/classes` | EVENT_OWNER | — | 200 `[{id, code, name, facultyName}]` | Lấy danh sách lớp để chọn audience |
+| `GET` | `/api/v1/classes` | EVENT_OWNER, SYSTEM_ADMIN | — | 200 `[{id, code, name, facultyName}]` | Lấy danh sách lớp để chọn audience; từ Sprint 2 (`QE-103`) `SYSTEM_ADMIN` cũng gọi được để nạp dropdown lớp ở màn phân công BCS/CVHT |
 | `POST` | `/api/v1/events` | EVENT_OWNER | `EventUpsert` | 201 `EventDetail` (status: `DRAFT`) | Tạo sự kiện nháp |
 | `PUT` | `/api/v1/events/{id}` | EVENT_OWNER | `EventUpsert + version` | 200 `EventDetail` | Chỉ sửa khi `DRAFT`; lệch version → 409 |
 | `GET` | `/api/v1/events/{id}/preview` | EVENT_OWNER | — | 200 `{event: EventDetail, previewVersion: number}` | Chỉ cho phép khi `DRAFT` (khác `DRAFT` → `409 VERSION_CONFLICT`); đánh dấu `previewed_version = version` |
