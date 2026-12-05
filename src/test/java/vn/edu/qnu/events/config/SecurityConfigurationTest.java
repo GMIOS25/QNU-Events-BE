@@ -51,6 +51,11 @@ class SecurityConfigurationTest {
             return "gps-ok";
         }
 
+        @GetMapping("/api/v1/classes")
+        public String getClasses() {
+            return "classes";
+        }
+
         @PostMapping("/api/v1/events/{id}/attendance/evidence")
         public String postEvidenceAttendance() {
             return "evidence-ok";
@@ -60,10 +65,187 @@ class SecurityConfigurationTest {
         public String postProxyAttendance() {
             return "proxy-ok";
         }
+
+        @GetMapping("/api/v1/review/evidences/{id}/file")
+        public String getEvidenceFile() {
+            return "evidence-file-ok";
+        }
+
+        @PostMapping("/api/v1/events/{id}/appeals")
+        public String postAppeal() {
+            return "appeal-ok";
+        }
+
+        @PostMapping("/api/v1/appeals/{id}/escalate")
+        public String postEscalate() {
+            return "escalate-ok";
+        }
+
+        @GetMapping("/api/v1/me/appeals")
+        public String getMyAppeals() {
+            return "my-appeals-ok";
+        }
+
+        @GetMapping("/api/v1/advisor/appeals")
+        public String getAdvisorAppeals() {
+            return "advisor-appeals-ok";
+        }
+
+        @PostMapping("/api/v1/advisor/appeals/{id}/decide")
+        public String postAdvisorDecide() {
+            return "advisor-decide-ok";
+        }
+
+        @GetMapping("/api/v1/owner/appeals")
+        public String getOwnerAppeals() {
+            return "owner-appeals-ok";
+        }
+
+        @PostMapping("/api/v1/owner/appeals/{id}/decide")
+        public String postOwnerDecide() {
+            return "owner-decide-ok";
+        }
+    }
+
+    private static final String APPEAL_ID = "00000000-0000-0000-0000-000000000002";
+    private static final String EVENT_ID = "00000000-0000-0000-0000-000000000001";
+
+    @Test
+    void appealEndpointsRejectAnonymousWith401() throws Exception {
+        mockMvc.perform(post("/api/v1/events/" + EVENT_ID + "/appeals"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        mockMvc.perform(post("/api/v1/appeals/" + APPEAL_ID + "/escalate"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        mockMvc.perform(get("/api/v1/me/appeals"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = {"EVENT_OWNER", "CVHT"})
+    void appealEndpointsRejectNonStudentWith403() throws Exception {
+        mockMvc.perform(post("/api/v1/events/" + EVENT_ID + "/appeals"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(post("/api/v1/appeals/" + APPEAL_ID + "/escalate"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(get("/api/v1/me/appeals"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void appealEndpointsAllowStudentRole() throws Exception {
+        mockMvc.perform(post("/api/v1/events/" + EVENT_ID + "/appeals")).andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/appeals/" + APPEAL_ID + "/escalate")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/me/appeals")).andExpect(status().isOk());
+    }
+
+    @Test
+    void appealReviewEndpointsRejectAnonymousWith401() throws Exception {
+        mockMvc.perform(get("/api/v1/advisor/appeals"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        mockMvc.perform(post("/api/v1/advisor/appeals/" + APPEAL_ID + "/decide"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        mockMvc.perform(get("/api/v1/owner/appeals"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        mockMvc.perform(post("/api/v1/owner/appeals/" + APPEAL_ID + "/decide"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = {"STUDENT", "EVENT_OWNER", "SYSTEM_ADMIN"})
+    void advisorAppealEndpointsRequireCvhtRole() throws Exception {
+        mockMvc.perform(get("/api/v1/advisor/appeals"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(post("/api/v1/advisor/appeals/" + APPEAL_ID + "/decide"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = {"STUDENT", "CVHT", "SYSTEM_ADMIN"})
+    void ownerAppealEndpointsRequireEventOwnerRole() throws Exception {
+        mockMvc.perform(get("/api/v1/owner/appeals"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(post("/api/v1/owner/appeals/" + APPEAL_ID + "/decide"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "CVHT")
+    void advisorAppealEndpointsAllowCvhtRole() throws Exception {
+        mockMvc.perform(get("/api/v1/advisor/appeals")).andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/advisor/appeals/" + APPEAL_ID + "/decide")).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void ownerAppealEndpointsAllowEventOwnerRole() throws Exception {
+        mockMvc.perform(get("/api/v1/owner/appeals")).andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/owner/appeals/" + APPEAL_ID + "/decide")).andExpect(status().isOk());
     }
 
     @Autowired
     MockMvc mockMvc;
+
+    private static final String EVIDENCE_FILE_URL = "/api/v1/review/evidences/00000000-0000-0000-0000-000000000003/file";
+
+    @Test
+    void evidenceFileRejectsAnonymousWith401() throws Exception {
+        mockMvc.perform(get(EVIDENCE_FILE_URL))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    void evidenceFileRejectsSystemAdminWith403() throws Exception {
+        mockMvc.perform(get(EVIDENCE_FILE_URL))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void evidenceFileAllowsStudentRole() throws Exception {
+        mockMvc.perform(get(EVIDENCE_FILE_URL)).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "CLASS_REPRESENTATIVE")
+    void evidenceFileAllowsClassRepresentativeRole() throws Exception {
+        mockMvc.perform(get(EVIDENCE_FILE_URL)).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "CVHT")
+    void evidenceFileAllowsCvhtRole() throws Exception {
+        mockMvc.perform(get(EVIDENCE_FILE_URL)).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void evidenceFileAllowsEventOwnerRole() throws Exception {
+        mockMvc.perform(get(EVIDENCE_FILE_URL)).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void evidenceFileOnlyAllowsGet() throws Exception {
+        mockMvc.perform(post(EVIDENCE_FILE_URL)).andExpect(status().isForbidden());
+    }
 
     @Test
     void anonymousRequestsCannotAccessBusinessEndpoints() throws Exception {
@@ -168,6 +350,26 @@ class SecurityConfigurationTest {
     void gpsAttendanceEndpointAllowsStudentRole() throws Exception {
         mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/gps"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    void classesEndpointAllowsSystemAdmin() throws Exception {
+        mockMvc.perform(get("/api/v1/classes")).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void classesEndpointStillAllowsEventOwner() throws Exception {
+        mockMvc.perform(get("/api/v1/classes")).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void classesEndpointRejectsStudent() throws Exception {
+        mockMvc.perform(get("/api/v1/classes"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
     @Test
