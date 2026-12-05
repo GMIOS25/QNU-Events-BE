@@ -51,6 +51,16 @@ class SecurityConfigurationTest {
             return "gps-ok";
         }
 
+        @PostMapping("/api/v1/events/{id}/attendance/evidence")
+        public String postEvidenceAttendance() {
+            return "evidence-ok";
+        }
+
+        @PostMapping("/api/v1/events/{id}/attendance/proxy")
+        public String postProxyAttendance() {
+            return "proxy-ok";
+        }
+
         @PostMapping("/api/v1/events/{id}/appeals")
         public String postAppeal() {
             return "appeal-ok";
@@ -291,5 +301,57 @@ class SecurityConfigurationTest {
         assertThatThrownBy(() -> config.corsConfigurationSource(java.util.List.of("*")))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("*");
+    }
+
+    @Test
+    void evidenceAttendanceEndpointRejectsAnonymousWith401() throws Exception {
+        mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/evidence"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void evidenceAttendanceEndpointRejectsEventOwnerWith403() throws Exception {
+        mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/evidence"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void evidenceAttendanceEndpointAllowsStudentRole() throws Exception {
+        mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/evidence"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void proxyAttendanceEndpointRejectsAnonymousWith401() throws Exception {
+        mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/proxy"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void proxyAttendanceEndpointRejectsEventOwnerWith403() throws Exception {
+        mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/proxy"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "CVHT")
+    void proxyAttendanceEndpointRejectsCvhtWith403() throws Exception {
+        mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/proxy"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void proxyAttendanceEndpointAllowsStudentRole() throws Exception {
+        mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/proxy"))
+                .andExpect(status().isOk());
     }
 }

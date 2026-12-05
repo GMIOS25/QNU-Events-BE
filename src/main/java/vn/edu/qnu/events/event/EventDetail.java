@@ -36,8 +36,53 @@ public record EventDetail(
         boolean eligible,
         Double gpsLat,
         Double gpsLng,
-        Integer allowedRadiusMeters
+        Integer allowedRadiusMeters,
+        Instant evidenceDeadline
 ) {
+    public EventDetail(
+            UUID id,
+            String title,
+            String description,
+            String location,
+            Instant startAt,
+            Instant endAt,
+            Instant registrationDeadline,
+            Instant attendanceOpenAt,
+            Instant attendanceCloseAt,
+            AttendanceMethod attendanceMethod,
+            int qrRotationSeconds,
+            int qrGraceSeconds,
+            int quotaTotal,
+            int registeredCount,
+            int remainingQuota,
+            boolean registrationOpen,
+            boolean attendanceOpen,
+            String myRegistrationStatus,
+            EventStatus status,
+            String activityType,
+            int activityPoints,
+            UUID ownerId,
+            Set<UUID> audienceClassIds,
+            Integer version,
+            Integer previewedVersion,
+            Instant publishedAt,
+            List<EventAudienceClass> audienceClasses,
+            boolean eligible,
+            Double gpsLat,
+            Double gpsLng,
+            Integer allowedRadiusMeters
+    ) {
+        this(
+                id, title, description, location, startAt, endAt, registrationDeadline,
+                attendanceOpenAt, attendanceCloseAt, attendanceMethod, qrRotationSeconds,
+                qrGraceSeconds, quotaTotal, registeredCount, remainingQuota,
+                registrationOpen, attendanceOpen, myRegistrationStatus, status,
+                activityType, activityPoints, ownerId, audienceClassIds, version,
+                previewedVersion, publishedAt, audienceClasses, eligible,
+                gpsLat, gpsLng, allowedRadiusMeters, null
+        );
+    }
+
     public EventDetail(
             UUID id,
             String title,
@@ -75,7 +120,7 @@ public record EventDetail(
                 registrationOpen, attendanceOpen, myRegistrationStatus, status,
                 activityType, activityPoints, ownerId, audienceClassIds, version,
                 previewedVersion, publishedAt, audienceClasses, eligible,
-                null, null, null
+                null, null, null, null
         );
     }
 
