@@ -198,7 +198,7 @@
 
 ---
 
-## Nhóm 10 · Xem tệp minh chứng qua BE — `QE-24` / `QE-161` (`A-EVD-01..04`)
+## Nhóm 12 · Xem tệp minh chứng qua BE — `QE-24` / `QE-161` (`A-EVD-01..04`)
 
 > **Nguồn:** Triển khai `GET /api/v1/review/evidences/{id}/file` (`UC029`, `NFR-SEC-007`, `ARCH-A03`). AC `QE-24` nêu người được xem nhưng chưa chi tiết phạm vi; owner `QE-24` (A4) chốt các mục dưới đây, giữ nhãn **Assumption** theo `R11`.
 
@@ -207,4 +207,4 @@
 | **A-EVD-01** | **Phạm vi người xem:** `STUDENT` chỉ xem minh chứng có `student_id` là mình (người nộp hộ `submitted_by` **không** được xem); `CLASS_REPRESENTATIVE` xem SV thuộc lớp trong `bcs_class_assignment` còn hiệu lực; `EVENT_OWNER` xem minh chứng của sự kiện mình sở hữu; `SYSTEM_ADMIN` không được xem (`403`). | Ảnh là dữ liệu của SV được điểm danh; giới hạn theo AC `QE-24`. | `QE-24`, `QE-161`, `QE-19`, `QE-43` | **ASSUMPTION — owner `QE-24` chốt `05/12/2026`, chờ duyệt** |
 | **A-EVD-02** | **Ngoài phạm vi trả `404`:** minh chứng không tồn tại, đã xóa bản online (`deleted_at`), mất tệp trong kho, hoặc người gọi không có quyền xem đều trả cùng `404 NOT_FOUND`; `403` chỉ khi sai vai trò ở tầng bảo mật. | Không cho dò id minh chứng của người khác (giống chống dò ở `A-QE19-01`). | `QE-161`, `QE-163` | **ASSUMPTION — owner `QE-24` chốt `05/12/2026`, chờ duyệt** |
 | **A-EVD-03** | **CVHT chỉ xem khi có đơn cần xử lý:** CVHT đang được phân công lớp của SV (`advisor_class_assignment`, `revoked_at IS NULL`) **và** SV có đơn khiếu nại `assigned_role = 'CVHT'` cho sự kiện đó (mọi trạng thái). | AC `QE-24`: "CVHT khi giải quyết R1 đúng lớp"; hạn chế CVHT xem ảnh khi không có việc cần xử lý. | `QE-24`, `QE-60`, `A-REV-02` | **ASSUMPTION — owner `QE-24` chốt `05/12/2026`, chờ duyệt** |
-| **A-EVD-04** | **Audit thao tác xem:** ghi `audit_logs` `EVIDENCE_FILE_VIEWED` (target `EVIDENCE`, `details: { eventId, studentId }`) khi `CLASS_REPRESENTATIVE`/`CVHT`/`EVENT_OWNER` xem ảnh; SV xem ảnh của mình không ghi. | Truy vết truy cập dữ liệu nhạy cảm của SV mà không làm phình log. | `QE-161`, `QE-23`, `QE-61` | **ASSUMPTION — owner `QE-24` chốt `05/12/2026`, chờ duyệt** |
+| **A-EVD-04** | **Audit thao tác xem:** ghi `audit_logs` `EVIDENCE_FILE_VIEWED` (target `ATTENDANCE_EVIDENCE`, cùng `targetType` với `QE-43`; `details: { eventId, studentId }`) khi `CLASS_REPRESENTATIVE`/`CVHT`/`EVENT_OWNER` xem ảnh; SV xem ảnh của mình không ghi. | Truy vết truy cập dữ liệu nhạy cảm của SV mà không làm phình log. | `QE-161`, `QE-23`, `QE-61` | **ASSUMPTION — owner `QE-24` chốt `05/12/2026`, chờ duyệt** |

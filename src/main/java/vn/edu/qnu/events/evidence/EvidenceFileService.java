@@ -30,7 +30,9 @@ import java.util.UUID;
 public class EvidenceFileService {
 
     private static final Logger log = LoggerFactory.getLogger(EvidenceFileService.class);
-    private static final String OCTET_STREAM = "application/octet-stream";
+    static final String OCTET_STREAM = "application/octet-stream";
+    /** Cùng {@code targetType} với audit duyệt minh chứng (QE-43) để QE-23 lọc theo một giá trị. */
+    static final String AUDIT_TARGET_TYPE = "ATTENDANCE_EVIDENCE";
 
     private final JdbcTemplate jdbcTemplate;
     private final EvidenceStoragePort evidenceStoragePort;
@@ -80,7 +82,7 @@ public class EvidenceFileService {
             Map<String, Object> details = new LinkedHashMap<>();
             details.put("eventId", evidence.eventId().toString());
             details.put("studentId", evidence.studentId().toString());
-            auditService.record(user.userId(), viewerRole, "EVIDENCE_FILE_VIEWED", "EVIDENCE",
+            auditService.record(user.userId(), viewerRole, "EVIDENCE_FILE_VIEWED", AUDIT_TARGET_TYPE,
                     evidence.id().toString(), "SUCCESS", null, details);
         }
 

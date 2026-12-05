@@ -28,13 +28,17 @@ public class EvidenceFileController {
     @GetMapping("/api/v1/review/evidences/{id}/file")
     public ResponseEntity<byte[]> file(@PathVariable("id") UUID evidenceId) {
         EvidenceFile file = evidenceFileService.load(evidenceId);
-        String extension = EvidenceFileValidator.MIME_PNG.equals(file.mimeType()) ? ".png" : ".jpg";
+        // Chỉ JPEG/PNG hiển thị inline; kiểu khác (dữ liệu cũ/không hợp lệ) buộc tải về dạng nhị phân.
+        boolean image = !EvidenceFileService.OCTET_STREAM.equals(file.mimeType());
+        String extension = EvidenceFileValidator.MIME_PNG.equals(file.mimeType()) ? ".png"
+                : EvidenceFileValidator.MIME_JPEG.equals(file.mimeType()) ? ".jpg" : ".bin";
+        ContentDisposition disposition = (image ? ContentDisposition.inline() : ContentDisposition.attachment())
+                .filename("evidence-" + file.evidenceId() + extension).build();
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore().cachePrivate())
                 .header(HttpHeaders.PRAGMA, "no-cache")
                 .header("X-Content-Type-Options", "nosniff")
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
-                        .filename("evidence-" + file.evidenceId() + extension).build().toString())
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
                 .contentType(MediaType.parseMediaType(file.mimeType()))
                 .contentLength(file.content().length)
                 .body(file.content());

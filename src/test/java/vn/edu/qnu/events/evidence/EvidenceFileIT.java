@@ -34,6 +34,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -67,6 +68,11 @@ class EvidenceFileIT {
     private UUID class1Id;
     private UUID class2Id;
 
+    // Chỉ xóa đúng bản ghi do test tạo (không xóa toàn bảng) để không ảnh hưởng IT khác.
+    private final List<UUID> createdEventIds = new ArrayList<>();
+    private final List<UUID> createdAttendanceIds = new ArrayList<>();
+    private final List<UUID> createdEvidenceIds = new ArrayList<>();
+    private final List<UUID> createdAppealIds = new ArrayList<>();
     private final List<String> storedKeys = new ArrayList<>();
     private final List<UUID> createdBcsAssignments = new ArrayList<>();
     private final List<UUID> createdAdvisorAssignments = new ArrayList<>();
@@ -74,7 +80,6 @@ class EvidenceFileIT {
 
     @BeforeEach
     void setUp() {
-        cleanUp();
         student1Id = userId("sv001");
         student2Id = userId("sv002");
         ownerId = userId("owner01");
@@ -86,7 +91,23 @@ class EvidenceFileIT {
 
     @AfterEach
     void tearDown() {
-        cleanUp();
+        for (UUID id : createdAppealIds) {
+            jdbcTemplate.update("DELETE FROM appeals WHERE id = ?", id);
+        }
+        createdAppealIds.clear();
+        for (UUID id : createdEvidenceIds) {
+            jdbcTemplate.update("DELETE FROM attendance_evidences WHERE id = ?", id);
+        }
+        createdEvidenceIds.clear();
+        for (UUID id : createdAttendanceIds) {
+            jdbcTemplate.update("DELETE FROM attendances WHERE id = ?", id);
+        }
+        createdAttendanceIds.clear();
+        for (UUID id : createdEventIds) {
+            jdbcTemplate.update("DELETE FROM event_audience WHERE event_id = ?", id);
+            jdbcTemplate.update("DELETE FROM events WHERE id = ?", id);
+        }
+        createdEventIds.clear();
         for (String key : storedKeys) {
             evidenceStoragePort.delete(key);
         }
@@ -103,14 +124,6 @@ class EvidenceFileIT {
             jdbcTemplate.update("DELETE FROM user_role WHERE user_id = ? AND role = 'CLASS_REPRESENTATIVE'", student2Id);
             grantedBcsRole = false;
         }
-    }
-
-    private void cleanUp() {
-        jdbcTemplate.update("DELETE FROM student_restrictions");
-        jdbcTemplate.update("DELETE FROM appeals WHERE parent_appeal_id IS NOT NULL");
-        jdbcTemplate.update("DELETE FROM appeals");
-        jdbcTemplate.update("DELETE FROM attendance_evidences");
-        attendanceRepository.deleteAll();
     }
 
     // ------------------------------------------------------------------ fixtures
@@ -144,6 +157,20 @@ class EvidenceFileIT {
     }
 
     private void assignCvht(UUID classId) {
+        assignCvht(classId, null);
+    }
+
+    /** {@code revokedAt != null}: tạo phân công đã thu hồi (không ảnh hưởng phân công đang hiệu lực nếu có). */
+    private void assignCvht(UUID classId, Instant revokedAt) {
+        if (revokedAt != null) {
+            UUID id = UUID.randomUUID();
+            jdbcTemplate.update("""
+                    INSERT INTO advisor_class_assignment (id, user_id, class_id, assigned_by, revoked_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """, id, cvhtId, classId, ownerId, Timestamp.from(revokedAt));
+            createdAdvisorAssignments.add(id);
+            return;
+        }
         Integer active = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM advisor_class_assignment WHERE user_id = ? AND class_id = ? AND revoked_at IS NULL
                 """, Integer.class, cvhtId, classId);
@@ -167,16 +194,24 @@ class EvidenceFileIT {
                 10, 3, 100, "Hội thảo khoa học", 10, Set.of(class1Id, class2Id));
         event.setStatus(EventStatus.PUBLISHED);
         event.setPublishedAt(startAt.minus(3, ChronoUnit.DAYS));
-        return eventRepository.saveAndFlush(event);
+        Event saved = eventRepository.saveAndFlush(event);
+        createdEventIds.add(saved.getId());
+        return saved;
     }
 
     private record StoredEvidence(UUID id, byte[] content, String storageKey) {
     }
 
     private StoredEvidence evidence(UUID eventId, UUID studentId, UUID submittedBy, String format) throws Exception {
+        return evidence(eventId, studentId, submittedBy, format, "png".equals(format) ? "image/png" : "image/jpeg");
+    }
+
+    private StoredEvidence evidence(UUID eventId, UUID studentId, UUID submittedBy, String format, String mimeType)
+            throws Exception {
         byte[] content = EvidenceFileValidatorTest.createValidImage(format, 12, 12);
         UUID attendanceId = attendanceRepository.saveAndFlush(new Attendance(UUID.randomUUID(), eventId, studentId,
                 "EVIDENCE", "PENDING", Instant.now().minus(1, ChronoUnit.HOURS))).getId();
+        createdAttendanceIds.add(attendanceId);
         UUID id = UUID.randomUUID();
         String key = id + ("png".equals(format) ? ".png" : ".jpg");
         evidenceStoragePort.put(key, content);
@@ -186,7 +221,8 @@ class EvidenceFileIT {
                     storage_key, mime_type, file_size_bytes)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, id, attendanceId, eventId, studentId, submittedBy, !studentId.equals(submittedBy), key,
-                "png".equals(format) ? "image/png" : "image/jpeg", content.length);
+                mimeType, content.length);
+        createdEvidenceIds.add(id);
         return new StoredEvidence(id, content, key);
     }
 
@@ -196,11 +232,13 @@ class EvidenceFileIT {
 
     private void appeal(UUID eventId, UUID studentId, String assignedRole) {
         Instant now = Instant.now();
+        UUID id = UUID.randomUUID();
+        createdAppealIds.add(id);
         jdbcTemplate.update("""
                 INSERT INTO appeals (id, event_id, student_id, round, assigned_role, category, status, reason,
                     t0_anchor_at, deadline_at, created_at)
                 VALUES (?, ?, ?, 1, ?, ?, 'PENDING', 'Lý do khiếu nại đủ dài', ?, ?, ?)
-                """, UUID.randomUUID(), eventId, studentId, assignedRole,
+                """, id, eventId, studentId, assignedRole,
                 "CVHT".equals(assignedRole) ? "EVIDENCE_REJECTED" : "NO_SHOW_WAIVER",
                 Timestamp.from(now.minus(1, ChronoUnit.DAYS)), Timestamp.from(now.plus(4, ChronoUnit.DAYS)),
                 Timestamp.from(now));
@@ -275,12 +313,13 @@ class EvidenceFileIT {
         fetch(token("owner01"), ev.id()).andExpect(status().isOk());
 
         assertThat(jdbcTemplate.queryForMap("""
-                SELECT actor_id, actor_role, outcome, details->>'studentId' AS student_id
+                SELECT actor_id, actor_role, outcome, target_type, details->>'studentId' AS student_id
                 FROM audit_logs WHERE action = 'EVIDENCE_FILE_VIEWED' AND target_id = ?
                 """, ev.id().toString()))
                 .containsEntry("actor_id", ownerId)
                 .containsEntry("actor_role", "EVENT_OWNER")
                 .containsEntry("outcome", "SUCCESS")
+                .containsEntry("target_type", "ATTENDANCE_EVIDENCE")
                 .containsEntry("student_id", student1Id.toString());
     }
 
@@ -400,5 +439,31 @@ class EvidenceFileIT {
         mockMvc.perform(get("/api/v1/review/evidences/not-a-uuid/file")
                         .header("Authorization", "Bearer " + token("sv001")))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("13. CVHT có đơn gán CVHT nhưng phân công lớp đã thu hồi -> 404")
+    void cvhtWithRevokedAssignmentGetsNotFound() throws Exception {
+        Event event = event(ownerId);
+        StoredEvidence ev = evidence(event.getId(), userId("sv003"));
+        appeal(event.getId(), userId("sv003"), "CVHT");
+        assignCvht(class2Id, Instant.now().minus(1, ChronoUnit.DAYS));
+
+        expectNotFound(token("cvht01"), ev.id());
+        assertThat(viewAudits(ev.id())).isZero();
+    }
+
+    @Test
+    @DisplayName("14. mime_type ngoài JPEG/PNG -> application/octet-stream, Content-Disposition attachment .bin")
+    void unknownMimeTypeIsServedAsBinaryAttachment() throws Exception {
+        Event event = event(ownerId);
+        StoredEvidence ev = evidence(event.getId(), student1Id, student1Id, "png", "image/gif");
+
+        fetch(token("sv001"), ev.id())
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/octet-stream"))
+                .andExpect(header().string("Content-Disposition",
+                        "attachment; filename=\"evidence-" + ev.id() + ".bin\""))
+                .andExpect(header().string("Cache-Control", containsString("no-store")));
     }
 }
