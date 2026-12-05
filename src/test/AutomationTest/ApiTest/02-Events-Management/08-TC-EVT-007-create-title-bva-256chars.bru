@@ -1,5 +1,5 @@
 meta {
-  name: TC-EVT-007 - BVA title vượt biên 201 ký tự -> 400 VALIDATION_FAILED
+  name: TC-EVT-007 - BVA title vượt biên 256 ký tự -> 400 VALIDATION_FAILED
   type: http
   seq: 8
   tags: [
@@ -19,7 +19,7 @@ auth:bearer {
 
 body:json {
   {
-    "title": "{{title201}}",
+    "title": "{{title256}}",
     "description": "Nội dung chi tiết sự kiện kiểm thử tự động Bruno.",
     "location": "Hội trường A - Trường ĐH Quy Nhơn",
     "startAt": "{{futureStartAt}}",
@@ -38,7 +38,7 @@ body:json {
 }
 
 script:pre-request {
-  bru.setVar("title201", "A".repeat(201));
+  bru.setVar("title256", "A".repeat(256));
 }
 
 tests {
@@ -53,11 +53,11 @@ tests {
     expect(body.details).to.be.an("object");
   });
 
-  test("details.fields.title báo vượt quá 200 ký tự", function() {
-    expect(res.getBody().details.fields.title).to.include("200");
+  test("details.fields.title báo vượt quá 255 ký tự", function() {
+    expect(res.getBody().details.fields.title).to.include("255");
   });
 }
 
 docs {
-  TC-EVT-007 (BVA-01): title 201 ký tự vượt biên bị từ chối 400.
+  TC-EVT-007 (BVA-01): title 256 ký tự vượt biên bị từ chối 400.
 }

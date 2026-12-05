@@ -104,6 +104,7 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/logout", "/api/v1/auth/logout-all").authenticated();
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/auth/me").authenticated();
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/me/notifications").authenticated();
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/activity-categories").authenticated();
                     requests.requestMatchers(HttpMethod.PATCH, "/api/v1/me/notifications/{id}/read", "/api/v1/me/notifications/read-all")
                             .authenticated();
 

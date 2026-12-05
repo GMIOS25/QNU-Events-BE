@@ -85,6 +85,21 @@ public class Event {
     @Column(name = "activity_points", nullable = false)
     private int activityPoints = 0;
 
+    @Column(name = "banner_url", length = 500)
+    private String bannerUrl;
+
+    @Column(name = "organizer_unit", length = 150)
+    private String organizerUnit;
+
+    @Column(name = "participation_conditions", columnDefinition = "TEXT")
+    private String participationConditions;
+
+    @Column(name = "participation_fee", length = 150)
+    private String participationFee;
+
+    @Column(name = "allow_offline_sync", nullable = false)
+    private boolean allowOfflineSync = true;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private EventStatus status = EventStatus.DRAFT;
@@ -193,6 +208,16 @@ public class Event {
     public void setActivityType(String activityType) { this.activityType = activityType; }
     public int getActivityPoints() { return activityPoints; }
     public void setActivityPoints(int activityPoints) { this.activityPoints = activityPoints; }
+    public String getBannerUrl() { return bannerUrl; }
+    public void setBannerUrl(String bannerUrl) { this.bannerUrl = bannerUrl; }
+    public String getOrganizerUnit() { return organizerUnit; }
+    public void setOrganizerUnit(String organizerUnit) { this.organizerUnit = organizerUnit; }
+    public String getParticipationConditions() { return participationConditions; }
+    public void setParticipationConditions(String participationConditions) { this.participationConditions = participationConditions; }
+    public String getParticipationFee() { return participationFee; }
+    public void setParticipationFee(String participationFee) { this.participationFee = participationFee; }
+    public boolean isAllowOfflineSync() { return allowOfflineSync; }
+    public void setAllowOfflineSync(boolean allowOfflineSync) { this.allowOfflineSync = allowOfflineSync; }
     public EventStatus getStatus() { return status; }
     public void setStatus(EventStatus status) { this.status = status; }
     public Integer getVersion() { return version; }
