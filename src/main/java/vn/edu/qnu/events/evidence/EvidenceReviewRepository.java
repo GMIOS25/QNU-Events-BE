@@ -176,9 +176,9 @@ public class EvidenceReviewRepository {
      * QR/GPS check-ins without deadlocks.
      */
     public void acquireStudentEventLock(UUID eventId, UUID studentId) {
-        jdbcTemplate.queryForObject(
+        jdbcTemplate.query(
                 "SELECT pg_advisory_xact_lock(hashtextextended(CAST(? AS text) || ':' || CAST(? AS text), 0))",
-                Object.class,
+                rs -> null,
                 eventId.toString(),
                 studentId.toString()
         );

@@ -44,6 +44,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -136,7 +137,7 @@ class EvidenceReviewIT {
             jdbcTemplate.update("DELETE FROM attendances WHERE id = ?", attendanceId);
         }
         for (UUID eventId : createdEventIds) {
-            jdbcTemplate.update("DELETE FROM event_audience_class WHERE event_id = ?", eventId);
+            jdbcTemplate.update("DELETE FROM event_audience WHERE event_id = ?", eventId);
             jdbcTemplate.update("DELETE FROM events WHERE id = ?", eventId);
         }
         for (UUID assignmentId : createdAssignmentIds) {
@@ -144,8 +145,6 @@ class EvidenceReviewIT {
         }
         for (UUID userId : createdUserIds) {
             jdbcTemplate.update("DELETE FROM auth_session WHERE user_id = ?", userId);
-            jdbcTemplate.update("DELETE FROM user_role WHERE user_id = ?", userId);
-            jdbcTemplate.update("DELETE FROM app_user WHERE id = ?", userId);
         }
         createdEvidenceIds.clear();
         createdAttendanceIds.clear();
@@ -214,7 +213,7 @@ class EvidenceReviewIT {
                 .andExpect(jsonPath("$.status").value("ACCEPTED"))
                 .andExpect(jsonPath("$.reviewedById").value(bcsClass1A.getId().toString()))
                 .andExpect(jsonPath("$.reviewedAt").isNotEmpty())
-                .andExpect(jsonPath("$.rejectionReason").isEmpty());
+                .andExpect(jsonPath("$.rejectionReason").value(nullValue()));
 
         Attendance updatedAttendance = attendanceRepository.findById(evidence.getAttendanceId()).orElseThrow();
         assertThat(updatedAttendance.getStatus()).isEqualTo("ACCEPTED");
@@ -441,26 +440,29 @@ class EvidenceReviewIT {
 
     private Event createPublishedEvent(String title) {
         Instant now = Instant.now();
-        Event event = new Event();
-        event.setId(UUID.randomUUID());
-        event.setOwnerId(ownerId);
-        event.setTitle(title);
-        event.setDescription("Mô tả kiểm thử duyệt minh chứng QE-43");
-        event.setLocation("Hội trường A");
-        event.setActivityType("Hội thảo khoa học");
-        event.setActivityPoints(5);
-        event.setStartAt(now.plus(1, ChronoUnit.HOURS));
-        event.setEndAt(now.plus(3, ChronoUnit.HOURS));
-        event.setRegistrationDeadline(now.plus(30, ChronoUnit.MINUTES));
-        event.setAttendanceOpenAt(now.minus(15, ChronoUnit.MINUTES));
-        event.setAttendanceCloseAt(now.plus(2, ChronoUnit.HOURS));
-        event.setQuotaTotal(100);
-        event.setRegisteredCount(0);
-        event.setAttendanceMethod(AttendanceMethod.EVIDENCE);
+        Event event = new Event(
+                UUID.randomUUID(),
+                ownerId,
+                title,
+                "Mô tả kiểm thử duyệt minh chứng QE-43",
+                "Hội trường A",
+                now.plus(1, ChronoUnit.HOURS),
+                now.plus(3, ChronoUnit.HOURS),
+                now.plus(30, ChronoUnit.MINUTES),
+                now.minus(15, ChronoUnit.MINUTES),
+                now.plus(2, ChronoUnit.HOURS),
+                AttendanceMethod.EVIDENCE,
+                10,
+                3,
+                100,
+                "Hội thảo khoa học",
+                5,
+                Set.of(k49Class1Id, k49Class2Id)
+        );
         event.setStatus(EventStatus.PUBLISHED);
-        event.setAudienceClassIds(Set.of(k49Class1Id, k49Class2Id));
         event.setPreviewedVersion(0);
         event.setPublishedAt(now.minus(1, ChronoUnit.HOURS));
+        event.setPublishedBy(ownerId);
         Event saved = eventRepository.saveAndFlush(event);
         createdEventIds.add(saved.getId());
         return saved;
