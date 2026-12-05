@@ -152,6 +152,10 @@ interface HistoryItem {
   // NOT_CHECKED_IN = chưa có bản ghi điểm danh nào.
   attendanceStatus: "NOT_CHECKED_IN" | "PENDING" | "ACCEPTED" | "REJECTED";
   attendanceAt?: string;          // Theo cùng bản ghi điểm danh ở trên
+  // Sprint 2 (QE-58/QE-156): id bản ghi điểm danh gắn với minh chứng mới nhất (attendance_evidences.attendance_id);
+  // không có minh chứng thì là bản ghi điểm danh ở trên; vắng mặt khi NOT_CHECKED_IN.
+  // FE gửi giá trị này làm attendanceId khi nộp khiếu nại EVIDENCE_REJECTED (sprint2-contract §6).
+  attendanceId?: string;
   // Khớp CHECK constraint của bảng attendances (V1).
   method: "DYNAMIC_QR" | "GPS" | "EVIDENCE" | "OFFLINE_QR" | "OFFLINE_GPS" | "PROXY_EVIDENCE";
   activityType: string;
