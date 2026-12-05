@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -80,11 +81,13 @@ class ClassAssignmentIT {
     void setUp() {
         classId = newTestClass();
         targetUserId = newTestUser(classId);
+        String advisorLoginId = "qe103a" + System.nanoTime();
+        newAdvisorUser(advisorLoginId, classId);
 
         adminToken = authService.login(new LoginRequest("admin01", "Demo@12345")).accessToken();
         studentToken = authService.login(new LoginRequest("sv001", "Demo@12345")).accessToken();
         ownerToken = authService.login(new LoginRequest("owner01", "Demo@12345")).accessToken();
-        advisorToken = authService.login(new LoginRequest("cvht01", "Demo@12345")).accessToken();
+        advisorToken = authService.login(new LoginRequest(advisorLoginId, "Demo@12345")).accessToken();
         adminId = appUserRepository.findByLoginId("admin01").orElseThrow().getId();
     }
 
@@ -94,6 +97,7 @@ class ClassAssignmentIT {
                 .param("userIds", userIds).param("classIds", classIds).update();
         jdbcClient.sql("DELETE FROM advisor_class_assignment WHERE user_id IN (:userIds) OR class_id IN (:classIds)")
                 .param("userIds", userIds).param("classIds", classIds).update();
+        jdbcClient.sql("DELETE FROM auth_session WHERE user_id IN (:userIds)").param("userIds", userIds).update();
         for (UUID userId : userIds) {
             jdbcClient.sql("DELETE FROM user_role WHERE user_id = :userId").param("userId", userId).update();
             jdbcClient.sql("DELETE FROM app_user WHERE id = :userId").param("userId", userId).update();
@@ -113,6 +117,18 @@ class ClassAssignmentIT {
         UUID id = TestUsers.createUser(jdbcClient, "qe103u" + System.nanoTime(), null, ownClassId);
         userIds.add(id);
         return id;
+    }
+
+    // MigrationIT xoá tài khoản seed cvht01 khi chạy trước lớp test này, nên tự tạo user CVHT
+    private void newAdvisorUser(String loginId, UUID ownClassId) {
+        UUID id = TestUsers.createUser(jdbcClient, loginId, "CVHT", ownClassId);
+        jdbcClient.sql("""
+                        UPDATE app_user SET password_hash = (SELECT password_hash FROM app_user WHERE login_id = 'admin01')
+                        WHERE id = :id
+                        """)
+                .param("id", id)
+                .update();
+        userIds.add(id);
     }
 
     @Test
@@ -479,6 +495,38 @@ class ClassAssignmentIT {
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @DisplayName("QE-103: SYSTEM_ADMIN xem được danh sách lớp để nạp dropdown ở màn phân công")
+    void systemAdminCanListClasses() throws Exception {
+        mockMvc.perform(get("/api/v1/classes").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.code == 'K49CNTT1')].id", hasItem("00000000-0000-0000-0000-000000000001")));
+    }
+
+    @Test
+    @DisplayName("QE-103: STUDENT vẫn không xem được danh sách lớp (403)")
+    void studentCannotListClasses() throws Exception {
+        mockMvc.perform(get("/api/v1/classes").header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @DisplayName("QE-103: page âm hoặc size ngoài khoảng 1..100 bị kẹp về giá trị hợp lệ thay vì trả 500")
+    void listClampsOutOfRangePagingParameters() throws Exception {
+        assign("bcs", targetUserId, classId);
+
+        getAssignments("type=BCS&page=-1&size=0", adminToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.number").value(0))
+                .andExpect(jsonPath("$.size").value(1))
+                .andExpect(jsonPath("$.totalElements").value(1));
+
+        getAssignments("type=BCS&page=0&size=1000", adminToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.size").value(100));
     }
 
     private String assignAndGetId(String type) throws Exception {

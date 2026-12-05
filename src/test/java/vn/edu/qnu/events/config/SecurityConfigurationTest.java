@@ -50,6 +50,11 @@ class SecurityConfigurationTest {
         public String postGpsAttendance() {
             return "gps-ok";
         }
+
+        @GetMapping("/api/v1/classes")
+        public String getClasses() {
+            return "classes";
+        }
     }
 
     @Autowired
@@ -158,6 +163,26 @@ class SecurityConfigurationTest {
     void gpsAttendanceEndpointAllowsStudentRole() throws Exception {
         mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/gps"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    void classesEndpointAllowsSystemAdmin() throws Exception {
+        mockMvc.perform(get("/api/v1/classes")).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void classesEndpointStillAllowsEventOwner() throws Exception {
+        mockMvc.perform(get("/api/v1/classes")).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void classesEndpointRejectsStudent() throws Exception {
+        mockMvc.perform(get("/api/v1/classes"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
     @Test

@@ -21,6 +21,8 @@ import java.util.UUID;
 @RequestMapping("/api/v1/admin/class-assignments")
 public class ClassAssignmentController {
 
+    private static final int MAX_PAGE_SIZE = 100;
+
     private final ClassAssignmentService classAssignmentService;
 
     public ClassAssignmentController(ClassAssignmentService classAssignmentService) {
@@ -45,7 +47,9 @@ public class ClassAssignmentController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        return classAssignmentService.list(type, userId, classId, PageRequest.of(page, size));
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(MAX_PAGE_SIZE, Math.max(1, size));
+        return classAssignmentService.list(type, userId, classId, PageRequest.of(safePage, safeSize));
     }
 
     @DeleteMapping("/bcs/{id}")
