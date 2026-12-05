@@ -532,4 +532,151 @@ class EventServiceAndValidatorTest {
         assertThat(updated.gpsLng()).isEqualTo(109.2184);
         assertThat(updated.allowedRadiusMeters()).isEqualTo(120);
     }
+
+    @Test
+    @DisplayName("create() áp dụng defaultQrEpochSeconds/defaultQrGraceSeconds từ cấu hình và fallback khi ngoài biên (QE-42)")
+    void createUsesConfiguredDefaultQrEpochAndGraceSeconds() {
+        UUID ownerId = UUID.randomUUID();
+        UUID classId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-11-24T12:00:00Z");
+        when(orgClassRepository.existsById(classId)).thenReturn(true);
+        when(orgClassRepository.findAllById(any())).thenReturn(List.of());
+        when(eventRepository.saveAndFlush(any(Event.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Jwt jwt = Jwt.withTokenValue("tok")
+                .header("alg", "HS256")
+                .subject(ownerId.toString())
+                .claim("sid", UUID.randomUUID().toString())
+                .claim("roles", List.of("EVENT_OWNER"))
+                .build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(jwt, null, List.of(new SimpleGrantedAuthority("ROLE_EVENT_OWNER")))
+        );
+
+        EventUpsert upsert = new EventUpsert(
+                "Hội thảo QR Custom", "Mô tả", "Hội trường A",
+                now.plusSeconds(7200), now.plusSeconds(14400),
+                now.plusSeconds(3600), now.plusSeconds(7000), now.plusSeconds(15000),
+                AttendanceMethod.DYNAMIC_QR, 50, Set.of(classId), "Workshop", 5, null
+        );
+
+        EventService configuredService = new EventService(
+                eventRepository, eventValidator, mock(AuditService.class),
+                Clock.fixed(now, ZoneOffset.UTC), mock(RegistrationRepository.class), orgClassRepository,
+                50, 15, 4
+        );
+        EventDetail customDetail = configuredService.create(upsert);
+        assertThat(customDetail.qrRotationSeconds()).isEqualTo(15);
+        assertThat(customDetail.qrGraceSeconds()).isEqualTo(4);
+
+        EventService invalidConfigService = new EventService(
+                eventRepository, eventValidator, mock(AuditService.class),
+                Clock.fixed(now, ZoneOffset.UTC), mock(RegistrationRepository.class), orgClassRepository,
+                50, 2, 99
+        );
+        EventDetail fallbackDetail = invalidConfigService.create(upsert);
+        assertThat(fallbackDetail.qrRotationSeconds()).isEqualTo(10);
+        assertThat(fallbackDetail.qrGraceSeconds()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("toDetail() trả về đúng evidenceDeadline khi sự kiện đặt hạn nộp minh chứng riêng (QE-42)")
+    void toDetailExposesEvidenceDeadline() {
+        UUID ownerId = UUID.randomUUID();
+        UUID eventId = UUID.randomUUID();
+        UUID classId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-11-24T12:00:00Z");
+        Instant customEvidenceDeadline = now.plusSeconds(48L * 3600L);
+        when(orgClassRepository.findAllById(any())).thenReturn(List.of());
+
+        Event event = new Event(
+                eventId, ownerId, "Hội thảo có evidenceDeadline", "Mô tả", "Hội trường B",
+                now.plusSeconds(3600), now.plusSeconds(7200),
+                now.plusSeconds(1800), now.plusSeconds(3000), now.plusSeconds(7800),
+                AttendanceMethod.DYNAMIC_QR, 10, 3, 50, "Workshop", 5, Set.of(classId)
+        );
+        event.setEvidenceDeadline(customEvidenceDeadline);
+
+        EventDetail detail = eventService.toDetail(event);
+        assertThat(detail.evidenceDeadline()).isEqualTo(customEvidenceDeadline);
+    }
+
+    @Test
+    @DisplayName("EventValidator từ chối evidenceDeadline sớm hơn attendanceCloseAt -> 400 VALIDATION_FAILED (QE-42)")
+    void validatorRejectsEvidenceDeadlineBeforeAttendanceCloseAt() {
+        UUID classId = UUID.randomUUID();
+        when(orgClassRepository.existsById(classId)).thenReturn(true);
+        Instant start = Instant.parse("2026-12-01T08:00:00Z");
+        Instant attClose = start.plusSeconds(4200);
+        EventUpsert invalid = new EventUpsert(
+                "Hội thảo hạn minh chứng sai", "Mô tả", "Hội trường A",
+                start, start.plusSeconds(3600),
+                start.minusSeconds(3600), start.minusSeconds(600), attClose,
+                AttendanceMethod.EVIDENCE, 50, Set.of(classId), "Workshop", 5, null,
+                null, null, null, attClose.minusSeconds(1)
+        );
+
+        assertThatThrownBy(() -> eventValidator.validate(invalid))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException apiEx = (ApiException) ex;
+                    assertThat(apiEx.getErrorCode()).isEqualTo(ErrorCode.VALIDATION_FAILED);
+                    assertThat(apiEx.getDetails()).containsKey("fields");
+                    assertThat(apiEx.getDetails().get("fields").toString()).contains("evidenceDeadline");
+                });
+    }
+
+    @Test
+    @DisplayName("create() và update() lưu và trả về đúng evidenceDeadline qua EventUpsert (QE-42)")
+    void createAndUpdatePersistEvidenceDeadline() {
+        UUID ownerId = UUID.randomUUID();
+        UUID classId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-11-24T12:00:00Z");
+        Instant attClose = now.plusSeconds(15000);
+        Instant initialDeadline = attClose.plusSeconds(36L * 3600L);
+        Instant updatedDeadline = attClose.plusSeconds(72L * 3600L);
+        when(orgClassRepository.existsById(classId)).thenReturn(true);
+        when(orgClassRepository.findAllById(any())).thenReturn(List.of());
+        when(eventRepository.saveAndFlush(any(Event.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Jwt jwt = Jwt.withTokenValue("tok")
+                .header("alg", "HS256")
+                .subject(ownerId.toString())
+                .claim("sid", UUID.randomUUID().toString())
+                .claim("roles", List.of("EVENT_OWNER"))
+                .build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(jwt, null, List.of(new SimpleGrantedAuthority("ROLE_EVENT_OWNER")))
+        );
+
+        EventUpsert createReq = new EventUpsert(
+                "Hội thảo Evidence API", "Mô tả", "Hội trường A",
+                now.plusSeconds(7200), now.plusSeconds(14400),
+                now.plusSeconds(3600), now.plusSeconds(7000), attClose,
+                AttendanceMethod.EVIDENCE, 50, Set.of(classId), "Workshop", 5, null,
+                null, null, null, initialDeadline
+        );
+        EventDetail created = eventService.create(createReq);
+        assertThat(created.evidenceDeadline()).isEqualTo(initialDeadline);
+
+        Event draft = new Event(
+                created.id(), ownerId, created.title(), created.description(), created.location(),
+                created.startAt(), created.endAt(), created.registrationDeadline(),
+                created.attendanceOpenAt(), created.attendanceCloseAt(),
+                AttendanceMethod.EVIDENCE, 10, 3, 50, "Workshop", 5, Set.of(classId)
+        );
+        draft.setVersion(0);
+        draft.setEvidenceDeadline(initialDeadline);
+        when(eventRepository.findById(created.id())).thenReturn(Optional.of(draft));
+
+        EventUpsert updateReq = new EventUpsert(
+                "Hội thảo Evidence API (đã sửa hạn)", "Mô tả", "Hội trường A",
+                now.plusSeconds(7200), now.plusSeconds(14400),
+                now.plusSeconds(3600), now.plusSeconds(7000), attClose,
+                AttendanceMethod.EVIDENCE, 50, Set.of(classId), "Workshop", 5, 0,
+                null, null, null, updatedDeadline
+        );
+        EventDetail updated = eventService.update(created.id(), updateReq);
+        assertThat(updated.evidenceDeadline()).isEqualTo(updatedDeadline);
+    }
 }

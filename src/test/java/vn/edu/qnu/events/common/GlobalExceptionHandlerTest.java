@@ -14,6 +14,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -106,5 +108,43 @@ class GlobalExceptionHandlerTest {
                 .getContentAsString();
 
         assertThat(body).doesNotContain("duplicate key", "uq_app_user_email_lower", "statement");
+    }
+
+    @Test
+    @DisplayName("MaxUploadSizeExceededException trên /attendance/evidence -> 422 INVALID_EVIDENCE_FILE")
+    void handleMaxUploadSizeExceededReturns422ForEvidencePath() {
+        MaxUploadSizeExceededException ex = new MaxUploadSizeExceededException(10L * 1024 * 1024);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/evidence");
+
+        ResponseEntity<ApiError> response = handler.handleMaxUploadSizeExceeded(ex, request);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("INVALID_EVIDENCE_FILE");
+    }
+
+    @Test
+    @DisplayName("MaxUploadSizeExceededException trên endpoint multipart khác -> 400 VALIDATION_FAILED (không gắn cứng INVALID_EVIDENCE_FILE)")
+    void handleMaxUploadSizeExceededReturns400ForOtherMultipartPaths() {
+        MaxUploadSizeExceededException ex = new MaxUploadSizeExceededException(10L * 1024 * 1024);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/admin/students/import");
+
+        ResponseEntity<ApiError> response = handler.handleMaxUploadSizeExceeded(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("VALIDATION_FAILED");
+    }
+
+    @Test
+    @DisplayName("MultipartException -> 400 VALIDATION_FAILED")
+    void handleMultipartExceptionReturns400() {
+        MultipartException ex = new MultipartException("Broken multipart boundary");
+
+        ResponseEntity<ApiError> response = handler.handleMultipartException(ex, new MockHttpServletRequest());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("VALIDATION_FAILED");
     }
 }

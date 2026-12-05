@@ -20,13 +20,23 @@ import java.util.UUID;
 @Service
 public class QrTokenService {
 
+    public static final int DEFAULT_EPOCH_SECONDS = 10;
+    public static final int DEFAULT_GRACE_SECONDS = 3;
+    public static final int MIN_EPOCH_SECONDS = 5;
+    public static final int MAX_EPOCH_SECONDS = 120;
+    public static final int MIN_GRACE_SECONDS = 0;
+    public static final int MAX_GRACE_SECONDS = 10;
     private static final int MIN_SECRET_BYTES = 32;
 
     private final byte[] secretBytes;
+    private final int defaultEpochSeconds;
+    private final int defaultGraceSeconds;
 
     @Autowired
     public QrTokenService(
             @Value("${app.qr.signing-secret:}") String signingSecret,
+            @Value("${app.qr.epoch-seconds:10}") int defaultEpochSeconds,
+            @Value("${app.qr.grace-period-seconds:3}") int defaultGraceSeconds,
             Environment environment
     ) {
         byte[] configuredSecret = toValidSecret(signingSecret);
@@ -37,24 +47,67 @@ public class QrTokenService {
         } else {
             throw new IllegalStateException("QR_SIGNING_SECRET phải có ít nhất 32 byte.");
         }
+        this.defaultEpochSeconds = normalizeEpochSeconds(defaultEpochSeconds);
+        this.defaultGraceSeconds = normalizeGraceSeconds(defaultGraceSeconds);
+    }
+
+    public QrTokenService(String signingSecret, Environment environment) {
+        this(signingSecret, DEFAULT_EPOCH_SECONDS, DEFAULT_GRACE_SECONDS, environment);
     }
 
     public QrTokenService(String signingSecret) {
+        this(signingSecret, DEFAULT_EPOCH_SECONDS, DEFAULT_GRACE_SECONDS);
+    }
+
+    public QrTokenService(String signingSecret, int defaultEpochSeconds, int defaultGraceSeconds) {
         byte[] configuredSecret = toValidSecret(signingSecret);
         if (configuredSecret == null) {
             throw new IllegalArgumentException("QR signing secret phải có ít nhất 32 byte.");
         }
         this.secretBytes = configuredSecret;
+        this.defaultEpochSeconds = normalizeEpochSeconds(defaultEpochSeconds);
+        this.defaultGraceSeconds = normalizeGraceSeconds(defaultGraceSeconds);
+    }
+
+    public int getDefaultEpochSeconds() {
+        return defaultEpochSeconds;
+    }
+
+    public int getDefaultGraceSeconds() {
+        return defaultGraceSeconds;
+    }
+
+    public int resolveEpochSeconds(int eventRotationSeconds) {
+        return eventRotationSeconds >= MIN_EPOCH_SECONDS && eventRotationSeconds <= MAX_EPOCH_SECONDS
+                ? eventRotationSeconds
+                : defaultEpochSeconds;
+    }
+
+    public int resolveGraceSeconds(int eventGraceSeconds) {
+        return eventGraceSeconds >= MIN_GRACE_SECONDS && eventGraceSeconds <= MAX_GRACE_SECONDS
+                ? eventGraceSeconds
+                : defaultGraceSeconds;
+    }
+
+    public String issue(UUID eventId, Instant now) {
+        return issue(eventId, now, defaultEpochSeconds);
     }
 
     public String issue(UUID eventId, Instant now, int rotationSeconds) {
-        long epoch = now.getEpochSecond() / rotationSeconds;
+        int effectiveRotation = resolveEpochSeconds(rotationSeconds);
+        long epoch = now.getEpochSecond() / effectiveRotation;
         String payload = "qr1." + eventId + "." + epoch;
         String signature = sign(payload);
         return payload + "." + signature;
     }
 
+    public VerificationResult verify(String token, UUID expectedEventId, Instant now) {
+        return verify(token, expectedEventId, now, defaultEpochSeconds, defaultGraceSeconds);
+    }
+
     public VerificationResult verify(String token, UUID expectedEventId, Instant now, int rotationSeconds, int graceSeconds) {
+        int effectiveRotation = resolveEpochSeconds(rotationSeconds);
+        int effectiveGrace = resolveGraceSeconds(graceSeconds);
         if (token == null || token.isBlank()) {
             return VerificationResult.invalid(ErrorCode.QR_MALFORMED);
         }
@@ -88,7 +141,7 @@ public class QrTokenService {
             return VerificationResult.invalid(ErrorCode.QR_WRONG_EVENT);
         }
 
-        long currentEpoch = now.getEpochSecond() / rotationSeconds;
+        long currentEpoch = now.getEpochSecond() / effectiveRotation;
         if (epoch > currentEpoch) {
             return VerificationResult.invalid(ErrorCode.QR_FROM_FUTURE);
         }
@@ -98,8 +151,8 @@ public class QrTokenService {
         }
 
         if (epoch == currentEpoch - 1) {
-            long secondsIntoCurrentEpoch = now.getEpochSecond() - (currentEpoch * rotationSeconds);
-            if (graceSeconds > 0 && secondsIntoCurrentEpoch <= graceSeconds) {
+            long secondsIntoCurrentEpoch = now.getEpochSecond() - (currentEpoch * effectiveRotation);
+            if (effectiveGrace > 0 && secondsIntoCurrentEpoch <= effectiveGrace) {
                 return VerificationResult.valid(epoch);
             }
             return VerificationResult.invalid(ErrorCode.QR_EXPIRED);
@@ -135,6 +188,18 @@ public class QrTokenService {
         }
         byte[] bytes = signingSecret.getBytes(StandardCharsets.UTF_8);
         return bytes.length >= MIN_SECRET_BYTES ? bytes : null;
+    }
+
+    private static int normalizeEpochSeconds(int epochSeconds) {
+        return epochSeconds >= MIN_EPOCH_SECONDS && epochSeconds <= MAX_EPOCH_SECONDS
+                ? epochSeconds
+                : DEFAULT_EPOCH_SECONDS;
+    }
+
+    private static int normalizeGraceSeconds(int graceSeconds) {
+        return graceSeconds >= MIN_GRACE_SECONDS && graceSeconds <= MAX_GRACE_SECONDS
+                ? graceSeconds
+                : DEFAULT_GRACE_SECONDS;
     }
 
     public record VerificationResult(boolean isValid, ErrorCode errorCode, Long epoch) {
