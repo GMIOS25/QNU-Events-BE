@@ -104,8 +104,40 @@ interface NotificationPageResponse {
 | `GET` | `/api/v1/review/evidences` | `CLASS_REPRESENTATIVE` | Query: `eventId?`, `status?`, `page`, `size` | `200 Page<EvidenceReviewItem>` | Lọc theo `bcs_class_assignment WHERE revoked_at IS NULL`. |
 | `GET` | `/api/v1/review/evidences/{id}/file` | `CLASS_REPRESENTATIVE` / `CVHT` / `EVENT_OWNER` / `STUDENT` *(chính chủ)* | — | `200` stream ảnh gốc + `Cache-Control: private, no-store` | Không bao giờ trả public filesystem path hay URL công khai (`403`/`404` nếu ngoài phạm vi). |
 | `POST` | `/api/v1/review/evidences/{id}/approve` | `CLASS_REPRESENTATIVE` | `{ note?: string }` | `200 EvidenceReviewItem` (`ACCEPTED`) | Khóa đồng thời; đã duyệt/từ chối trả `409 VERSION_CONFLICT`. |
-| `POST` | `/api/v1/review/evidences/{id}/reject` | `CLASS_REPRESENTATIVE` | `{ reason: string }` | `200 EvidenceReviewItem` (`REJECTED`) | `reason` bắt buộc; ghi `reviewed_at` làm mốc `T0` cho Appeal. |
+| `POST` | `/api/v1/review/evidences/{id}/reject` | `CLASS_REPRESENTATIVE` | `{ reason: string }` | `200 EvidenceReviewItem` (`REJECTED`) | `reason` bắt buộc (`1–255` ký tự); ghi `reviewed_at` làm mốc `T0` cho Appeal. |
 | `POST` | `/api/v1/events/{id}/attendance/offline-sync` | `STUDENT` | Batch item (`multipart` hoặc JSON + ref file): `{ items: [{ clientAttemptId, payloadSha256, method: "OFFLINE_QR"\|"OFFLINE_GPS"\|"EVIDENCE", capturedAt, token?, latitude?, longitude?, accuracyMeters? }] }` + `Idempotency-Key` | `200 { results: [{ clientAttemptId, outcome, attendanceStatus, reasonCode?, isOfflineLateSync }] }` | **Đường dẫn duy nhất** cho Sprint 3 Offline Sync. Quá `attendanceCloseAt + 24h` trả `422 OFFLINE_SYNC_WINDOW_EXPIRED`. Kiểm tra HMAC QR + Haversine hoàn toàn trên server. |
+
+### `EvidenceReviewItem` (`QE-43`, `A-QE43-01`)
+
+```typescript
+interface EvidenceReviewItem {
+  id: string;                        // attendance_evidences.id
+  attendanceId: string;              // attendances.id
+  eventId: string;
+  eventTitle: string;
+  studentId: string;
+  studentCode: string | null;
+  studentFullName: string;
+  classId: string | null;
+  classCode: string | null;
+  className: string | null;
+  submittedById: string;
+  submittedByStudentCode: string | null;
+  submittedByFullName: string;
+  isProxy: boolean;
+  method: "EVIDENCE" | "PROXY_EVIDENCE";
+  status: "PENDING" | "ACCEPTED" | "REJECTED";
+  mimeType: string;
+  fileSizeBytes: number;
+  submittedAt: string;
+  reviewedById: string | null;
+  reviewedByFullName: string | null;
+  reviewedAt: string | null;         // Mốc T0 cho Appeal khi REJECTED
+  rejectionReason: string | null;
+}
+```
+
+> Không bao giờ trả `storageKey`, đường dẫn filesystem, URL công khai hay email cá nhân trong `EvidenceReviewItem`. Ảnh gốc phục vụ riêng qua `GET /api/v1/review/evidences/{id}/file` (`QE-24`).
 
 ---
 

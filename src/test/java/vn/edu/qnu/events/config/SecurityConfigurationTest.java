@@ -60,6 +60,21 @@ class SecurityConfigurationTest {
         public String postProxyAttendance() {
             return "proxy-ok";
         }
+
+        @GetMapping("/api/v1/review/evidences")
+        public String getReviewEvidences() {
+            return "review-list-ok";
+        }
+
+        @PostMapping("/api/v1/review/evidences/{id}/approve")
+        public String postApproveEvidence() {
+            return "approve-ok";
+        }
+
+        @PostMapping("/api/v1/review/evidences/{id}/reject")
+        public String postRejectEvidence() {
+            return "reject-ok";
+        }
     }
 
     @Autowired
@@ -227,6 +242,62 @@ class SecurityConfigurationTest {
     @WithMockUser(roles = "STUDENT")
     void proxyAttendanceEndpointAllowsStudentRole() throws Exception {
         mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/proxy"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void evidenceReviewEndpointsRejectAnonymousWith401() throws Exception {
+        mockMvc.perform(get("/api/v1/review/evidences"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void evidenceReviewEndpointsRejectStudentWithoutBcsRoleWith403() throws Exception {
+        mockMvc.perform(get("/api/v1/review/evidences"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(post("/api/v1/review/evidences/00000000-0000-0000-0000-000000000001/approve"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(post("/api/v1/review/evidences/00000000-0000-0000-0000-000000000001/reject"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "CVHT")
+    void evidenceReviewEndpointsRejectCvhtWith403() throws Exception {
+        mockMvc.perform(get("/api/v1/review/evidences"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void evidenceReviewEndpointsRejectEventOwnerWith403() throws Exception {
+        mockMvc.perform(post("/api/v1/review/evidences/00000000-0000-0000-0000-000000000001/approve"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    void evidenceReviewEndpointsRejectSystemAdminWith403() throws Exception {
+        mockMvc.perform(post("/api/v1/review/evidences/00000000-0000-0000-0000-000000000001/reject"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "CLASS_REPRESENTATIVE")
+    void evidenceReviewEndpointsAllowClassRepresentativeRole() throws Exception {
+        mockMvc.perform(get("/api/v1/review/evidences"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/review/evidences/00000000-0000-0000-0000-000000000001/approve"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/review/evidences/00000000-0000-0000-0000-000000000001/reject"))
                 .andExpect(status().isOk());
     }
 }
