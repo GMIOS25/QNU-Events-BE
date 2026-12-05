@@ -24,6 +24,8 @@ import java.util.stream.Collectors;
 public class EventService {
 
     public static final int DEFAULT_GPS_RADIUS_METERS = 50;
+    public static final int DEFAULT_QR_EPOCH_SECONDS = 10;
+    public static final int DEFAULT_QR_GRACE_SECONDS = 3;
 
     private final EventRepository eventRepository;
     private final EventValidator eventValidator;
@@ -32,6 +34,8 @@ public class EventService {
     private final RegistrationRepository registrationRepository;
     private final OrgClassRepository orgClassRepository;
     private final int defaultGpsRadiusMeters;
+    private final int defaultQrEpochSeconds;
+    private final int defaultQrGraceSeconds;
 
     public EventService(
             EventRepository eventRepository,
@@ -48,7 +52,31 @@ public class EventService {
                 clock,
                 registrationRepository,
                 orgClassRepository,
-                DEFAULT_GPS_RADIUS_METERS
+                DEFAULT_GPS_RADIUS_METERS,
+                DEFAULT_QR_EPOCH_SECONDS,
+                DEFAULT_QR_GRACE_SECONDS
+        );
+    }
+
+    public EventService(
+            EventRepository eventRepository,
+            EventValidator eventValidator,
+            AuditService auditService,
+            Clock clock,
+            RegistrationRepository registrationRepository,
+            OrgClassRepository orgClassRepository,
+            int defaultGpsRadiusMeters
+    ) {
+        this(
+                eventRepository,
+                eventValidator,
+                auditService,
+                clock,
+                registrationRepository,
+                orgClassRepository,
+                defaultGpsRadiusMeters,
+                DEFAULT_QR_EPOCH_SECONDS,
+                DEFAULT_QR_GRACE_SECONDS
         );
     }
 
@@ -60,7 +88,9 @@ public class EventService {
             Clock clock,
             RegistrationRepository registrationRepository,
             OrgClassRepository orgClassRepository,
-            @org.springframework.beans.factory.annotation.Value("${app.gps.default-radius-meters:50}") int defaultGpsRadiusMeters
+            @org.springframework.beans.factory.annotation.Value("${app.gps.default-radius-meters:50}") int defaultGpsRadiusMeters,
+            @org.springframework.beans.factory.annotation.Value("${app.qr.epoch-seconds:10}") int defaultQrEpochSeconds,
+            @org.springframework.beans.factory.annotation.Value("${app.qr.grace-period-seconds:3}") int defaultQrGraceSeconds
     ) {
         this.eventRepository = eventRepository;
         this.eventValidator = eventValidator;
@@ -71,6 +101,12 @@ public class EventService {
         this.defaultGpsRadiusMeters = EventValidator.isValidGpsRadius(defaultGpsRadiusMeters)
                 ? defaultGpsRadiusMeters
                 : DEFAULT_GPS_RADIUS_METERS;
+        this.defaultQrEpochSeconds = (defaultQrEpochSeconds >= 5 && defaultQrEpochSeconds <= 120)
+                ? defaultQrEpochSeconds
+                : DEFAULT_QR_EPOCH_SECONDS;
+        this.defaultQrGraceSeconds = (defaultQrGraceSeconds >= 0 && defaultQrGraceSeconds <= 10)
+                ? defaultQrGraceSeconds
+                : DEFAULT_QR_GRACE_SECONDS;
     }
 
     @Transactional
@@ -93,14 +129,15 @@ public class EventService {
                 upsert.attendanceOpenAt(),
                 upsert.attendanceCloseAt(),
                 effectiveMethod,
-                10,
-                3,
+                defaultQrEpochSeconds,
+                defaultQrGraceSeconds,
                 upsert.quotaTotal(),
                 upsert.activityType(),
                 upsert.activityPoints(),
                 upsert.audienceClassIds()
         );
         applyGpsConfiguration(event, upsert);
+        event.setEvidenceDeadline(upsert.evidenceDeadline());
         eventValidator.validateGpsConfiguration(event);
 
         Event saved = eventRepository.saveAndFlush(event);
@@ -148,6 +185,7 @@ public class EventService {
         event.setAttendanceCloseAt(upsert.attendanceCloseAt());
         event.setAttendanceMethod(effectiveMethod);
         applyGpsConfiguration(event, upsert);
+        event.setEvidenceDeadline(upsert.evidenceDeadline());
         eventValidator.validateGpsConfiguration(event);
         event.setQuotaTotal(upsert.quotaTotal());
         event.setActivityType(upsert.activityType());
@@ -417,7 +455,8 @@ public class EventService {
                 eligible,
                 exposeExactGpsCoordinates ? e.getGpsLat() : null,
                 exposeExactGpsCoordinates ? e.getGpsLng() : null,
-                e.getAllowedRadiusMeters()
+                e.getAllowedRadiusMeters(),
+                e.getEvidenceDeadline()
         );
     }
 
