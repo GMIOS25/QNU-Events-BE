@@ -132,6 +132,12 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/appeals/{id}/escalate").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/me/appeals").hasRole("STUDENT");
 
+                    // Appeal review queues & decisions: CVHT round 1, EVENT_OWNER round 2 / NO_SHOW_WAIVER (QE-60 / QE-158)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/advisor/appeals").hasRole("CVHT");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/advisor/appeals/{id}/decide").hasRole("CVHT");
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/owner/appeals").hasRole("EVENT_OWNER");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/owner/appeals/{id}/decide").hasRole("EVENT_OWNER");
+
                     // Deny all other requests
                     requests.anyRequest().denyAll();
                 });
