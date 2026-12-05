@@ -16,6 +16,7 @@
 | `POST` | `/api/v1/auth/change-password` | Authenticated | `{ currentPassword, newPassword }` | `204 No Content` *(xóa `mustChangePassword`, nâng `auth_version`)* | `400 VALIDATION_FAILED`, `401 INVALID_CREDENTIALS` |
 | `POST` | `/api/v1/auth/forgot-password` | Public | `{ email }` | `202 Accepted` *(trả trung lập chống enumeration)* | — |
 | `POST` | `/api/v1/auth/reset-password` | Public | `{ token, newPassword }` | `204 No Content` *(tiêu thụ `credential_tokens` 1 lần)* | `400 VALIDATION_FAILED`, `401 UNAUTHENTICATED` |
+| `GET` | `/api/v1/admin/class-assignments` | `SYSTEM_ADMIN` | Query: `type` (bắt buộc, `BCS` \| `ADVISOR`), `userId?`, `classId?`, `page?` (mặc định 0), `size?` (mặc định 20, tối đa 100; giá trị ngoài khoảng bị kẹp về hợp lệ) | `200 { content: [{ id, userId, classId, assignedAt }], totalElements, totalPages, size, number }` *(chỉ bản ghi còn hiệu lực, sắp `assignedAt` giảm dần)* | `403 FORBIDDEN`, `400 VALIDATION_FAILED` |
 | `POST` | `/api/v1/admin/class-assignments/bcs` | `SYSTEM_ADMIN` | `{ userId, classId }` | `201 { id, userId, classId, assignedAt }` | `403 FORBIDDEN`, `404 NOT_FOUND`, `409 VERSION_CONFLICT` |
 | `DELETE` | `/api/v1/admin/class-assignments/bcs/{id}` | `SYSTEM_ADMIN` | — | `204 No Content` *(gán `revoked_at = now()`)* | `403 FORBIDDEN`, `404 NOT_FOUND` |
 | `POST` | `/api/v1/admin/class-assignments/advisor` | `SYSTEM_ADMIN` | `{ userId, classId }` | `201 { id, userId, classId, assignedAt }` | `403 FORBIDDEN`, `404 NOT_FOUND`, `409 VERSION_CONFLICT` |
