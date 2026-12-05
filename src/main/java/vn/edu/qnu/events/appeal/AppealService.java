@@ -18,8 +18,6 @@ import vn.edu.qnu.events.common.CurrentUser;
 import vn.edu.qnu.events.common.CurrentUserProvider;
 import vn.edu.qnu.events.common.ErrorCode;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -34,6 +32,7 @@ import java.util.UUID;
  * Sinh viên nộp khiếu nại Vòng 1, phúc khảo Vòng 2 và xem đơn của mình (QE-59 / QE-155).
  *
  * <p>Quy tắc: {@code sprint2-contract.md} §6, {@code decisions.md} A-REV-01..A-REV-12.
+ * Phía người xử lý đơn: {@link AppealReviewService}.
  * Mọi điều kiện (quyền, thời hạn, trạng thái) do server kiểm tra (R9).
  */
 @Service
@@ -42,20 +41,8 @@ public class AppealService {
     static final int REASON_MIN = 10;
     static final int REASON_MAX = 2000;
 
-    private static final String ROLE_CVHT = "CVHT";
-    private static final String ROLE_EVENT_OWNER = "EVENT_OWNER";
-    private static final String STATUS_REJECTED = "REJECTED";
     private static final Set<String> APPEAL_STATUSES = Set.of("PENDING", "ACCEPTED", "REJECTED", "EXPIRED");
     private static final String SUPERSEDED = "SUPERSEDED_BY_ACCEPTED";
-
-    private static final String SELECT_APPEAL = """
-            SELECT ap.id, ap.event_id, e.title AS event_title, ap.attendance_id, ap.round, ap.parent_appeal_id,
-                   ap.category, ap.assigned_role, ap.status, ap.reason, ap.t0_anchor_at, ap.deadline_at,
-                   ap.created_at, ap.decided_at, ap.decided_role, ap.decision_note,
-                   EXISTS (SELECT 1 FROM appeals child WHERE child.parent_appeal_id = ap.id) AS has_child
-            FROM appeals ap
-            JOIN events e ON e.id = ap.event_id
-            """;
 
     private final JdbcTemplate jdbcTemplate;
     private final AuditService auditService;
@@ -109,7 +96,7 @@ public class AppealService {
             throw windowClosed(1, deadline);
         }
 
-        String assignedRole = category.isNoShowWaiver() ? ROLE_EVENT_OWNER : ROLE_CVHT;
+        String assignedRole = category.isNoShowWaiver() ? AppealRows.ROLE_EVENT_OWNER : AppealRows.ROLE_CVHT;
         UUID appealId = UUID.randomUUID();
         try {
             jdbcTemplate.update("""
@@ -193,8 +180,8 @@ public class AppealService {
                         rs.getString("category"),
                         rs.getString("status"),
                         rs.getString("decided_role"),
-                        toInstant(rs.getTimestamp("decided_at")),
-                        toInstant(rs.getTimestamp("t0_anchor_at"))),
+                        AppealRows.toInstant(rs.getTimestamp("decided_at")),
+                        AppealRows.toInstant(rs.getTimestamp("t0_anchor_at"))),
                 appealId).stream().findFirst().orElse(null);
         if (round1 == null || !round1.studentId().equals(studentId)) {
             throw new ApiException(ErrorCode.NOT_FOUND);
@@ -204,8 +191,8 @@ public class AppealService {
         // Sai trạng thái chuyển tiếp -> VERSION_CONFLICT (sprint2-contract §6, error-codes.md).
         if (round1.round() != 1
                 || AppealCategory.NO_SHOW_WAIVER.name().equals(round1.category())
-                || !STATUS_REJECTED.equals(round1.status())
-                || !ROLE_CVHT.equals(round1.decidedRole())
+                || !AppealRows.STATUS_REJECTED.equals(round1.status())
+                || !AppealRows.ROLE_CVHT.equals(round1.decidedRole())
                 || round1.decidedAt() == null) {
             throw new ApiException(ErrorCode.VERSION_CONFLICT,
                     "Đơn khiếu nại không ở trạng thái cho phép phúc khảo Vòng 2.");
@@ -274,7 +261,7 @@ public class AppealService {
 
         Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM appeals ap" + where, Long.class, params.toArray());
 
-        StringBuilder sql = new StringBuilder(SELECT_APPEAL).append(where)
+        StringBuilder sql = new StringBuilder(AppealRows.SELECT_APPEAL).append(where)
                 .append(" ORDER BY ap.created_at DESC, ap.id DESC");
         List<Object> dataParams = new ArrayList<>(params);
         if (pageable.isPaged()) {
@@ -283,58 +270,16 @@ public class AppealService {
             dataParams.add(pageable.getOffset());
         }
         Instant now = Instant.now(clock);
-        List<AppealDto> items = jdbcTemplate.query(sql.toString(), (rs, n) -> mapAppeal(rs, now), dataParams.toArray());
+        List<AppealDto> items = jdbcTemplate.query(sql.toString(), (rs, n) -> AppealRows.map(rs, now, false), dataParams.toArray());
         return new PageImpl<>(items, pageable, total != null ? total : 0L);
     }
 
     private AppealDto getOwnAppeal(UUID appealId, UUID studentId) {
         Instant now = Instant.now(clock);
-        return jdbcTemplate.query(SELECT_APPEAL + " WHERE ap.id = ? AND ap.student_id = ?",
-                        (rs, n) -> mapAppeal(rs, now), appealId, studentId)
+        return jdbcTemplate.query(AppealRows.SELECT_APPEAL + " WHERE ap.id = ? AND ap.student_id = ?",
+                        (rs, n) -> AppealRows.map(rs, now, false), appealId, studentId)
                 .stream().findFirst()
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
-    }
-
-    private AppealDto mapAppeal(ResultSet rs, Instant now) throws SQLException {
-        int round = rs.getInt("round");
-        String category = rs.getString("category");
-        String status = rs.getString("status");
-        String decidedRole = rs.getString("decided_role");
-        Instant t0 = toInstant(rs.getTimestamp("t0_anchor_at"));
-        Instant decidedAt = toInstant(rs.getTimestamp("decided_at"));
-
-        Instant escalateDeadline = null;
-        boolean canEscalate = false;
-        if (round == 1
-                && !AppealCategory.NO_SHOW_WAIVER.name().equals(category)
-                && STATUS_REJECTED.equals(status)
-                && ROLE_CVHT.equals(decidedRole)
-                && decidedAt != null) {
-            escalateDeadline = AppealDeadlines.round2Deadline(t0, decidedAt);
-            canEscalate = !rs.getBoolean("has_child") && AppealDeadlines.isOpen(now, escalateDeadline);
-        }
-
-        return new AppealDto(
-                rs.getObject("id", UUID.class),
-                rs.getObject("event_id", UUID.class),
-                rs.getString("event_title"),
-                rs.getObject("attendance_id", UUID.class),
-                round,
-                rs.getObject("parent_appeal_id", UUID.class),
-                category,
-                rs.getString("assigned_role"),
-                status,
-                rs.getString("reason"),
-                t0,
-                toInstant(rs.getTimestamp("deadline_at")),
-                toInstant(rs.getTimestamp("created_at")),
-                decidedAt,
-                decidedRole,
-                rs.getString("decision_note"),
-                canEscalate,
-                escalateDeadline,
-                null
-        );
     }
 
     // ------------------------------------------------------------------ Truy vấn hỗ trợ
@@ -347,8 +292,8 @@ public class AppealService {
                         """,
                 (rs, n) -> new EventRow(
                         rs.getObject("id", UUID.class),
-                        toInstant(rs.getTimestamp("attendance_close_at")),
-                        toInstant(rs.getTimestamp("noshow_processed_at"))),
+                        AppealRows.toInstant(rs.getTimestamp("attendance_close_at")),
+                        AppealRows.toInstant(rs.getTimestamp("noshow_processed_at"))),
                 eventId).stream().findFirst()
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
     }
@@ -393,7 +338,7 @@ public class AppealService {
                         ORDER BY reviewed_at DESC, id DESC
                         LIMIT 1
                         """,
-                (rs, n) -> toInstant(rs.getTimestamp("reviewed_at")),
+                (rs, n) -> AppealRows.toInstant(rs.getTimestamp("reviewed_at")),
                 attendanceId, studentId, SUPERSEDED).stream().findFirst().orElse(null);
     }
 
@@ -467,10 +412,6 @@ public class AppealService {
         } else {
             write.run();
         }
-    }
-
-    private static Instant toInstant(Timestamp ts) {
-        return ts != null ? ts.toInstant() : null;
     }
 
     private record EventRow(UUID id, Instant attendanceCloseAt, Instant noshowProcessedAt) {
