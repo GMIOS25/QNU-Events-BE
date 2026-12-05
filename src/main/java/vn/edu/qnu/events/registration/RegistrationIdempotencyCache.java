@@ -1,0 +1,93 @@
+package vn.edu.qnu.events.registration;
+
+import org.springframework.stereotype.Component;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+@Component
+class RegistrationIdempotencyCache {
+
+    private static final int MAX_ENTRIES = 10_000;
+    private static final Duration TTL = Duration.ofHours(24);
+
+    private final Clock clock;
+    private final ConcurrentHashMap<CacheKey, CachedEntry> entries = new ConcurrentHashMap<>();
+
+    RegistrationIdempotencyCache(Clock clock) {
+        this.clock = clock;
+    }
+
+    Optional<RegistrationResponse> get(UUID eventId, UUID studentId, String idempotencyKey) {
+        if (eventId == null || studentId == null || idempotencyKey == null) {
+            return Optional.empty();
+        }
+        CacheKey key = new CacheKey(eventId, studentId, idempotencyKey);
+        CachedEntry entry = entries.get(key);
+        if (entry == null) {
+            return Optional.empty();
+        }
+        Instant now = Instant.now(clock);
+        if (!now.isBefore(entry.expiresAt())) {
+            entries.remove(key, entry);
+            return Optional.empty();
+        }
+        RegistrationResponse cached = entry.response();
+        return Optional.of(new RegistrationResponse(
+                cached.id(),
+                cached.status(),
+                cached.poolId(),
+                cached.waitOrder(),
+                cached.waitPosition(),
+                true
+        ));
+    }
+
+    void put(UUID eventId, UUID studentId, String idempotencyKey, RegistrationResponse response) {
+        if (eventId == null || studentId == null || idempotencyKey == null || response == null) {
+            return;
+        }
+        Instant now = Instant.now(clock);
+        if (entries.size() >= MAX_ENTRIES) {
+            evictIfNeeded(now);
+        }
+        RegistrationResponse snapshot = new RegistrationResponse(
+                response.id(),
+                response.status(),
+                response.poolId(),
+                response.waitOrder(),
+                response.waitPosition(),
+                true
+        );
+        entries.put(new CacheKey(eventId, studentId, idempotencyKey), new CachedEntry(snapshot, now.plus(TTL)));
+    }
+
+    void clear() {
+        entries.clear();
+    }
+
+    private void evictIfNeeded(Instant now) {
+        entries.entrySet().removeIf(e -> !now.isBefore(e.getValue().expiresAt()));
+        if (entries.size() < MAX_ENTRIES) {
+            return;
+        }
+        int toRemove = Math.max(1, entries.size() - MAX_ENTRIES + 1);
+        entries.entrySet().stream()
+                .sorted(Comparator.comparing(e -> e.getValue().expiresAt()))
+                .limit(toRemove)
+                .map(Map.Entry::getKey)
+                .forEach(entries::remove);
+    }
+
+    private record CacheKey(UUID eventId, UUID studentId, String idempotencyKey) {
+    }
+
+    private record CachedEntry(RegistrationResponse response, Instant expiresAt) {
+    }
+}
