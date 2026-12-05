@@ -119,6 +119,13 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/qr").hasRole("EVENT_OWNER");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/classes").hasRole("EVENT_OWNER");
 
+                    // Class assignments for BCS / CVHT: SYSTEM_ADMIN
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/class-assignments").hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/admin/class-assignments/bcs", "/api/v1/admin/class-assignments/advisor")
+                            .hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.DELETE, "/api/v1/admin/class-assignments/bcs/{id}", "/api/v1/admin/class-assignments/advisor/{id}")
+                            .hasRole("SYSTEM_ADMIN");
+
                     // Student registration & attendance: STUDENT
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/registrations").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/registrations/me").hasRole("STUDENT");
