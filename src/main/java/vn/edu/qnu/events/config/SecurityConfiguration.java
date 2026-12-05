@@ -137,6 +137,10 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/attendance/me").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/me/history").hasRole("STUDENT");
 
+                    // Evidence file proxy: per-request scope check in EvidenceFileService (QE-24 / QE-161)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/review/evidences/{id}/file")
+                            .hasAnyRole("STUDENT", "CLASS_REPRESENTATIVE", "CVHT", "EVENT_OWNER");
+
                     // Student appeals: round 1, round 2 escalation & own list (QE-59 / QE-155)
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/appeals").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/appeals/{id}/escalate").hasRole("STUDENT");

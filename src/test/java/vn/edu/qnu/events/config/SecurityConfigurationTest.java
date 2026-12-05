@@ -66,6 +66,11 @@ class SecurityConfigurationTest {
             return "proxy-ok";
         }
 
+        @GetMapping("/api/v1/review/evidences/{id}/file")
+        public String getEvidenceFile() {
+            return "evidence-file-ok";
+        }
+
         @PostMapping("/api/v1/events/{id}/appeals")
         public String postAppeal() {
             return "appeal-ok";
@@ -194,6 +199,53 @@ class SecurityConfigurationTest {
 
     @Autowired
     MockMvc mockMvc;
+
+    private static final String EVIDENCE_FILE_URL = "/api/v1/review/evidences/00000000-0000-0000-0000-000000000003/file";
+
+    @Test
+    void evidenceFileRejectsAnonymousWith401() throws Exception {
+        mockMvc.perform(get(EVIDENCE_FILE_URL))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    void evidenceFileRejectsSystemAdminWith403() throws Exception {
+        mockMvc.perform(get(EVIDENCE_FILE_URL))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void evidenceFileAllowsStudentRole() throws Exception {
+        mockMvc.perform(get(EVIDENCE_FILE_URL)).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "CLASS_REPRESENTATIVE")
+    void evidenceFileAllowsClassRepresentativeRole() throws Exception {
+        mockMvc.perform(get(EVIDENCE_FILE_URL)).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "CVHT")
+    void evidenceFileAllowsCvhtRole() throws Exception {
+        mockMvc.perform(get(EVIDENCE_FILE_URL)).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void evidenceFileAllowsEventOwnerRole() throws Exception {
+        mockMvc.perform(get(EVIDENCE_FILE_URL)).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void evidenceFileOnlyAllowsGet() throws Exception {
+        mockMvc.perform(post(EVIDENCE_FILE_URL)).andExpect(status().isForbidden());
+    }
 
     @Test
     void anonymousRequestsCannotAccessBusinessEndpoints() throws Exception {
