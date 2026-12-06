@@ -21,6 +21,8 @@ import vn.edu.qnu.events.event.AttendanceMethod;
 import vn.edu.qnu.events.event.Event;
 import vn.edu.qnu.events.event.EventRepository;
 import vn.edu.qnu.events.event.EventStatus;
+import vn.edu.qnu.events.evidence.EvidenceFileValidatorTest;
+import vn.edu.qnu.events.evidence.EvidenceStoragePort;
 import vn.edu.qnu.events.registration.Registration;
 import vn.edu.qnu.events.registration.RegistrationRepository;
 import vn.edu.qnu.events.registration.RegistrationStatus;
@@ -28,6 +30,7 @@ import vn.edu.qnu.events.registration.RegistrationStatus;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -74,6 +77,12 @@ class HistoryIT {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private EvidenceStoragePort evidenceStoragePort;
+
+    /** File minh chứng thật ghi vào storage trong test, xóa ở tearDown. */
+    private final List<String> storedKeys = new ArrayList<>();
+
     private String student1Token;
     private String student2Token;
     private String student3Token;
@@ -107,6 +116,8 @@ class HistoryIT {
         jdbcTemplate.update("DELETE FROM attendance_evidences");
         attendanceRepository.deleteAll();
         registrationRepository.deleteAll();
+        storedKeys.forEach(evidenceStoragePort::delete);
+        storedKeys.clear();
     }
 
     private Event createEvent(String title, int points) {
@@ -498,18 +509,39 @@ class HistoryIT {
         return attendance.getId();
     }
 
-    private void saveEvidence(UUID attendanceId, UUID eventId, UUID studentId, Instant createdAt,
+    private UUID saveEvidence(UUID attendanceId, UUID eventId, UUID studentId, Instant createdAt,
                               Instant reviewedAt, String rejectionReason) {
+        UUID id = UUID.randomUUID();
         jdbcTemplate.update("""
                 INSERT INTO attendance_evidences (id, attendance_id, event_id, student_id, submitted_by,
                     storage_key, mime_type, file_size_bytes, reviewed_at, rejection_reason, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, 'image/jpeg', 1024, ?, ?, ?)
                 """,
-                UUID.randomUUID(), attendanceId, eventId, studentId, studentId,
+                id, attendanceId, eventId, studentId, studentId,
                 "evidence/" + UUID.randomUUID() + ".jpg",
                 reviewedAt != null ? Timestamp.from(reviewedAt) : null,
                 rejectionReason,
                 Timestamp.from(createdAt));
+        return id;
+    }
+
+    /** Minh chứng có file ảnh thật trong storage để gọi được {@code /review/evidences/{id}/file}. */
+    private UUID saveStoredEvidence(UUID attendanceId, UUID eventId, UUID studentId, Instant createdAt,
+                                    Instant reviewedAt, String rejectionReason, byte[] content) {
+        UUID id = UUID.randomUUID();
+        String key = id + ".png";
+        evidenceStoragePort.put(key, content);
+        storedKeys.add(key);
+        jdbcTemplate.update("""
+                INSERT INTO attendance_evidences (id, attendance_id, event_id, student_id, submitted_by,
+                    storage_key, mime_type, file_size_bytes, reviewed_at, rejection_reason, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'image/png', ?, ?, ?, ?)
+                """,
+                id, attendanceId, eventId, studentId, studentId, key, content.length,
+                reviewedAt != null ? Timestamp.from(reviewedAt) : null,
+                rejectionReason,
+                Timestamp.from(createdAt));
+        return id;
     }
 
     private UUID saveAppeal(UUID eventId, UUID studentId, UUID attendanceId, int round, String assignedRole,
@@ -735,5 +767,150 @@ class HistoryIT {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.attendanceId").value(attendanceId.toString()))
                 .andExpect(jsonPath("$.category").value("EVIDENCE_REJECTED"));
+    }
+
+    // ------------------------------------------------------------------ evidenceId (QE-24 / QE-162)
+
+    @Test
+    @DisplayName("24. evidenceId: minh chứng ACCEPTED -> có evidenceId và SV xem được ảnh qua /review/evidences/{id}/file")
+    void acceptedEvidenceExposesEvidenceIdAndFileIsViewable() throws Exception {
+        Event event = createEvent("Sự kiện minh chứng đã duyệt", 10);
+        Instant now = Instant.now();
+        byte[] png = EvidenceFileValidatorTest.createValidImage("png", 8, 8);
+        saveRegistration(event.getId(), student1Id, RegistrationStatus.REGISTERED, now.minus(1, ChronoUnit.DAYS));
+        UUID attendanceId = saveAttendance(event.getId(), student1Id, "EVIDENCE", "ACCEPTED", now.minus(2, ChronoUnit.HOURS));
+        UUID evidenceId = saveStoredEvidence(attendanceId, event.getId(), student1Id, now.minus(2, ChronoUnit.HOURS),
+                now.minus(1, ChronoUnit.HOURS), null, png);
+
+        String history = mockMvc.perform(get("/api/v1/me/history")
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].attendanceStatus").value("ACCEPTED"))
+                .andExpect(jsonPath("$.content[0].evidenceStatus").value("ACCEPTED"))
+                .andExpect(jsonPath("$.content[0].evidenceId").value(evidenceId.toString()))
+                .andExpect(jsonPath("$.content[0].evidenceRejectionReason").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        String fromHistory = JsonPath.read(history, "$.content[0].evidenceId");
+
+        byte[] body = mockMvc.perform(get("/api/v1/review/evidences/" + fromHistory + "/file")
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(body).isEqualTo(png);
+    }
+
+    @Test
+    @DisplayName("25. evidenceId: minh chứng REJECTED -> evidenceId của đúng bản bị từ chối, kèm lý do")
+    void rejectedEvidenceExposesEvidenceId() throws Exception {
+        Event event = createEvent("Sự kiện minh chứng bị từ chối có id", 10);
+        Instant now = Instant.now();
+        saveRegistration(event.getId(), student1Id, RegistrationStatus.REGISTERED, now.minus(1, ChronoUnit.DAYS));
+        UUID attendanceId = saveAttendance(event.getId(), student1Id, "EVIDENCE", "REJECTED", now.minus(2, ChronoUnit.HOURS));
+        UUID evidenceId = saveEvidence(attendanceId, event.getId(), student1Id, now.minus(2, ChronoUnit.HOURS),
+                now.minus(1, ChronoUnit.HOURS), "Ảnh không rõ mặt");
+
+        mockMvc.perform(get("/api/v1/me/history")
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].evidenceStatus").value("REJECTED"))
+                .andExpect(jsonPath("$.content[0].evidenceId").value(evidenceId.toString()))
+                .andExpect(jsonPath("$.content[0].evidenceRejectionReason").value("Ảnh không rõ mặt"));
+    }
+
+    @Test
+    @DisplayName("26. evidenceId: nộp lại sau khi bị từ chối -> evidenceId là bản mới PENDING, không phải bản cũ")
+    void resubmittedPendingEvidenceExposesNewestEvidenceId() throws Exception {
+        Event event = createEvent("Sự kiện nộp lại minh chứng", 10);
+        Instant now = Instant.now();
+        saveRegistration(event.getId(), student1Id, RegistrationStatus.REGISTERED, now.minus(1, ChronoUnit.DAYS));
+        UUID oldAttendance = saveAttendance(event.getId(), student1Id, "EVIDENCE", "REJECTED", now.minus(3, ChronoUnit.HOURS));
+        UUID oldEvidence = saveEvidence(oldAttendance, event.getId(), student1Id, now.minus(3, ChronoUnit.HOURS),
+                now.minus(2, ChronoUnit.HOURS), "Ảnh mờ");
+        UUID newAttendance = saveAttendance(event.getId(), student1Id, "EVIDENCE", "PENDING", now.minus(1, ChronoUnit.HOURS));
+        UUID newEvidence = saveEvidence(newAttendance, event.getId(), student1Id, now.minus(1, ChronoUnit.HOURS), null, null);
+
+        mockMvc.perform(get("/api/v1/me/history")
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].attendanceStatus").value("PENDING"))
+                .andExpect(jsonPath("$.content[0].evidenceStatus").value("PENDING"))
+                .andExpect(jsonPath("$.content[0].evidenceId").value(newEvidence.toString()))
+                .andExpect(jsonPath("$.content[0].evidenceId").value(not(oldEvidence.toString())))
+                .andExpect(jsonPath("$.content[0].attendanceId").value(newAttendance.toString()))
+                .andExpect(jsonPath("$.content[0].evidenceRejectionReason").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("27. evidenceId: sự kiện CANCELLED và đăng ký CANCELLED vẫn trả evidenceId, SV vẫn xem được ảnh")
+    void cancelledEventStillExposesEvidenceId() throws Exception {
+        Event event = createEvent("Sự kiện đã hủy có minh chứng", 10);
+        event.setStatus(EventStatus.CANCELLED);
+        eventRepository.saveAndFlush(event);
+        Instant now = Instant.now();
+        byte[] png = EvidenceFileValidatorTest.createValidImage("png", 8, 8);
+        saveRegistration(event.getId(), student1Id, RegistrationStatus.CANCELLED, now.minus(1, ChronoUnit.DAYS));
+        UUID attendanceId = saveAttendance(event.getId(), student1Id, "EVIDENCE", "PENDING", now.minus(2, ChronoUnit.HOURS));
+        UUID evidenceId = saveStoredEvidence(attendanceId, event.getId(), student1Id, now.minus(2, ChronoUnit.HOURS),
+                null, null, png);
+
+        mockMvc.perform(get("/api/v1/me/history")
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].registrationStatus").value("CANCELLED"))
+                .andExpect(jsonPath("$.content[0].evidenceStatus").value("PENDING"))
+                .andExpect(jsonPath("$.content[0].evidenceId").value(evidenceId.toString()));
+
+        mockMvc.perform(get("/api/v1/review/evidences/" + evidenceId + "/file")
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("28. evidenceId: vắng mặt khi không có minh chứng hoặc minh chứng bị QR ghi đè; file đã dọn theo lưu trữ -> /file 404")
+    void evidenceIdAbsentWithoutEvidenceAndRetentionDeletedFileIs404() throws Exception {
+        Instant now = Instant.now();
+        Event qrOnly = createEventWithCustom("Sự kiện chỉ QR", 10, "Hội thảo khoa học", now.plus(3, ChronoUnit.DAYS));
+        Event superseded = createEventWithCustom("Sự kiện minh chứng bị ghi đè", 10, "Hội thảo khoa học",
+                now.plus(4, ChronoUnit.DAYS));
+        Event retained = createEventWithCustom("Sự kiện minh chứng đã dọn", 10, "Hội thảo khoa học",
+                now.plus(5, ChronoUnit.DAYS));
+        saveRegistration(qrOnly.getId(), student1Id, RegistrationStatus.REGISTERED, now.minus(1, ChronoUnit.DAYS));
+        saveRegistration(superseded.getId(), student1Id, RegistrationStatus.REGISTERED, now.minus(1, ChronoUnit.DAYS));
+        saveRegistration(retained.getId(), student1Id, RegistrationStatus.REGISTERED, now.minus(1, ChronoUnit.DAYS));
+        saveAttendance(qrOnly.getId(), student1Id, "DYNAMIC_QR", "ACCEPTED", now);
+        UUID supersededAttendance = saveAttendance(superseded.getId(), student1Id, "EVIDENCE", "REJECTED",
+                now.minus(1, ChronoUnit.HOURS));
+        saveEvidence(supersededAttendance, superseded.getId(), student1Id, now.minus(1, ChronoUnit.HOURS), now,
+                "SUPERSEDED_BY_ACCEPTED");
+        saveAttendance(superseded.getId(), student1Id, "DYNAMIC_QR", "ACCEPTED", now.minus(2, ChronoUnit.HOURS));
+        UUID retainedAttendance = saveAttendance(retained.getId(), student1Id, "EVIDENCE", "ACCEPTED",
+                now.minus(2, ChronoUnit.HOURS));
+        UUID retainedEvidence = saveEvidence(retainedAttendance, retained.getId(), student1Id,
+                now.minus(2, ChronoUnit.HOURS), now.minus(1, ChronoUnit.HOURS), null);
+        jdbcTemplate.update("UPDATE attendance_evidences SET deleted_at = now() WHERE id = ?", retainedEvidence);
+
+        String history = mockMvc.perform(get("/api/v1/me/history")
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(3)))
+                .andReturn().getResponse().getContentAsString();
+
+        List<Object> qrItem = JsonPath.read(history, "$.content[?(@.eventId == '" + qrOnly.getId() + "')].evidenceId");
+        List<Object> supersededItem = JsonPath.read(history,
+                "$.content[?(@.eventId == '" + superseded.getId() + "')].evidenceId");
+        List<String> retainedItem = JsonPath.read(history,
+                "$.content[?(@.eventId == '" + retained.getId() + "')].evidenceId");
+        assertThat(qrItem).isEmpty();
+        assertThat(supersededItem).isEmpty();
+        // Bản ghi vẫn còn (chỉ file bị dọn) nên lịch sử vẫn hiện trạng thái và id; FE xử lý 404 khi xem ảnh.
+        assertThat(retainedItem).containsExactly(retainedEvidence.toString());
+
+        mockMvc.perform(get("/api/v1/review/evidences/" + retainedEvidence + "/file")
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isNotFound());
     }
 }
