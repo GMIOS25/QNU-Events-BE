@@ -2,6 +2,7 @@ package vn.edu.qnu.events.registration;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -106,6 +108,9 @@ class RegistrationConcurrencyIT {
     private UUID ownerId;
     private String encodedDemoPassword;
 
+    private final Set<UUID> createdEventIds = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> createdUserIds = ConcurrentHashMap.newKeySet();
+
     @BeforeEach
     void setUp() {
         idempotencyCache.clear();
@@ -117,6 +122,14 @@ class RegistrationConcurrencyIT {
 
         ownerId = appUserRepository.findByLoginId("owner01").orElseThrow().getId();
         encodedDemoPassword = passwordEncoder.encode("Demo@12345");
+    }
+
+    @AfterEach
+    void tearDown() {
+        RegistrationItCleanup.cleanup(jdbcTemplate, createdEventIds, createdUserIds);
+        createdEventIds.clear();
+        createdUserIds.clear();
+        idempotencyCache.clear();
     }
 
     private record StudentIdentity(UUID userId, UUID classId, String token) {
@@ -173,7 +186,9 @@ class RegistrationConcurrencyIT {
         );
         event.setStatus(EventStatus.PUBLISHED);
         event.setPublishedAt(now);
-        return eventRepository.saveAndFlush(event);
+        Event saved = eventRepository.saveAndFlush(event);
+        createdEventIds.add(saved.getId());
+        return saved;
     }
 
     private StudentIdentity createStudentIdentity(String prefix, UUID classId) {
@@ -191,6 +206,7 @@ class RegistrationConcurrencyIT {
                 classId,
                 Set.of("STUDENT")
         ));
+        createdUserIds.add(userId);
         AuthSession session = authSessionRepository.save(new AuthSession(
                 null,
                 userId,

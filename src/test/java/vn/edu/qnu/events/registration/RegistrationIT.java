@@ -2,6 +2,7 @@ package vn.edu.qnu.events.registration;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -124,6 +125,10 @@ class RegistrationIT {
     private UUID ownerId;
     private UUID student1Id;
 
+    private final Set<UUID> createdEventIds = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> createdUserIds = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> createdClassIds = ConcurrentHashMap.newKeySet();
+
     @BeforeEach
     void setUp() {
         idempotencyCache.clear();
@@ -141,6 +146,15 @@ class RegistrationIT {
         AppUser owner = appUserRepository.findByLoginId("owner01").orElseThrow();
         ownerId = owner.getId();
         student1Id = appUserRepository.findByLoginId("sv001").orElseThrow().getId();
+    }
+
+    @AfterEach
+    void tearDown() {
+        RegistrationItCleanup.cleanup(jdbcTemplate, createdEventIds, createdUserIds, createdClassIds);
+        createdEventIds.clear();
+        createdUserIds.clear();
+        createdClassIds.clear();
+        idempotencyCache.clear();
     }
 
     private Event createPublishedEvent(String title, int quota, Instant regDeadline, Set<UUID> audienceClassIds) {
@@ -172,7 +186,9 @@ class RegistrationIT {
         );
         event.setStatus(EventStatus.PUBLISHED);
         event.setPublishedAt(now);
-        return eventRepository.saveAndFlush(event);
+        Event saved = eventRepository.saveAndFlush(event);
+        createdEventIds.add(saved.getId());
+        return saved;
     }
 
     private record StudentIdentity(UUID userId, String token) {
@@ -189,6 +205,7 @@ class RegistrationIT {
                 classId,
                 Set.of("STUDENT")
         ));
+        createdUserIds.add(userId);
         AuthSession session = authSessionRepository.save(new AuthSession(
                 null,
                 userId,
@@ -205,9 +222,13 @@ class RegistrationIT {
 
     private OrgClass getOrCreateClass(String code, String name, String facultyName, short cohortYear) {
         return orgClassRepository.findByCode(code)
-                .orElseGet(() -> orgClassRepository.save(new OrgClass(
-                        UUID.randomUUID(), code, name, facultyName, cohortYear
-                )));
+                .orElseGet(() -> {
+                    OrgClass saved = orgClassRepository.save(new OrgClass(
+                            UUID.randomUUID(), code, name, facultyName, cohortYear
+                    ));
+                    createdClassIds.add(saved.getId());
+                    return saved;
+                });
     }
 
     private UUID insertPool(
@@ -341,6 +362,7 @@ class RegistrationIT {
                 Set.of(k49Class1Id)
         );
         eventRepository.saveAndFlush(draftEvent);
+        createdEventIds.add(draftEvent.getId());
 
         mockMvc.perform(post("/api/v1/events/" + draftEvent.getId() + "/registrations")
                         .header("Authorization", "Bearer " + student1Token))

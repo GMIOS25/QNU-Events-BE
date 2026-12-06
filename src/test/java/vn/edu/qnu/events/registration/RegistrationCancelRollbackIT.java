@@ -34,6 +34,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyMap;
@@ -91,6 +92,9 @@ class RegistrationCancelRollbackIT {
     private UUID ownerId;
     private UUID classId;
 
+    private final Set<UUID> createdEventIds = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> createdUserIds = ConcurrentHashMap.newKeySet();
+
     @BeforeEach
     void setUp() {
         idempotencyCache.clear();
@@ -103,6 +107,10 @@ class RegistrationCancelRollbackIT {
     @AfterEach
     void tearDown() {
         reset(outboxPublisher);
+        RegistrationItCleanup.cleanup(jdbcTemplate, createdEventIds, createdUserIds);
+        createdEventIds.clear();
+        createdUserIds.clear();
+        idempotencyCache.clear();
     }
 
     @Test
@@ -131,6 +139,7 @@ class RegistrationCancelRollbackIT {
                 5,
                 Set.of(classId)
         ));
+        createdEventIds.add(event.getId());
         event.setStatus(EventStatus.PUBLISHED);
         event.setPublishedAt(now);
         event = eventRepository.saveAndFlush(event);
@@ -205,6 +214,7 @@ class RegistrationCancelRollbackIT {
                 classId,
                 Set.of("STUDENT")
         ));
+        createdUserIds.add(userId);
         AuthSession session = authSessionRepository.save(new AuthSession(
                 null,
                 userId,

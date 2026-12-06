@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -154,6 +155,9 @@ class RegistrationCutoffBoundaryIT {
     private UUID ownerId;
     private String encodedDemoPassword;
 
+    private final Set<UUID> createdEventIds = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> createdUserIds = ConcurrentHashMap.newKeySet();
+
     @BeforeEach
     void setUp() {
         testClock.reset();
@@ -166,6 +170,10 @@ class RegistrationCutoffBoundaryIT {
     @AfterEach
     void tearDown() {
         testClock.reset();
+        RegistrationItCleanup.cleanup(jdbcTemplate, createdEventIds, createdUserIds);
+        createdEventIds.clear();
+        createdUserIds.clear();
+        idempotencyCache.clear();
     }
 
     private record StudentIdentity(UUID userId, String token) {
@@ -423,7 +431,9 @@ class RegistrationCutoffBoundaryIT {
         );
         event.setStatus(EventStatus.PUBLISHED);
         event.setPublishedAt(now);
-        return eventRepository.saveAndFlush(event);
+        Event saved = eventRepository.saveAndFlush(event);
+        createdEventIds.add(saved.getId());
+        return saved;
     }
 
     private UUID insertPool(
@@ -473,6 +483,7 @@ class RegistrationCutoffBoundaryIT {
                 k49Class1Id,
                 Set.of("STUDENT")
         ));
+        createdUserIds.add(userId);
         AuthSession session = authSessionRepository.save(new AuthSession(
                 null,
                 userId,
