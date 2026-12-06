@@ -26,6 +26,7 @@ import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPrecondit
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.LockedEventForCancelSnapshot;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.LockedEventSnapshot;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.RegistrationRow;
+import vn.edu.qnu.events.registration.RegistrationIdempotencyCache.Operation;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -820,7 +821,7 @@ class RegistrationServiceTest {
                 new RegistrationRow(regId, eventId, studentId, RegistrationStatus.REGISTERED, poolId, null, null, now.minusSeconds(600))
         ));
         when(allocationStore.markRegistrationCancelled(regId, RegistrationStatus.REGISTERED, now)).thenReturn(1);
-        when(allocationStore.lockEventPoolById(poolId)).thenReturn(Optional.of(
+        when(allocationStore.lockEventPoolById(eventId, poolId)).thenReturn(Optional.of(
                 new EventPoolRow(poolId, eventId, "LOP", "K49CNTT1", 5, 4, 1, false, true, null)
         ));
         when(allocationStore.decrementPoolUsed(poolId)).thenReturn(1);
@@ -901,7 +902,7 @@ class RegistrationServiceTest {
                 new RegistrationRow(regId, eventId, studentId, RegistrationStatus.REGISTERED, poolId, null, null, now.minusSeconds(1000))
         ));
         when(allocationStore.markRegistrationCancelled(regId, RegistrationStatus.REGISTERED, now)).thenReturn(1);
-        when(allocationStore.lockEventPoolById(poolId)).thenReturn(Optional.of(
+        when(allocationStore.lockEventPoolById(eventId, poolId)).thenReturn(Optional.of(
                 new EventPoolRow(poolId, eventId, "LOP", "K49CNTT1", 5, 5, 1, false, true, null)
         ));
         when(allocationStore.decrementPoolUsed(poolId)).thenReturn(1);
@@ -998,7 +999,7 @@ class RegistrationServiceTest {
                 new RegistrationRow(regId, eventId, studentId, RegistrationStatus.REGISTERED, poolId, null, null, now.minusSeconds(1000))
         ));
         when(allocationStore.markRegistrationCancelled(regId, RegistrationStatus.REGISTERED, now)).thenReturn(1);
-        when(allocationStore.lockEventPoolById(poolId)).thenReturn(Optional.of(
+        when(allocationStore.lockEventPoolById(eventId, poolId)).thenReturn(Optional.of(
                 new EventPoolRow(poolId, eventId, "LOP", "K49CNTT1", 5, 5, 1, false, true, null)
         ));
         when(allocationStore.decrementPoolUsed(poolId)).thenReturn(1);
@@ -1096,20 +1097,34 @@ class RegistrationServiceTest {
     void cancelHandlesDraftCancelledNotRegisteredAndNoShowStatuses() {
         Instant startAt = now.plus(Duration.ofHours(24));
 
-        // DRAFT -> 404 NOT_FOUND
-        when(allocationStore.lockEventForCancel(eventId)).thenReturn(Optional.of(
-                new LockedEventForCancelSnapshot(eventId, "Draft", EventStatus.DRAFT, startAt, now.plusSeconds(3600), false, 10, 0)
+        // DRAFT (pre-check short-circuits before lockEventForCancel) -> 404 NOT_FOUND
+        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
+                new EventPreconditionSnapshot(eventId, EventStatus.DRAFT, now.plusSeconds(3600), false)
         ));
         assertThatThrownBy(() -> registrationService.cancelMyRegistration(eventId, null, "t-draft"))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getErrorCode())
                 .isEqualTo(ErrorCode.NOT_FOUND);
+        verify(allocationStore, never()).lockEventForCancel(eventId);
 
-        // CANCELLED event -> 404 NOT_FOUND
-        when(allocationStore.lockEventForCancel(eventId)).thenReturn(Optional.of(
-                new LockedEventForCancelSnapshot(eventId, "Cancelled", EventStatus.CANCELLED, startAt, now.plusSeconds(3600), false, 10, 0)
+        // CANCELLED event (pre-check short-circuits) -> 404 NOT_FOUND
+        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
+                new EventPreconditionSnapshot(eventId, EventStatus.CANCELLED, now.plusSeconds(3600), false)
         ));
         assertThatThrownBy(() -> registrationService.cancelMyRegistration(eventId, null, "t-cancelled-evt"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getErrorCode())
+                .isEqualTo(ErrorCode.NOT_FOUND);
+        verify(allocationStore, never()).lockEventForCancel(eventId);
+
+        // Race: pre-check saw PUBLISHED, but inside TX lockEventForCancel sees CANCELLED -> 404 NOT_FOUND
+        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
+                new EventPreconditionSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false)
+        ));
+        when(allocationStore.lockEventForCancel(eventId)).thenReturn(Optional.of(
+                new LockedEventForCancelSnapshot(eventId, "Cancelled Race", EventStatus.CANCELLED, startAt, now.plusSeconds(3600), false, 10, 0)
+        ));
+        assertThatThrownBy(() -> registrationService.cancelMyRegistration(eventId, null, "t-cancelled-race"))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getErrorCode())
                 .isEqualTo(ErrorCode.NOT_FOUND);
@@ -1176,11 +1191,297 @@ class RegistrationServiceTest {
         CancelRegistrationResponse res = registrationService.cancelMyRegistration(eventId, null, "t-legacy");
 
         assertThat(res).isEqualTo(new CancelRegistrationResponse(regId, "CANCELLED"));
-        verify(allocationStore, never()).lockEventPoolById(any());
+        verify(allocationStore, never()).lockEventPoolById(any(), any());
         verify(allocationStore, never()).decrementPoolUsed(any());
         verify(outboxPublisher).publish(eq("NOTIFY_WAITLIST_PROMOTED"), argThat(payload ->
                 candidateStudentId.toString().equals(payload.get("userId"))
                         && !payload.containsKey("poolId")
         ));
+    }
+
+    @Test
+    @DisplayName("QE-40: Chặn hủy REGISTERED nếu đã điểm danh ACCEPTED (409 ALREADY_CHECKED_IN) hoặc PENDING (409 VERSION_CONFLICT)")
+    void cancelRegisteredBlockedWhenBlockingAttendanceExists() {
+        UUID regId = UUID.randomUUID();
+        UUID poolId = UUID.randomUUID();
+        Instant startAt = now.plus(Duration.ofHours(24));
+
+        when(allocationStore.lockEventForCancel(eventId)).thenReturn(Optional.of(
+                new LockedEventForCancelSnapshot(
+                        eventId, "Sự kiện Điểm Danh Sớm", EventStatus.PUBLISHED, startAt, now.plusSeconds(3600), false, 10, 5
+                )
+        ));
+        when(allocationStore.lockActiveRegistration(eventId, studentId)).thenReturn(Optional.of(
+                new RegistrationRow(regId, eventId, studentId, RegistrationStatus.REGISTERED, poolId, null, null, now.minusSeconds(600))
+        ));
+
+        // 1. ACCEPTED attendance -> 409 ALREADY_CHECKED_IN
+        when(allocationStore.findBlockingAttendanceStatus(eventId, studentId)).thenReturn(Optional.of("ACCEPTED"));
+        lifecycleEvents.clear();
+        assertThatThrownBy(() -> registrationService.cancelMyRegistration(eventId, null, "t-att-accepted"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getErrorCode())
+                .isEqualTo(ErrorCode.ALREADY_CHECKED_IN);
+        assertThat(lifecycleEvents).containsExactly(
+                "TX_BEGIN",
+                "TX_COMMIT",
+                "AUDIT:REGISTRATION_CANCEL:REJECTED:ALREADY_CHECKED_IN:t-att-accepted"
+        );
+
+        // 2. PENDING evidence attendance -> 409 VERSION_CONFLICT
+        when(allocationStore.findBlockingAttendanceStatus(eventId, studentId)).thenReturn(Optional.of("PENDING"));
+        lifecycleEvents.clear();
+        assertThatThrownBy(() -> registrationService.cancelMyRegistration(eventId, null, "t-att-pending"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getErrorCode())
+                .isEqualTo(ErrorCode.VERSION_CONFLICT);
+        assertThat(lifecycleEvents).containsExactly(
+                "TX_BEGIN",
+                "TX_COMMIT",
+                "AUDIT:REGISTRATION_CANCEL:REJECTED:VERSION_CONFLICT:t-att-pending"
+        );
+
+        verify(allocationStore, never()).markRegistrationCancelled(any(), any(), any());
+        verify(allocationStore, never()).decrementPoolUsed(any());
+        verify(allocationStore, never()).decrementEventRegisteredCount(any());
+        verify(outboxPublisher, never()).publish(any(), any());
+    }
+
+    @Test
+    @DisplayName("QE-40: Lỗi Audit sau commit không trả 500 và không làm rơi các bản ghi audit tiếp theo")
+    void cancelPostTxAuditFailureDoesNotReturn500OrDropSubsequentAudits() {
+        UUID regId = UUID.randomUUID();
+        UUID poolId = UUID.randomUUID();
+        UUID skippedId = UUID.randomUUID();
+        UUID skippedRegId = UUID.randomUUID();
+        UUID validId = UUID.randomUUID();
+        UUID validRegId = UUID.randomUUID();
+        Instant startAt = now.plus(Duration.ofHours(24));
+
+        AppUser skippedUser = new AppUser(skippedId, "sv201", "h", "Skipped", "4651050201", classId, Set.of("STUDENT"));
+        skippedUser.setStatus(UserStatus.LOCKED);
+        AppUser validUser = new AppUser(validId, "sv202", "h", "Valid", "4651050202", classId, Set.of("STUDENT"));
+
+        when(appUserRepository.findById(skippedId)).thenReturn(Optional.of(skippedUser));
+        when(appUserRepository.findById(validId)).thenReturn(Optional.of(validUser));
+        when(allocationStore.hasActiveRestriction(validId, now)).thenReturn(false);
+        when(allocationStore.isClassInEventAudience(eventId, classId)).thenReturn(true);
+        when(allocationStore.findStudentScopeProfile(validId, classId)).thenReturn(Optional.of(defaultProfile));
+
+        when(allocationStore.lockEventForCancel(eventId)).thenReturn(Optional.of(
+                new LockedEventForCancelSnapshot(
+                        eventId, "Event Audit Resilient", EventStatus.PUBLISHED, startAt, now.plusSeconds(3600), false, 10, 5
+                )
+        ));
+        when(allocationStore.lockActiveRegistration(eventId, studentId)).thenReturn(Optional.of(
+                new RegistrationRow(regId, eventId, studentId, RegistrationStatus.REGISTERED, poolId, null, null, now.minusSeconds(1000))
+        ));
+        when(allocationStore.markRegistrationCancelled(regId, RegistrationStatus.REGISTERED, now)).thenReturn(1);
+        when(allocationStore.lockEventPoolById(eventId, poolId)).thenReturn(Optional.of(
+                new EventPoolRow(poolId, eventId, "LOP", "K49CNTT1", 5, 5, 1, false, true, null)
+        ));
+        when(allocationStore.decrementPoolUsed(poolId)).thenReturn(1);
+        when(allocationStore.decrementEventRegisteredCount(eventId)).thenReturn(1);
+
+        RegistrationRow rowSkipped = new RegistrationRow(skippedRegId, eventId, skippedId, RegistrationStatus.WAITING_LIST, poolId, now, 1L, now);
+        RegistrationRow rowValid = new RegistrationRow(validRegId, eventId, validId, RegistrationStatus.WAITING_LIST, poolId, now, 2L, now);
+        when(allocationStore.lockNextWaitlistCandidateSkipLocked(eq(eventId), eq(poolId), any()))
+                .thenAnswer(inv -> {
+                    @SuppressWarnings("unchecked")
+                    Collection<UUID> excluded = (Collection<UUID>) inv.getArgument(2);
+                    return !excluded.contains(skippedRegId) ? Optional.of(rowSkipped) : Optional.of(rowValid);
+                });
+        when(allocationStore.incrementPoolUsed(poolId)).thenReturn(1);
+        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        when(allocationStore.promoteRegistrationToRegistered(validRegId, now)).thenReturn(1);
+
+        doThrow(new RuntimeException("Simulated audit DB failure"))
+                .when(auditService).record(any(), any(), eq("REGISTRATION_CANCEL"), any(), any(), any(), any(), any(), any());
+
+        lifecycleEvents.clear();
+        CancelRegistrationResponse res = registrationService.cancelMyRegistration(eventId, null, "t-audit-resilient");
+
+        assertThat(res).isEqualTo(new CancelRegistrationResponse(regId, "CANCELLED"));
+        assertThat(lifecycleEvents).containsExactly(
+                "TX_BEGIN",
+                "TX_COMMIT",
+                "AUDIT:WAITLIST_PROMOTE_SKIPPED:REJECTED:USER_NOT_ACTIVE:t-audit-resilient",
+                "AUDIT:WAITLIST_PROMOTED:SUCCESS:null:t-audit-resilient"
+        );
+    }
+
+    @Test
+    @DisplayName("QE-40: Pool đang trong reserved_until > now -> hoàn suất nhưng không đôn waitlist")
+    void cancelRegisteredWithReservedUntilInFutureRefundsSlotWithoutPromoting() {
+        UUID regId = UUID.randomUUID();
+        UUID poolId = UUID.randomUUID();
+        Instant startAt = now.plus(Duration.ofHours(24));
+
+        when(allocationStore.lockEventForCancel(eventId)).thenReturn(Optional.of(
+                new LockedEventForCancelSnapshot(
+                        eventId, "Reserved Pool Event", EventStatus.PUBLISHED, startAt, now.plusSeconds(3600), false, 10, 5
+                )
+        ));
+        when(allocationStore.lockActiveRegistration(eventId, studentId)).thenReturn(Optional.of(
+                new RegistrationRow(regId, eventId, studentId, RegistrationStatus.REGISTERED, poolId, null, null, now.minusSeconds(600))
+        ));
+        when(allocationStore.markRegistrationCancelled(regId, RegistrationStatus.REGISTERED, now)).thenReturn(1);
+        when(allocationStore.lockEventPoolById(eventId, poolId)).thenReturn(Optional.of(
+                new EventPoolRow(poolId, eventId, "LOP", "K49CNTT1", 5, 5, 1, false, true, now.plus(Duration.ofHours(2)))
+        ));
+        when(allocationStore.decrementPoolUsed(poolId)).thenReturn(1);
+        when(allocationStore.decrementEventRegisteredCount(eventId)).thenReturn(1);
+
+        CancelRegistrationResponse res = registrationService.cancelMyRegistration(eventId, null, "t-reserved");
+
+        assertThat(res).isEqualTo(new CancelRegistrationResponse(regId, "CANCELLED"));
+        verify(allocationStore).decrementPoolUsed(poolId);
+        verify(allocationStore).decrementEventRegisteredCount(eventId);
+        verify(allocationStore, never()).lockNextWaitlistCandidateSkipLocked(any(), any(), any());
+        verify(outboxPublisher, never()).publish(any(), any());
+    }
+
+    @Test
+    @DisplayName("QE-40: Toàn bộ waitlist không hợp lệ -> hoàn suất thực sự và ghi đủ audit WAITLIST_PROMOTE_SKIPPED")
+    void cancelWhenAllWaitlistCandidatesIneligibleRefundsSlotAndPublishesNoOutbox() {
+        UUID regId = UUID.randomUUID();
+        UUID poolId = UUID.randomUUID();
+        UUID s1 = UUID.randomUUID();
+        UUID r1 = UUID.randomUUID();
+        UUID s2 = UUID.randomUUID();
+        UUID r2 = UUID.randomUUID();
+        Instant startAt = now.plus(Duration.ofHours(24));
+
+        AppUser u1 = new AppUser(s1, "sv301", "h", "U1", "4651050301", classId, Set.of("STUDENT"));
+        u1.setStatus(UserStatus.LOCKED);
+        AppUser u2 = new AppUser(s2, "sv302", "h", "U2", "4651050302", classId, Set.of("STUDENT"));
+
+        when(appUserRepository.findById(s1)).thenReturn(Optional.of(u1));
+        when(appUserRepository.findById(s2)).thenReturn(Optional.of(u2));
+        when(allocationStore.hasActiveRestriction(s2, now)).thenReturn(true);
+
+        when(allocationStore.lockEventForCancel(eventId)).thenReturn(Optional.of(
+                new LockedEventForCancelSnapshot(
+                        eventId, "All Ineligible", EventStatus.PUBLISHED, startAt, now.plusSeconds(3600), false, 10, 5
+                )
+        ));
+        when(allocationStore.lockActiveRegistration(eventId, studentId)).thenReturn(Optional.of(
+                new RegistrationRow(regId, eventId, studentId, RegistrationStatus.REGISTERED, poolId, null, null, now.minusSeconds(1000))
+        ));
+        when(allocationStore.markRegistrationCancelled(regId, RegistrationStatus.REGISTERED, now)).thenReturn(1);
+        when(allocationStore.lockEventPoolById(eventId, poolId)).thenReturn(Optional.of(
+                new EventPoolRow(poolId, eventId, "LOP", "K49CNTT1", 5, 5, 1, false, true, null)
+        ));
+        when(allocationStore.decrementPoolUsed(poolId)).thenReturn(1);
+        when(allocationStore.decrementEventRegisteredCount(eventId)).thenReturn(1);
+
+        RegistrationRow row1 = new RegistrationRow(r1, eventId, s1, RegistrationStatus.WAITING_LIST, poolId, now, 1L, now);
+        RegistrationRow row2 = new RegistrationRow(r2, eventId, s2, RegistrationStatus.WAITING_LIST, poolId, now, 2L, now);
+        when(allocationStore.lockNextWaitlistCandidateSkipLocked(eq(eventId), eq(poolId), any()))
+                .thenAnswer(inv -> {
+                    @SuppressWarnings("unchecked")
+                    Collection<UUID> excluded = (Collection<UUID>) inv.getArgument(2);
+                    if (!excluded.contains(r1)) return Optional.of(row1);
+                    if (!excluded.contains(r2)) return Optional.of(row2);
+                    return Optional.empty();
+                });
+
+        lifecycleEvents.clear();
+        CancelRegistrationResponse res = registrationService.cancelMyRegistration(eventId, null, "t-all-skip");
+
+        assertThat(res).isEqualTo(new CancelRegistrationResponse(regId, "CANCELLED"));
+        verify(allocationStore).decrementPoolUsed(poolId);
+        verify(allocationStore).decrementEventRegisteredCount(eventId);
+        verify(allocationStore, never()).incrementPoolUsed(any());
+        verify(allocationStore, never()).incrementEventRegisteredCount(any());
+        verify(allocationStore, never()).promoteRegistrationToRegistered(any(), any());
+        verify(outboxPublisher, never()).publish(any(), any());
+        assertThat(lifecycleEvents).containsExactly(
+                "TX_BEGIN",
+                "TX_COMMIT",
+                "AUDIT:REGISTRATION_CANCEL:SUCCESS:null:t-all-skip",
+                "AUDIT:WAITLIST_PROMOTE_SKIPPED:REJECTED:USER_NOT_ACTIVE:t-all-skip",
+                "AUDIT:WAITLIST_PROMOTE_SKIPPED:REJECTED:STUDENT_PENALIZED:t-all-skip"
+        );
+    }
+
+    @Test
+    @DisplayName("QE-40: Ứng viên ACTIVE nhưng mất role STUDENT -> skip ROLE_NOT_STUDENT và đôn người kế tiếp")
+    void cancelSkipsCandidateWithoutStudentRoleAndPromotesNextValid() {
+        UUID regId = UUID.randomUUID();
+        UUID poolId = UUID.randomUUID();
+        UUID s1 = UUID.randomUUID();
+        UUID r1 = UUID.randomUUID();
+        UUID s2 = UUID.randomUUID();
+        UUID r2 = UUID.randomUUID();
+        Instant startAt = now.plus(Duration.ofHours(24));
+
+        AppUser nonStudentRoleUser = new AppUser(s1, "owner01", "h", "No Role", "4651050401", classId, Set.of("EVENT_OWNER"));
+        AppUser validStudent = new AppUser(s2, "sv402", "h", "Valid SV", "4651050402", classId, Set.of("STUDENT"));
+
+        when(appUserRepository.findById(s1)).thenReturn(Optional.of(nonStudentRoleUser));
+        when(appUserRepository.findById(s2)).thenReturn(Optional.of(validStudent));
+        when(allocationStore.hasActiveRestriction(s2, now)).thenReturn(false);
+        when(allocationStore.isClassInEventAudience(eventId, classId)).thenReturn(true);
+        when(allocationStore.findStudentScopeProfile(s2, classId)).thenReturn(Optional.of(defaultProfile));
+
+        when(allocationStore.lockEventForCancel(eventId)).thenReturn(Optional.of(
+                new LockedEventForCancelSnapshot(
+                        eventId, "Role Re-check", EventStatus.PUBLISHED, startAt, now.plusSeconds(3600), false, 10, 5
+                )
+        ));
+        when(allocationStore.lockActiveRegistration(eventId, studentId)).thenReturn(Optional.of(
+                new RegistrationRow(regId, eventId, studentId, RegistrationStatus.REGISTERED, poolId, null, null, now.minusSeconds(1000))
+        ));
+        when(allocationStore.markRegistrationCancelled(regId, RegistrationStatus.REGISTERED, now)).thenReturn(1);
+        when(allocationStore.lockEventPoolById(eventId, poolId)).thenReturn(Optional.of(
+                new EventPoolRow(poolId, eventId, "LOP", "K49CNTT1", 5, 5, 1, false, true, null)
+        ));
+        when(allocationStore.decrementPoolUsed(poolId)).thenReturn(1);
+        when(allocationStore.decrementEventRegisteredCount(eventId)).thenReturn(1);
+
+        RegistrationRow row1 = new RegistrationRow(r1, eventId, s1, RegistrationStatus.WAITING_LIST, poolId, now, 1L, now);
+        RegistrationRow row2 = new RegistrationRow(r2, eventId, s2, RegistrationStatus.WAITING_LIST, poolId, now, 2L, now);
+        when(allocationStore.lockNextWaitlistCandidateSkipLocked(eq(eventId), eq(poolId), any()))
+                .thenAnswer(inv -> {
+                    @SuppressWarnings("unchecked")
+                    Collection<UUID> excluded = (Collection<UUID>) inv.getArgument(2);
+                    return !excluded.contains(r1) ? Optional.of(row1) : Optional.of(row2);
+                });
+        when(allocationStore.incrementPoolUsed(poolId)).thenReturn(1);
+        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        when(allocationStore.promoteRegistrationToRegistered(r2, now)).thenReturn(1);
+
+        lifecycleEvents.clear();
+        CancelRegistrationResponse res = registrationService.cancelMyRegistration(eventId, null, "t-role-skip");
+
+        assertThat(res).isEqualTo(new CancelRegistrationResponse(regId, "CANCELLED"));
+        verify(allocationStore, never()).promoteRegistrationToRegistered(eq(r1), any());
+        verify(allocationStore).promoteRegistrationToRegistered(r2, now);
+        assertThat(lifecycleEvents).containsExactly(
+                "TX_BEGIN",
+                "TX_COMMIT",
+                "AUDIT:REGISTRATION_CANCEL:SUCCESS:null:t-role-skip",
+                "AUDIT:WAITLIST_PROMOTE_SKIPPED:REJECTED:ROLE_NOT_STUDENT:t-role-skip",
+                "AUDIT:WAITLIST_PROMOTED:SUCCESS:null:t-role-skip"
+        );
+    }
+
+    @Test
+    @DisplayName("QE-40: DELETE có Idempotency-Key khi sự kiện đã chuyển sang CANCELLED -> trả 404 NOT_FOUND thay vì replay 200")
+    void cancelWithIdempotencyKeyReturns404WhenEventNoLongerPublished() {
+        UUID cachedRegId = UUID.randomUUID();
+        idempotencyCache.put(Operation.CANCEL, eventId, studentId, "cancel-k-cancelled", cachedRegId);
+        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
+                new EventPreconditionSnapshot(eventId, EventStatus.CANCELLED, now.plusSeconds(3600), false)
+        ));
+
+        assertThatThrownBy(() -> registrationService.cancelMyRegistration(eventId, "cancel-k-cancelled", "t-idem-cancelled"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getErrorCode())
+                .isEqualTo(ErrorCode.NOT_FOUND);
+
+        verify(allocationStore, never()).findCancelledRegistrationIdByIdempotencyKey(any(), any(), any());
+        verify(allocationStore, never()).lockEventForCancel(any());
     }
 }

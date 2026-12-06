@@ -307,12 +307,68 @@ class RegistrationAllocationStoreTest {
                     return List.of(rowMapper.mapRow(poolRs, 0));
                 });
 
-        Optional<EventPoolRow> poolRow = store.lockEventPoolById(poolId);
+        Optional<EventPoolRow> poolRow = store.lockEventPoolById(eventId, poolId);
         assertThat(poolRow).contains(new EventPoolRow(
                 poolId, eventId, "LOP", "K49CNTT1", 20, 5, 1, false, true, reservedUntil
         ));
-        assertThat(poolSqlCaptor.getValue()).containsIgnoringCase("FOR UPDATE");
+        assertThat(poolSqlCaptor.getValue())
+                .contains("id = :poolId")
+                .contains("event_id = :eventId")
+                .containsIgnoringCase("FOR UPDATE");
         verify(poolRs, never()).getObject(anyString(), eq(Number.class));
+    }
+
+    @Test
+    void findBlockingAttendanceStatusPrioritizesAcceptedAndHandlesEmpty() {
+        UUID eventId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+
+        when(jdbcTemplate.query(sqlCaptor.capture(), any(SqlParameterSource.class), any(RowMapper.class)))
+                .thenReturn(List.of("ACCEPTED"));
+        assertThat(store.findBlockingAttendanceStatus(eventId, studentId)).contains("ACCEPTED");
+        assertThat(sqlCaptor.getValue())
+                .contains("FROM attendances")
+                .contains("status IN ('ACCEPTED', 'PENDING')")
+                .contains("CASE WHEN status = 'ACCEPTED' THEN 0 ELSE 1 END ASC");
+
+        when(jdbcTemplate.query(anyString(), any(SqlParameterSource.class), any(RowMapper.class)))
+                .thenReturn(List.of());
+        assertThat(store.findBlockingAttendanceStatus(eventId, studentId)).isEmpty();
+    }
+
+    @Test
+    void findLatestRegistrationPrioritizesActiveStatusBeforeCreatedAtDesc() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID regId = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2026-12-01T08:00:01Z");
+
+        ResultSet rs = createPgStrictResultSet();
+        when(rs.getObject("id", UUID.class)).thenReturn(regId);
+        when(rs.getObject("event_id", UUID.class)).thenReturn(eventId);
+        when(rs.getObject("student_id", UUID.class)).thenReturn(studentId);
+        when(rs.getString("status")).thenReturn("REGISTERED");
+        when(rs.getObject("pool_id", UUID.class)).thenReturn(null);
+        when(rs.getTimestamp("waiting_at")).thenReturn(null);
+        when(rs.getLong("wait_order")).thenReturn(0L);
+        when(rs.getTimestamp("created_at")).thenReturn(Timestamp.from(createdAt));
+        when(rs.wasNull()).thenReturn(true);
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        when(jdbcTemplate.query(sqlCaptor.capture(), any(SqlParameterSource.class), any(RowMapper.class)))
+                .thenAnswer(invocation -> {
+                    @SuppressWarnings("unchecked")
+                    RowMapper<Object> rowMapper = (RowMapper<Object>) invocation.getArgument(2);
+                    return List.of(rowMapper.mapRow(rs, 0));
+                });
+
+        Optional<RegistrationRow> latest = store.findLatestRegistration(eventId, studentId);
+        assertThat(latest).isPresent();
+        assertThat(sqlCaptor.getValue())
+                .contains("CASE WHEN status IN ('REGISTERED', 'WAITING_LIST') THEN 0 ELSE 1 END ASC")
+                .contains("created_at DESC")
+                .contains("id DESC");
     }
 
     @Test
