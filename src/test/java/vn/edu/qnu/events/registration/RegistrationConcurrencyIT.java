@@ -1,0 +1,787 @@
+package vn.edu.qnu.events.registration;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import vn.edu.qnu.events.auth.AppUser;
+import vn.edu.qnu.events.auth.AppUserRepository;
+import vn.edu.qnu.events.auth.AuthSession;
+import vn.edu.qnu.events.auth.AuthSessionRepository;
+import vn.edu.qnu.events.auth.JwtService;
+import vn.edu.qnu.events.event.AttendanceMethod;
+import vn.edu.qnu.events.event.Event;
+import vn.edu.qnu.events.event.EventRepository;
+import vn.edu.qnu.events.event.EventStatus;
+import vn.edu.qnu.events.student.OrgClass;
+import vn.edu.qnu.events.student.OrgClassRepository;
+
+import java.sql.Timestamp;
+import java.sql.Types;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.LongStream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("dev")
+class RegistrationConcurrencyIT {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private EventRepository eventRepository;
+
+    @Autowired
+    private RegistrationRepository registrationRepository;
+
+    @Autowired
+    private OrgClassRepository orgClassRepository;
+
+    @Autowired
+    private AppUserRepository appUserRepository;
+
+    @Autowired
+    private AuthSessionRepository authSessionRepository;
+
+    @Autowired
+    private JwtService jwtService;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private NamedParameterJdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private RegistrationIdempotencyCache idempotencyCache;
+
+    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+
+    private UUID k49Class1Id;
+    private UUID k49Class2Id;
+    private UUID ownerId;
+    private String encodedDemoPassword;
+
+    @BeforeEach
+    void setUp() {
+        idempotencyCache.clear();
+
+        OrgClass class1 = orgClassRepository.findByCode("K49CNTT1").orElseThrow();
+        OrgClass class2 = orgClassRepository.findByCode("K49CNTT2").orElseThrow();
+        k49Class1Id = class1.getId();
+        k49Class2Id = class2.getId();
+
+        ownerId = appUserRepository.findByLoginId("owner01").orElseThrow().getId();
+        encodedDemoPassword = passwordEncoder.encode("Demo@12345");
+    }
+
+    private record StudentIdentity(UUID userId, UUID classId, String token) {
+    }
+
+    private record AttemptOutcome(
+            StudentIdentity student,
+            int httpStatus,
+            String registrationId,
+            String status,
+            UUID poolId,
+            Long waitOrder,
+            Integer waitPosition,
+            boolean alreadyRegistered,
+            String errorCode
+    ) {
+    }
+
+    private Event createPublishedEvent(String title, int quotaTotal, Set<UUID> audienceClassIds) {
+        Instant now = Instant.now();
+        Instant startAt = now.plus(1, ChronoUnit.DAYS);
+        Instant endAt = startAt.plus(2, ChronoUnit.HOURS);
+        Instant deadline = startAt.minus(2, ChronoUnit.HOURS);
+        Instant attOpen = startAt.minus(15, ChronoUnit.MINUTES);
+        Instant attClose = endAt.plus(30, ChronoUnit.MINUTES);
+
+        Event event = new Event(
+                UUID.randomUUID(),
+                ownerId,
+                title,
+                "Mô tả sự kiện kiểm thử đồng thời",
+                "Hội trường A",
+                startAt,
+                endAt,
+                deadline,
+                attOpen,
+                attClose,
+                AttendanceMethod.DYNAMIC_QR,
+                10,
+                3,
+                quotaTotal,
+                "WORKSHOP",
+                5,
+                audienceClassIds
+        );
+        event.setStatus(EventStatus.PUBLISHED);
+        event.setPublishedAt(now);
+        return eventRepository.saveAndFlush(event);
+    }
+
+    private StudentIdentity createStudentIdentity(String prefix, UUID classId) {
+        String shortId = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        UUID userId = UUID.randomUUID();
+        String loginId = prefix + "_" + shortId;
+        String studentCode = "C_" + shortId;
+
+        AppUser user = appUserRepository.save(new AppUser(
+                userId,
+                loginId,
+                encodedDemoPassword,
+                "Student " + loginId,
+                studentCode,
+                classId,
+                Set.of("STUDENT")
+        ));
+        AuthSession session = authSessionRepository.save(new AuthSession(
+                null,
+                userId,
+                Instant.now(),
+                Instant.now().plus(1, ChronoUnit.DAYS)
+        ));
+        String token = jwtService.createToken(
+                user.getId(),
+                session.getId(),
+                List.of("STUDENT"),
+                classId,
+                session.getExpiresAt()
+        );
+        return new StudentIdentity(userId, classId, token);
+    }
+
+    private List<StudentIdentity> createStudents(String prefix, UUID classId, int count) {
+        List<StudentIdentity> list = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            list.add(createStudentIdentity(prefix, classId));
+        }
+        return list;
+    }
+
+    private UUID insertPool(
+            UUID eventId,
+            String scopeType,
+            String scopeRef,
+            int capacity,
+            int priority,
+            boolean allowOverflow,
+            boolean mandatory,
+            Instant reservedUntil
+    ) {
+        UUID poolId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                        INSERT INTO event_pools (
+                            id, event_id, scope_type, scope_ref, capacity, used,
+                            priority, allow_overflow, is_mandatory, reserved_until
+                        ) VALUES (
+                            :id, :eventId, :scopeType, :scopeRef, :capacity, 0,
+                            :priority, :allowOverflow, :mandatory, :reservedUntil
+                        )
+                        """,
+                new MapSqlParameterSource()
+                        .addValue("id", poolId, Types.OTHER)
+                        .addValue("eventId", eventId, Types.OTHER)
+                        .addValue("scopeType", scopeType, Types.VARCHAR)
+                        .addValue("scopeRef", scopeRef, Types.VARCHAR)
+                        .addValue("capacity", capacity, Types.INTEGER)
+                        .addValue("priority", priority, Types.INTEGER)
+                        .addValue("allowOverflow", allowOverflow, Types.BOOLEAN)
+                        .addValue("mandatory", mandatory, Types.BOOLEAN)
+                        .addValue("reservedUntil", reservedUntil != null ? Timestamp.from(reservedUntil) : null, Types.TIMESTAMP)
+        );
+        return poolId;
+    }
+
+    private int queryPoolUsed(UUID poolId) {
+        Integer used = jdbcTemplate.queryForObject(
+                "SELECT used FROM event_pools WHERE id = :id",
+                new MapSqlParameterSource("id", poolId),
+                Integer.class
+        );
+        return used != null ? used : 0;
+    }
+
+    private int queryEventRegisteredCount(UUID eventId) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT registered_count FROM events WHERE id = :id",
+                new MapSqlParameterSource("id", eventId),
+                Integer.class
+        );
+        return count != null ? count : 0;
+    }
+
+    private long queryEventNextWaitOrder(UUID eventId) {
+        Long value = jdbcTemplate.queryForObject(
+                "SELECT next_wait_order FROM events WHERE id = :id",
+                new MapSqlParameterSource("id", eventId),
+                Long.class
+        );
+        return value != null ? value : 0L;
+    }
+
+    private int queryRegistrationCountByStatusAndPool(UUID eventId, String status, UUID poolId) {
+        Integer count = jdbcTemplate.queryForObject("""
+                        SELECT COUNT(*)
+                        FROM registrations
+                        WHERE event_id = :eventId
+                          AND status = :status
+                          AND pool_id = :poolId
+                        """,
+                new MapSqlParameterSource()
+                        .addValue("eventId", eventId, Types.OTHER)
+                        .addValue("status", status, Types.VARCHAR)
+                        .addValue("poolId", poolId, Types.OTHER),
+                Integer.class
+        );
+        return count != null ? count : 0;
+    }
+
+    private int queryCreateAuditCount(UUID eventId, UUID studentId) {
+        Integer count = jdbcTemplate.queryForObject("""
+                        SELECT COUNT(*)
+                        FROM audit_logs
+                        WHERE actor_id = :studentId
+                          AND action = 'REGISTRATION_CREATE'
+                          AND target_type = 'REGISTRATION'
+                          AND outcome = 'SUCCESS'
+                          AND details->>'eventId' = :eventId
+                        """,
+                new MapSqlParameterSource()
+                        .addValue("studentId", studentId, Types.OTHER)
+                        .addValue("eventId", eventId.toString(), Types.VARCHAR),
+                Integer.class
+        );
+        return count != null ? count : 0;
+    }
+
+    private List<AttemptOutcome> runConcurrentRegistrations(
+            UUID eventId,
+            List<StudentIdentity> students,
+            String sharedIdempotencyKey,
+            int threadPoolSize
+    ) throws Exception {
+        int totalRequests = students.size();
+        ExecutorService executor = Executors.newFixedThreadPool(threadPoolSize);
+        CountDownLatch readyLatch = new CountDownLatch(totalRequests);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(totalRequests);
+        ConcurrentLinkedQueue<AttemptOutcome> outcomes = new ConcurrentLinkedQueue<>();
+        ConcurrentLinkedQueue<Throwable> errors = new ConcurrentLinkedQueue<>();
+
+        try {
+            for (StudentIdentity student : students) {
+                executor.submit(() -> {
+                    try {
+                        readyLatch.countDown();
+                        startLatch.await();
+
+                        MockHttpServletRequestBuilder request = post("/api/v1/events/" + eventId + "/registrations")
+                                .header("Authorization", "Bearer " + student.token())
+                                .header("X-Request-Id", "it-" + UUID.randomUUID());
+                        if (sharedIdempotencyKey != null) {
+                            request.header("Idempotency-Key", sharedIdempotencyKey);
+                        }
+
+                        MvcResult result = mockMvc.perform(request).andReturn();
+                        int httpStatus = result.getResponse().getStatus();
+                        String rawBody = result.getResponse().getContentAsString();
+                        JsonNode body = objectMapper.readTree(rawBody);
+
+                        String regId = body.hasNonNull("id") ? body.get("id").asText() : null;
+                        String status = body.hasNonNull("status") ? body.get("status").asText() : null;
+                        UUID poolId = body.hasNonNull("poolId") ? UUID.fromString(body.get("poolId").asText()) : null;
+                        Long waitOrder = body.hasNonNull("waitOrder") ? body.get("waitOrder").asLong() : null;
+                        Integer waitPosition = body.hasNonNull("waitPosition") ? body.get("waitPosition").asInt() : null;
+                        boolean alreadyRegistered = body.hasNonNull("alreadyRegistered")
+                                && body.get("alreadyRegistered").asBoolean();
+                        String errorCode = body.hasNonNull("code") ? body.get("code").asText() : null;
+
+                        outcomes.add(new AttemptOutcome(
+                                student,
+                                httpStatus,
+                                regId,
+                                status,
+                                poolId,
+                                waitOrder,
+                                waitPosition,
+                                alreadyRegistered,
+                                errorCode
+                        ));
+                    } catch (Throwable t) {
+                        errors.add(t);
+                    } finally {
+                        doneLatch.countDown();
+                    }
+                });
+            }
+
+            assertThat(readyLatch.await(15, TimeUnit.SECONDS)).isTrue();
+            startLatch.countDown();
+            assertThat(doneLatch.await(30, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+        }
+
+        assertThat(errors).isEmpty();
+        return List.copyOf(outcomes);
+    }
+
+    @Test
+    @DisplayName("C1.1: 2 SV tranh suất cuối của event_pool (capacity=1) -> 1 REGISTERED, 1 WAITING_LIST, không oversell")
+    void c1_twoStudentsRaceForLastSeatInPool() throws Exception {
+        Event event = createPublishedEvent("C1 Two Students Last Seat Pool", 1, Set.of(k49Class1Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 1, 1, false, false, null);
+
+        List<StudentIdentity> racers = createStudents("c1_two", k49Class1Id, 2);
+        List<AttemptOutcome> outcomes = runConcurrentRegistrations(event.getId(), racers, null, 2);
+
+        assertThat(outcomes).hasSize(2);
+        assertThat(outcomes).allSatisfy(o -> {
+            assertThat(o.httpStatus()).isEqualTo(201);
+            assertThat(o.alreadyRegistered()).isFalse();
+            assertThat(o.poolId()).isEqualTo(p1);
+            assertThat(o.errorCode()).isNull();
+        });
+
+        List<AttemptOutcome> registered = outcomes.stream()
+                .filter(o -> "REGISTERED".equals(o.status()))
+                .toList();
+        List<AttemptOutcome> waitlisted = outcomes.stream()
+                .filter(o -> "WAITING_LIST".equals(o.status()))
+                .toList();
+
+        assertThat(registered).hasSize(1);
+        assertThat(registered.get(0).waitOrder()).isNull();
+        assertThat(registered.get(0).waitPosition()).isNull();
+
+        assertThat(waitlisted).hasSize(1);
+        assertThat(waitlisted.get(0).waitOrder()).isEqualTo(1L);
+        assertThat(waitlisted.get(0).waitPosition()).isEqualTo(1);
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(1);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(1);
+        assertThat(queryEventNextWaitOrder(event.getId())).isEqualTo(1L);
+        assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(2L);
+    }
+
+    @Test
+    @DisplayName("C1.2: 10 SV burst tranh suất cuối cùng của event_pool (capacity=3, đã giữ 2) -> 1 REGISTERED, 9 WAITING_LIST FIFO")
+    void c1_tenStudentsBurstRaceForFinalRemainingSeatInPool() throws Exception {
+        Event event = createPublishedEvent("C1 Ten Students Burst Last Seat", 3, Set.of(k49Class1Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 3, 1, false, false, null);
+
+        // Pre-fill 2 seats sequentially leaving 1 final seat in P1
+        List<StudentIdentity> prefill = createStudents("c1_pre", k49Class1Id, 2);
+        for (StudentIdentity s : prefill) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + s.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("REGISTERED"))
+                    .andExpect(jsonPath("$.poolId").value(p1.toString()));
+        }
+        assertThat(queryPoolUsed(p1)).isEqualTo(2);
+
+        List<StudentIdentity> racers = createStudents("c1_burst", k49Class1Id, 10);
+        List<AttemptOutcome> outcomes = runConcurrentRegistrations(event.getId(), racers, null, 10);
+
+        assertThat(outcomes).hasSize(10);
+        assertThat(outcomes).allSatisfy(o -> {
+            assertThat(o.httpStatus()).isEqualTo(201);
+            assertThat(o.alreadyRegistered()).isFalse();
+            assertThat(o.poolId()).isEqualTo(p1);
+            assertThat(o.errorCode()).isNull();
+        });
+
+        List<AttemptOutcome> registered = outcomes.stream()
+                .filter(o -> "REGISTERED".equals(o.status()))
+                .toList();
+        List<AttemptOutcome> waitlisted = outcomes.stream()
+                .filter(o -> "WAITING_LIST".equals(o.status()))
+                .toList();
+
+        assertThat(registered).hasSize(1);
+        assertThat(waitlisted).hasSize(9);
+        assertThat(waitlisted.stream().map(AttemptOutcome::waitOrder).toList())
+                .containsExactlyInAnyOrderElementsOf(LongStream.rangeClosed(1, 9).boxed().toList());
+
+        AttemptOutcome firstWait = waitlisted.stream()
+                .filter(o -> Long.valueOf(1L).equals(o.waitOrder()))
+                .findFirst()
+                .orElseThrow();
+        AttemptOutcome lastWait = waitlisted.stream()
+                .filter(o -> Long.valueOf(9L).equals(o.waitOrder()))
+                .findFirst()
+                .orElseThrow();
+
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + firstWait.student().token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.waitOrder").value(1))
+                .andExpect(jsonPath("$.waitPosition").value(1));
+
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + lastWait.student().token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.waitOrder").value(9))
+                .andExpect(jsonPath("$.waitPosition").value(9));
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(3);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(3);
+        assertThat(queryEventNextWaitOrder(event.getId())).isEqualTo(9L);
+        assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(12L);
+    }
+
+    @Test
+    @DisplayName("C4.1: Pool còn chỗ nhưng events.quota_total đã đầy -> WAITING_LIST đúng pool, không trả 409 CAPACITY_FULL")
+    void c4_poolHasRoomButEventQuotaTotalAlreadyFullTransitionsToWaitingList() throws Exception {
+        Event event = createPublishedEvent("C4 Sequential Quota Total Full", 2, Set.of(k49Class1Id, k49Class2Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 2, 1, false, false, null);
+        UUID p2 = insertPool(event.getId(), "LOP", "K49CNTT2", 2, 2, false, false, null);
+
+        List<StudentIdentity> class1Students = createStudents("c4_seq1", k49Class1Id, 2);
+        for (StudentIdentity s : class1Students) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + s.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("REGISTERED"))
+                    .andExpect(jsonPath("$.poolId").value(p1.toString()));
+        }
+
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(2);
+        assertThat(queryPoolUsed(p1)).isEqualTo(2);
+        assertThat(queryPoolUsed(p2)).isEqualTo(0);
+
+        StudentIdentity class2Student = createStudentIdentity("c4_seq2", k49Class2Id);
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + class2Student.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.poolId").value(p2.toString()))
+                .andExpect(jsonPath("$.waitOrder").value(1))
+                .andExpect(jsonPath("$.waitPosition").value(1))
+                .andExpect(jsonPath("$.alreadyRegistered").value(false));
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(2);
+        assertThat(queryPoolUsed(p2)).isEqualTo(0);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(2);
+        assertThat(queryEventNextWaitOrder(event.getId())).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("C4.2: Multi-pool concurrent race với quota_total=3 (P1 cap=3, P2 cap=3) -> 3 REGISTERED, 9 WAITING_LIST, không rò rỉ pool.used")
+    void c4_concurrentMultiPoolRaceAgainstTightEventQuotaTotal() throws Exception {
+        Event event = createPublishedEvent("C4 Concurrent Multi-Pool Quota Ceiling", 3, Set.of(k49Class1Id, k49Class2Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 3, 1, false, false, null);
+        UUID p2 = insertPool(event.getId(), "LOP", "K49CNTT2", 3, 2, false, false, null);
+
+        List<StudentIdentity> class1Racers = createStudents("c4_c1", k49Class1Id, 6);
+        List<StudentIdentity> class2Racers = createStudents("c4_c2", k49Class2Id, 6);
+        List<StudentIdentity> interleaved = new ArrayList<>(12);
+        for (int i = 0; i < 6; i++) {
+            interleaved.add(class1Racers.get(i));
+            interleaved.add(class2Racers.get(i));
+        }
+
+        List<AttemptOutcome> outcomes = runConcurrentRegistrations(event.getId(), interleaved, null, 12);
+
+        assertThat(outcomes).hasSize(12);
+        assertThat(outcomes).allSatisfy(o -> {
+            assertThat(o.httpStatus()).isEqualTo(201);
+            assertThat(o.alreadyRegistered()).isFalse();
+            assertThat(o.errorCode()).isNull();
+        });
+
+        List<AttemptOutcome> registered = outcomes.stream()
+                .filter(o -> "REGISTERED".equals(o.status()))
+                .toList();
+        List<AttemptOutcome> waitlisted = outcomes.stream()
+                .filter(o -> "WAITING_LIST".equals(o.status()))
+                .toList();
+
+        assertThat(registered).hasSize(3);
+        assertThat(waitlisted).hasSize(9);
+        assertThat(waitlisted.stream().map(AttemptOutcome::waitOrder).toList())
+                .containsExactlyInAnyOrderElementsOf(LongStream.rangeClosed(1, 9).boxed().toList());
+
+        assertThat(waitlisted).allSatisfy(o -> {
+            UUID expectedPool = k49Class1Id.equals(o.student().classId()) ? p1 : p2;
+            assertThat(o.poolId()).isEqualTo(expectedPool);
+        });
+
+        int p1Used = queryPoolUsed(p1);
+        int p2Used = queryPoolUsed(p2);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(3);
+        assertThat(p1Used + p2Used).isEqualTo(3);
+        assertThat(p1Used).isEqualTo(queryRegistrationCountByStatusAndPool(event.getId(), "REGISTERED", p1));
+        assertThat(p2Used).isEqualTo(queryRegistrationCountByStatusAndPool(event.getId(), "REGISTERED", p2));
+        assertThat(queryEventNextWaitOrder(event.getId())).isEqualTo(9L);
+    }
+
+    @Test
+    @DisplayName("C5.1: Mandatory pool (allow_overflow=false) đầy dưới tải đồng thời -> WAITING_LIST đúng pool, không mượn pool phụ")
+    void c5_concurrentMandatoryNoOverflowPoolNeverBorrowsFromFallbackPools() throws Exception {
+        Event event = createPublishedEvent("C5 Isolated Mandatory No Overflow", 20, Set.of(k49Class1Id, k49Class2Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 2, 1, false, true, null);
+        UUID p2 = insertPool(event.getId(), "KHOA", "Khoa Công nghệ Thông tin", 8, 2, true, false, null);
+        UUID p3 = insertPool(event.getId(), "ALL", "ALL", 10, 3, true, false, null);
+
+        List<StudentIdentity> racers = createStudents("c5_iso", k49Class1Id, 12);
+        List<AttemptOutcome> outcomes = runConcurrentRegistrations(event.getId(), racers, null, 12);
+
+        assertThat(outcomes).hasSize(12);
+        assertThat(outcomes).allSatisfy(o -> {
+            assertThat(o.httpStatus()).isEqualTo(201);
+            assertThat(o.alreadyRegistered()).isFalse();
+            assertThat(o.poolId()).isEqualTo(p1);
+            assertThat(o.errorCode()).isNull();
+        });
+
+        List<AttemptOutcome> registered = outcomes.stream()
+                .filter(o -> "REGISTERED".equals(o.status()))
+                .toList();
+        List<AttemptOutcome> waitlisted = outcomes.stream()
+                .filter(o -> "WAITING_LIST".equals(o.status()))
+                .toList();
+
+        assertThat(registered).hasSize(2);
+        assertThat(waitlisted).hasSize(10);
+        assertThat(waitlisted.stream().map(AttemptOutcome::waitOrder).toList())
+                .containsExactlyInAnyOrderElementsOf(LongStream.rangeClosed(1, 10).boxed().toList());
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(2);
+        assertThat(queryPoolUsed(p2)).isEqualTo(0);
+        assertThat(queryPoolUsed(p3)).isEqualTo(0);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(2);
+        assertThat(queryEventNextWaitOrder(event.getId())).isEqualTo(10L);
+    }
+
+    @Test
+    @DisplayName("C5.2: Race hỗn hợp: K49CNTT1 mandatory dừng tại P1 trong khi K49CNTT2 được overflow P2 -> P3")
+    void c5_mixedConcurrentRaceMandatoryStopsWhileOverflowClassBorrows() throws Exception {
+        Event event = createPublishedEvent("C5 Mixed Mandatory And Overflow Race", 6, Set.of(k49Class1Id, k49Class2Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 2, 1, false, true, null);
+        UUID p2 = insertPool(event.getId(), "KHOA", "Khoa Công nghệ Thông tin", 2, 2, true, false, null);
+        UUID p3 = insertPool(event.getId(), "ALL", "ALL", 2, 3, true, false, null);
+
+        List<StudentIdentity> class1Racers = createStudents("c5_m1", k49Class1Id, 6);
+        List<StudentIdentity> class2Racers = createStudents("c5_m2", k49Class2Id, 6);
+        List<StudentIdentity> interleaved = new ArrayList<>(12);
+        for (int i = 0; i < 6; i++) {
+            interleaved.add(class1Racers.get(i));
+            interleaved.add(class2Racers.get(i));
+        }
+
+        List<AttemptOutcome> outcomes = runConcurrentRegistrations(event.getId(), interleaved, null, 12);
+
+        assertThat(outcomes).hasSize(12);
+        assertThat(outcomes).allSatisfy(o -> {
+            assertThat(o.httpStatus()).isEqualTo(201);
+            assertThat(o.alreadyRegistered()).isFalse();
+            assertThat(o.errorCode()).isNull();
+        });
+
+        List<AttemptOutcome> class1Outcomes = outcomes.stream()
+                .filter(o -> k49Class1Id.equals(o.student().classId()))
+                .toList();
+        List<AttemptOutcome> class2Outcomes = outcomes.stream()
+                .filter(o -> k49Class2Id.equals(o.student().classId()))
+                .toList();
+
+        assertThat(class1Outcomes).hasSize(6);
+        assertThat(class1Outcomes).allSatisfy(o -> assertThat(o.poolId()).isEqualTo(p1));
+        assertThat(class1Outcomes.stream().filter(o -> "REGISTERED".equals(o.status())).count()).isEqualTo(2);
+        assertThat(class1Outcomes.stream().filter(o -> "WAITING_LIST".equals(o.status())).count()).isEqualTo(4);
+
+        assertThat(class2Outcomes).hasSize(6);
+        assertThat(class2Outcomes.stream()
+                .filter(o -> "REGISTERED".equals(o.status()) && p2.equals(o.poolId())).count()).isEqualTo(2);
+        assertThat(class2Outcomes.stream()
+                .filter(o -> "REGISTERED".equals(o.status()) && p3.equals(o.poolId())).count()).isEqualTo(2);
+        assertThat(class2Outcomes.stream()
+                .filter(o -> "WAITING_LIST".equals(o.status()) && p2.equals(o.poolId())).count()).isEqualTo(2);
+
+        List<AttemptOutcome> allWaitlisted = outcomes.stream()
+                .filter(o -> "WAITING_LIST".equals(o.status()))
+                .toList();
+        assertThat(allWaitlisted).hasSize(6);
+        assertThat(allWaitlisted.stream().map(AttemptOutcome::waitOrder).toList())
+                .containsExactlyInAnyOrderElementsOf(LongStream.rangeClosed(1, 6).boxed().toList());
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(2);
+        assertThat(queryPoolUsed(p2)).isEqualTo(2);
+        assertThat(queryPoolUsed(p3)).isEqualTo(2);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(6);
+        assertThat(queryEventNextWaitOrder(event.getId())).isEqualTo(6L);
+    }
+
+    @Test
+    @DisplayName("C6.1: Double-click 10 request song song kèm Idempotency-Key trên pool còn chỗ -> 1x201 + 9x200 alreadyRegistered=true, used=1, 1 audit")
+    void c6_doubleClickWithIdempotencyKeyOnPoolRegisteredIsIdempotent() throws Exception {
+        Event event = createPublishedEvent("C6 Double Click Pool Registered", 5, Set.of(k49Class1Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 5, 1, false, false, null);
+
+        StudentIdentity student = createStudentIdentity("c6_reg", k49Class1Id);
+        String idempotencyKey = "idem-c6-reg-" + UUID.randomUUID();
+        List<AttemptOutcome> outcomes = runConcurrentRegistrations(
+                event.getId(),
+                Collections.nCopies(10, student),
+                idempotencyKey,
+                10
+        );
+
+        assertThat(outcomes).hasSize(10);
+        List<AttemptOutcome> created = outcomes.stream()
+                .filter(o -> o.httpStatus() == 201 && !o.alreadyRegistered())
+                .toList();
+        List<AttemptOutcome> replayed = outcomes.stream()
+                .filter(o -> o.httpStatus() == 200 && o.alreadyRegistered())
+                .toList();
+
+        assertThat(created).hasSize(1);
+        assertThat(replayed).hasSize(9);
+
+        String expectedId = created.get(0).registrationId();
+        assertThat(outcomes).allSatisfy(o -> {
+            assertThat(o.registrationId()).isEqualTo(expectedId);
+            assertThat(o.status()).isEqualTo("REGISTERED");
+            assertThat(o.poolId()).isEqualTo(p1);
+            assertThat(o.errorCode()).isNull();
+        });
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(1);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(1);
+        assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(1L);
+        assertThat(queryCreateAuditCount(event.getId(), student.userId())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("C6.2: Double-click 10 request song song kèm Idempotency-Key khi pool đầy (WAITING_LIST) -> giữ nguyên waitOrder=1, 1 audit")
+    void c6_doubleClickWithIdempotencyKeyOnPoolWaitingListPreservesWaitOrder() throws Exception {
+        Event event = createPublishedEvent("C6 Double Click Pool Waitlist With Key", 1, Set.of(k49Class1Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 1, 1, false, false, null);
+
+        StudentIdentity holder = createStudentIdentity("c6_hold1", k49Class1Id);
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + holder.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"));
+
+        StudentIdentity target = createStudentIdentity("c6_wait_k", k49Class1Id);
+        String idempotencyKey = "idem-c6-wait-" + UUID.randomUUID();
+        List<AttemptOutcome> outcomes = runConcurrentRegistrations(
+                event.getId(),
+                Collections.nCopies(10, target),
+                idempotencyKey,
+                10
+        );
+
+        assertThat(outcomes).hasSize(10);
+        List<AttemptOutcome> created = outcomes.stream()
+                .filter(o -> o.httpStatus() == 201 && !o.alreadyRegistered())
+                .toList();
+        List<AttemptOutcome> replayed = outcomes.stream()
+                .filter(o -> o.httpStatus() == 200 && o.alreadyRegistered())
+                .toList();
+
+        assertThat(created).hasSize(1);
+        assertThat(replayed).hasSize(9);
+
+        String expectedId = created.get(0).registrationId();
+        assertThat(outcomes).allSatisfy(o -> {
+            assertThat(o.registrationId()).isEqualTo(expectedId);
+            assertThat(o.status()).isEqualTo("WAITING_LIST");
+            assertThat(o.poolId()).isEqualTo(p1);
+            assertThat(o.waitOrder()).isEqualTo(1L);
+            assertThat(o.waitPosition()).isEqualTo(1);
+            assertThat(o.errorCode()).isNull();
+        });
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(1);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(1);
+        assertThat(queryEventNextWaitOrder(event.getId())).isEqualTo(1L);
+        assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(2L);
+        assertThat(queryCreateAuditCount(event.getId(), target.userId())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("C6.3: Double-click 10 request song song KHÔNG Idempotency-Key khi pool đầy (WAITING_LIST) -> giữ nguyên waitOrder=1, 1 audit")
+    void c6_doubleClickWithoutIdempotencyKeyOnPoolWaitingListPreservesWaitOrder() throws Exception {
+        Event event = createPublishedEvent("C6 Double Click Pool Waitlist No Key", 1, Set.of(k49Class1Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 1, 1, false, false, null);
+
+        StudentIdentity holder = createStudentIdentity("c6_hold2", k49Class1Id);
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + holder.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"));
+
+        StudentIdentity target = createStudentIdentity("c6_wait_nok", k49Class1Id);
+        List<AttemptOutcome> outcomes = runConcurrentRegistrations(
+                event.getId(),
+                Collections.nCopies(10, target),
+                null,
+                10
+        );
+
+        assertThat(outcomes).hasSize(10);
+        List<AttemptOutcome> created = outcomes.stream()
+                .filter(o -> o.httpStatus() == 201 && !o.alreadyRegistered())
+                .toList();
+        List<AttemptOutcome> replayed = outcomes.stream()
+                .filter(o -> o.httpStatus() == 200 && o.alreadyRegistered())
+                .toList();
+
+        assertThat(created).hasSize(1);
+        assertThat(replayed).hasSize(9);
+
+        String expectedId = created.get(0).registrationId();
+        assertThat(outcomes).allSatisfy(o -> {
+            assertThat(o.registrationId()).isEqualTo(expectedId);
+            assertThat(o.status()).isEqualTo("WAITING_LIST");
+            assertThat(o.poolId()).isEqualTo(p1);
+            assertThat(o.waitOrder()).isEqualTo(1L);
+            assertThat(o.waitPosition()).isEqualTo(1);
+            assertThat(o.errorCode()).isNull();
+        });
+
+        assertThat(queryEventNextWaitOrder(event.getId())).isEqualTo(1L);
+        assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(2L);
+        assertThat(queryCreateAuditCount(event.getId(), target.userId())).isEqualTo(1);
+    }
+}

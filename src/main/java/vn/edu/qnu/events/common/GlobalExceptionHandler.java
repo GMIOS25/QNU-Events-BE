@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.core.PropertyReferenceException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -221,6 +222,17 @@ public class GlobalExceptionHandler {
             return ResponseEntity.status(ErrorCode.INVALID_EVIDENCE_FILE.getHttpStatus()).body(error);
         }
 
+        if (isStudentImportPath(requestUri)) {
+            ApiError error = new ApiError(
+                    "FILE_TOO_LARGE",
+                    "Kích thước tệp vượt quá giới hạn 10MB.",
+                    Map.of(),
+                    traceId,
+                    Instant.now(clock)
+            );
+            return ResponseEntity.status(HttpStatus.valueOf(413)).body(error);
+        }
+
         ApiError error = new ApiError(
                 ErrorCode.VALIDATION_FAILED.name(),
                 "Kích thước tệp tải lên vượt quá giới hạn cho phép.",
@@ -234,6 +246,11 @@ public class GlobalExceptionHandler {
     private static boolean isEvidenceUploadPath(String requestUri) {
         return requestUri != null
                 && requestUri.matches("^/api/v1/events/[^/]+/attendance/(evidence|proxy)/?$");
+    }
+
+    private static boolean isStudentImportPath(String requestUri) {
+        return requestUri != null
+                && requestUri.matches("^/api/v1/admin/imports/students/?$");
     }
 
     @ExceptionHandler({MissingServletRequestPartException.class, MultipartException.class})

@@ -182,24 +182,30 @@ class BusinessStateTransitionIT {
     }
 
     @Test
-    @DisplayName("STTC-REG-02: Chuyển đổi khi hết quota: NONE -> Giữ nguyên NONE, từ chối 409 CAPACITY_FULL (Sprint 1 A-02)")
-    void testRegistrationState_None_WhenQuotaFull_ThrowsCapacityFull() throws Exception {
+    @DisplayName("STTC-REG-02: Chuyển đổi khi hết quota: NONE -> WAITING_LIST FIFO (Sprint 2 A-02)")
+    void testRegistrationState_None_WhenQuotaFull_TransitionsToWaitingList() throws Exception {
         // Sự kiện chỉ có 1 suất duy nhất
         Event event = createPublishedEvent(1, false);
 
-        // Sinh viên 1 đăng ký thành công suất duy nhất -> 201 Created
+        // Sinh viên 1 đăng ký thành công suất duy nhất -> 201 Created (REGISTERED)
         mockMvc.perform(post("/api/v1/events/{id}/registrations", event.getId())
                         .header("Authorization", "Bearer " + student1Token))
-                .andExpect(status().isCreated());
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"));
 
-        // Sinh viên 2 đăng ký khi đã hết quota -> Bị từ chối 409 CAPACITY_FULL (Sprint 1 chưa có waiting list)
+        // Sinh viên 2 đăng ký khi đã hết quota -> Chuyển sang 201 Created WAITING_LIST (waitOrder=1, waitPosition=1)
         mockMvc.perform(post("/api/v1/events/{id}/registrations", event.getId())
                         .header("Authorization", "Bearer " + student2Token))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("CAPACITY_FULL"));
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.waitOrder").value(1))
+                .andExpect(jsonPath("$.waitPosition").value(1))
+                .andExpect(jsonPath("$.alreadyRegistered").value(false));
 
-        // Kiểm tra CSDL: Sinh viên 2 tuyệt đối không có bản ghi đăng ký nào
-        assertThat(registrationRepository.findActiveByEventAndStudent(event.getId(), student2Id)).isEmpty();
+        // Kiểm tra CSDL: Sinh viên 2 có bản ghi WAITING_LIST với wait_order = 1
+        Registration reg2 = registrationRepository.findActiveByEventAndStudent(event.getId(), student2Id).orElseThrow();
+        assertThat(reg2.getStatus()).isEqualTo(RegistrationStatus.WAITING_LIST);
+        assertThat(reg2.getWaitOrder()).isEqualTo(1L);
 
         // Số lượng registered_count vẫn giữ nguyên là 1
         Event updatedEvent = eventRepository.findById(event.getId()).orElseThrow();

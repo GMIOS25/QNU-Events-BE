@@ -238,11 +238,11 @@ Khi tệp hợp lệ về mặt cấu trúc (dù có dòng lỗi hay không), AP
   "durationMs": 145,
   "summary": {
     "totalRows": 12,
-    "validRows": 4,
+    "validRows": 3,
     "createdCount": 3,
-    "updatedCount": 1,
+    "updatedCount": 0,
     "unchangedCount": 0,
-    "errorCount": 8,
+    "errorCount": 9,
     "warningCount": 1
   },
   "errors": [
@@ -301,6 +301,14 @@ Khi tệp hợp lệ về mặt cấu trúc (dù có dòng lỗi hay không), AP
       "errorCode": "ROW_INVALID_EMAIL",
       "rejectedValue": "0",
       "message": "Địa chỉ email '0' không đúng định dạng chuẩn."
+    },
+    {
+      "rowNumber": 10,
+      "identifier": "4651050177",
+      "field": "BirthDay",
+      "errorCode": "ROW_INVALID_BIRTH_DATE",
+      "rejectedValue": "31/02/2005",
+      "message": "Ngày sinh '31/02/2005' không hợp lệ (định dạng dd/MM/yyyy hoặc yyyy-MM-dd, năm 1970-2015)."
     },
     {
       "rowNumber": 11,
@@ -378,7 +386,7 @@ Hai tệp mẫu phục vụ kiểm thử tự động đã được tạo sẵn 
    - Kỳ vọng khi import lại lần 2 cùng tệp: `totalRows=10, createdCount=0, updatedCount=0, unchangedCount=10, errorCount=0` (`REQ-DATA-007`).
 
 2. **File mẫu lỗi (Hỗn hợp Hợp lệ + Lỗi)**: [`samples/student-invalid-sample.csv`](./samples/student-invalid-sample.csv)
-   - Gồm **12 dòng** (4 dòng hợp lệ + 8 dòng lỗi đa dạng):
+   - Gồm **12 dòng** (3 dòng hợp lệ + 9 dòng lỗi đa dạng):
      - Dòng 2: Hợp lệ (`4651050001` - Võ Hoài An).
      - Dòng 3: Lỗi `ROW_INVALID_STUDENT_ID_FORMAT` (`465105009A` chứa chữ cái).
      - Dòng 4: Lỗi `ROW_MISSING_REQUIRED_FIELD` (`4651050347` trống cả `StudentName`, `LastName`, `FirstName` — mẫu lỗi thật từ `sv_k46.csv`).
@@ -391,7 +399,7 @@ Hai tệp mẫu phục vụ kiểm thử tự động đã được tạo sẵn 
      - Dòng 11: Lỗi `ROW_FORMULA_INJECTION_DETECTED` (`StudentName = "=CMD|' /C calc'!A0"`).
      - Dòng 12: Hợp lệ kèm cảnh báo `WARN_MISSING_INTAKE_PROGRAM` (`4951010001` - Lê Tuấn Anh).
      - Dòng 13: Hợp lệ (`4851010001` - Nguyễn Tuấn Anh).
-   - Kỳ vọng khi import (`importMode=UPSERT`): `totalRows=12, validRows=4, createdCount=4, errorCount=8, warningCount=1`.
+   - Kỳ vọng khi import (`importMode=UPSERT`): `totalRows=12, validRows=3, createdCount=3, errorCount=9, warningCount=1`.
 
 ---
 
@@ -401,8 +409,8 @@ Hai tệp mẫu phục vụ kiểm thử tự động đã được tạo sẵn 
 |---|---|---|
 | `TC-IMP-STU-01` | `SYSTEM_ADMIN` tải lên `student-valid-sample.csv` lần đầu (`UPSERT`) | HTTP 200; `createdCount=10`, `errorCount=0`; 10 bản ghi `app_user` + `user_role(STUDENT)` trong DB; `password_hash` mỗi tài khoản là hash `BCrypt(12)` (`$2a$`/`$2b$`) riêng biệt sinh từ credential ngẫu nhiên/activation token (`A-AUTH-08`, không dùng mật khẩu mặc định chung); response và `audit_logs` không chứa plaintext password, hash hay token (`R7`). |
 | `TC-IMP-STU-02` | `SYSTEM_ADMIN` tải lại đúng `student-valid-sample.csv` lần thứ 2 (`UPSERT`) | HTTP 200; `createdCount=0, updatedCount=0, unchangedCount=10, errorCount=0`; tổng số dòng trong `app_user` không tăng thêm (`REQ-DATA-007`) và `password_hash` hiện có không bị thay đổi. |
-| `TC-IMP-STU-03` | `SYSTEM_ADMIN` tải lên `student-invalid-sample.csv` (`UPSERT`, Partial Import) | HTTP 200; `createdCount=4, errorCount=8`; 8 phần tử trong `errors[]` khớp đúng `rowNumber`, `field`, `errorCode`; 4 dòng hợp lệ vẫn được lưu vào DB (`REQ-DATA-005`). |
-| `TC-IMP-STU-04` | `SYSTEM_ADMIN` tải lên `student-invalid-sample.csv` với `dryRun=true` (`QE-62`) | HTTP 200; báo cáo trả về `createdCount=4, errorCount=8` nhưng DB không có bản ghi nào được thêm mới. |
+| `TC-IMP-STU-03` | `SYSTEM_ADMIN` tải lên `student-invalid-sample.csv` (`UPSERT`, Partial Import) | HTTP 200; `createdCount=3, errorCount=9`; 9 phần tử trong `errors[]` khớp đúng `rowNumber`, `field`, `errorCode`; 3 dòng hợp lệ vẫn được lưu vào DB (`REQ-DATA-005`). |
+| `TC-IMP-STU-04` | `SYSTEM_ADMIN` tải lên `student-invalid-sample.csv` với `dryRun=true` (`QE-62`) | HTTP 200; báo cáo trả về `createdCount=3, errorCount=9` nhưng DB không có bản ghi nào được thêm mới. |
 | `TC-IMP-STU-05` | Tải lên tệp thiếu cột `StudentID` hoặc tệp `.pdf`/`.exe` | HTTP 400 `FILE_MISSING_REQUIRED_COLUMNS` hoặc HTTP 415 `FILE_UNSUPPORTED_MEDIA_TYPE`; không thay đổi DB (`REQ-DATA-003`). |
 | `TC-IMP-STU-06` | `EVENT_OWNER` hoặc `STUDENT` gọi API import | HTTP 403 `FORBIDDEN`; không thay đổi DB (`REQ-DATA-002`). |
 | `TC-IMP-STU-07` | Sinh viên đã tồn tại ở lớp A, import tệp đổi sang lớp B khi `allowClassTransfer=false` | Dòng đó bị từ chối với `ROW_CLASS_CHANGE_REQUIRES_CONFIRMATION`; `class_id` trong DB giữ nguyên là lớp A (`REQ-DATA-010`). |

@@ -27,6 +27,15 @@ public class Registration {
     @Column(nullable = false, length = 20)
     private RegistrationStatus status = RegistrationStatus.REGISTERED;
 
+    @Column(name = "pool_id")
+    private UUID poolId;
+
+    @Column(name = "waiting_at")
+    private Instant waitingAt;
+
+    @Column(name = "wait_order")
+    private Long waitOrder;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -74,6 +83,30 @@ public class Registration {
 
     public void setStatus(RegistrationStatus status) {
         this.status = status;
+    }
+
+    public UUID getPoolId() {
+        return poolId;
+    }
+
+    public void setPoolId(UUID poolId) {
+        this.poolId = poolId;
+    }
+
+    public Instant getWaitingAt() {
+        return waitingAt;
+    }
+
+    public void setWaitingAt(Instant waitingAt) {
+        this.waitingAt = waitingAt;
+    }
+
+    public Long getWaitOrder() {
+        return waitOrder;
+    }
+
+    public void setWaitOrder(Long waitOrder) {
+        this.waitOrder = waitOrder;
     }
 
     public Instant getCreatedAt() {

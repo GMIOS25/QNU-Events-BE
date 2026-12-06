@@ -91,7 +91,8 @@ interface NotificationPageResponse {
 
 | Method | Endpoint | Quyền hạn | Request | Response | Mã lỗi |
 |---|---|---|---|---|---|
-| `POST` | `/api/v1/events/{id}/registrations` | `STUDENT` | — | `201/200 { id, status: "REGISTERED"\|"WAITING_LIST", poolId, waitOrder?, alreadyRegistered }` | `403 NOT_IN_AUDIENCE`, `403 STUDENT_PENALIZED`, `409 EVENT_NOT_PUBLISHED`, `409 REGISTRATION_CLOSED` |
+| `POST` | `/api/v1/events/{id}/registrations` | `STUDENT` | Header tùy chọn: `Idempotency-Key` (`1–100` ký tự) | `201/200 { id, status: "REGISTERED"\|"WAITING_LIST", poolId?, waitOrder?, waitPosition?, alreadyRegistered }` | `400 VALIDATION_FAILED`, `403 NOT_IN_AUDIENCE`, `403 STUDENT_PENALIZED`, `409 EVENT_NOT_PUBLISHED`, `409 REGISTRATION_CLOSED` |
+| `GET` | `/api/v1/events/{id}/registrations/me` | `STUDENT` | — | `200 { id, status, poolId?, waitOrder?, waitPosition?, waitingAt?, registeredAt }` | `403 FORBIDDEN`, `404 NOT_FOUND` |
 | `DELETE` | `/api/v1/events/{id}/registrations/me` | `STUDENT` | — | `200 { id, status: "CANCELLED" }` | `404 NOT_FOUND`, `409 CANCELLATION_CUTOFF_PASSED` *(khi `REGISTERED` và `now >= startAt - 12h`)* |
 | `POST` | `/api/v1/restrictions/{id}/lift` | `EVENT_OWNER` | `{ reason: string }` | `200 StudentRestrictionDto` | `403 FORBIDDEN`, `404 NOT_FOUND`, `409 VERSION_CONFLICT` |
 
