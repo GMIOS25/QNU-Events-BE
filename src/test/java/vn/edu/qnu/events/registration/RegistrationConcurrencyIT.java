@@ -12,6 +12,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -24,6 +25,7 @@ import vn.edu.qnu.events.event.AttendanceMethod;
 import vn.edu.qnu.events.event.Event;
 import vn.edu.qnu.events.event.EventRepository;
 import vn.edu.qnu.events.event.EventStatus;
+import vn.edu.qnu.events.outbox.OutboxPoller;
 import vn.edu.qnu.events.student.OrgClass;
 import vn.edu.qnu.events.student.OrgClassRepository;
 
@@ -58,6 +60,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
+@TestPropertySource(properties = "app.scheduling.enabled=false")
 class RegistrationConcurrencyIT {
 
     @Autowired
@@ -89,6 +92,9 @@ class RegistrationConcurrencyIT {
 
     @Autowired
     private RegistrationIdempotencyCache idempotencyCache;
+
+    @Autowired
+    private OutboxPoller outboxPoller;
 
     @Autowired
     private DataSource dataSource;
@@ -125,6 +131,15 @@ class RegistrationConcurrencyIT {
             Long waitOrder,
             Integer waitPosition,
             boolean alreadyRegistered,
+            String errorCode
+    ) {
+    }
+
+    private record CancelAttemptOutcome(
+            StudentIdentity student,
+            int httpStatus,
+            String registrationId,
+            String status,
             String errorCode
     ) {
     }
@@ -294,6 +309,159 @@ class RegistrationConcurrencyIT {
                 Integer.class
         );
         return count != null ? count : 0;
+    }
+
+    private void drainOutbox() {
+        int iterations = 0;
+        while (outboxPoller.pollOnce() > 0 && iterations++ < 20) {
+            // drain all due batches so earlier PENDING rows in shared DB cannot starve assertions
+        }
+    }
+
+    private int queryCancelAuditCount(UUID eventId, String outcome, String reasonCode) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("eventId", eventId.toString(), Types.VARCHAR)
+                .addValue("outcome", outcome, Types.VARCHAR);
+        String reasonCondition;
+        if (reasonCode == null) {
+            reasonCondition = "AND reason_code IS NULL";
+        } else {
+            params.addValue("reasonCode", reasonCode, Types.VARCHAR);
+            reasonCondition = "AND reason_code = :reasonCode";
+        }
+        Integer count = jdbcTemplate.queryForObject("""
+                        SELECT COUNT(*)
+                        FROM audit_logs
+                        WHERE action = 'REGISTRATION_CANCEL'
+                          AND outcome = :outcome
+                          AND details->>'eventId' = :eventId
+                        """ + reasonCondition,
+                params,
+                Integer.class
+        );
+        return count != null ? count : 0;
+    }
+
+    private List<Map<String, Object>> queryPromotedAudits(UUID eventId) {
+        return jdbcTemplate.queryForList("""
+                        SELECT actor_id,
+                               actor_role,
+                               target_id,
+                               outcome,
+                               details->>'promotedStudentId' AS promoted_student_id,
+                               details->>'previousWaitOrder' AS previous_wait_order
+                        FROM audit_logs
+                        WHERE action = 'WAITLIST_PROMOTED'
+                          AND details->>'eventId' = :eventId
+                        """,
+                new MapSqlParameterSource("eventId", eventId.toString())
+        );
+    }
+
+    private List<Map<String, Object>> querySkippedAudits(UUID eventId) {
+        return jdbcTemplate.queryForList("""
+                        SELECT actor_id,
+                               actor_role,
+                               target_id,
+                               outcome,
+                               reason_code,
+                               details->>'candidateStudentId' AS candidate_student_id
+                        FROM audit_logs
+                        WHERE action = 'WAITLIST_PROMOTE_SKIPPED'
+                          AND details->>'eventId' = :eventId
+                        """,
+                new MapSqlParameterSource("eventId", eventId.toString())
+        );
+    }
+
+    private List<Map<String, Object>> queryNotifyWaitlistOutboxRows(UUID eventId) {
+        return jdbcTemplate.queryForList("""
+                        SELECT status,
+                               payload->>'userId' AS user_id,
+                               payload->>'registrationId' AS registration_id,
+                               payload->>'poolId' AS pool_id
+                        FROM outbox_events
+                        WHERE event_type = 'NOTIFY_WAITLIST_PROMOTED'
+                          AND payload->>'eventId' = :eventId
+                        """,
+                new MapSqlParameterSource("eventId", eventId.toString())
+        );
+    }
+
+    private List<Map<String, Object>> queryWaitlistNotifications(UUID eventId) {
+        return jdbcTemplate.queryForList("""
+                        SELECT user_id::text AS user_id,
+                               payload->>'registrationId' AS registration_id
+                        FROM notifications
+                        WHERE type = 'NOTIFY_WAITLIST_PROMOTED'
+                          AND payload->>'eventId' = :eventId
+                        """,
+                new MapSqlParameterSource("eventId", eventId.toString())
+        );
+    }
+
+    private List<CancelAttemptOutcome> runConcurrentCancels(
+            UUID eventId,
+            List<StudentIdentity> students,
+            String sharedIdempotencyKey,
+            int threadPoolSize
+    ) throws Exception {
+        int totalRequests = students.size();
+        ExecutorService executor = Executors.newFixedThreadPool(threadPoolSize);
+        CountDownLatch readyLatch = new CountDownLatch(totalRequests);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(totalRequests);
+        ConcurrentLinkedQueue<CancelAttemptOutcome> outcomes = new ConcurrentLinkedQueue<>();
+        ConcurrentLinkedQueue<Throwable> errors = new ConcurrentLinkedQueue<>();
+
+        try {
+            for (StudentIdentity student : students) {
+                executor.submit(() -> {
+                    try {
+                        readyLatch.countDown();
+                        startLatch.await();
+
+                        MockHttpServletRequestBuilder request = delete("/api/v1/events/" + eventId + "/registrations/me")
+                                .header("Authorization", "Bearer " + student.token())
+                                .header("X-Request-Id", "it-del-" + UUID.randomUUID());
+                        if (sharedIdempotencyKey != null) {
+                            request.header("Idempotency-Key", sharedIdempotencyKey);
+                        }
+
+                        MvcResult result = mockMvc.perform(request).andReturn();
+                        int httpStatus = result.getResponse().getStatus();
+                        String rawBody = result.getResponse().getContentAsString();
+                        JsonNode body = objectMapper.readTree(rawBody);
+
+                        String regId = body.hasNonNull("id") ? body.get("id").asText() : null;
+                        String status = body.hasNonNull("status") ? body.get("status").asText() : null;
+                        String errorCode = body.hasNonNull("code") ? body.get("code").asText() : null;
+
+                        outcomes.add(new CancelAttemptOutcome(
+                                student,
+                                httpStatus,
+                                regId,
+                                status,
+                                errorCode
+                        ));
+                    } catch (Throwable t) {
+                        errors.add(t);
+                    } finally {
+                        doneLatch.countDown();
+                    }
+                });
+            }
+
+            assertThat(readyLatch.await(15, TimeUnit.SECONDS)).isTrue();
+            startLatch.countDown();
+            assertThat(doneLatch.await(30, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+        }
+
+        assertThat(errors).isEmpty();
+        return List.copyOf(outcomes);
     }
 
     private List<AttemptOutcome> runConcurrentRegistrations(
@@ -795,7 +963,7 @@ class RegistrationConcurrencyIT {
     }
 
     @Test
-    @DisplayName("C2.1: 2 SV REGISTERED hủy đồng thời cùng pool -> đôn 2 người chờ khác nhau theo FIFO, đúng quota & 2 outbox")
+    @DisplayName("C2.1: 2 SV REGISTERED hủy đồng thời cùng pool -> đôn 2 người chờ khác nhau theo FIFO, đúng quota, audit & 2 outbox -> notifications")
     void c2_concurrentCancelsInSamePoolPromoteDistinctWaitlistStudentsFifo() throws Exception {
         Event event = createPublishedEvent("C2 Concurrent Cancel Promote", 2, Set.of(k49Class1Id));
         UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 2, 1, false, true, null);
@@ -803,11 +971,14 @@ class RegistrationConcurrencyIT {
         List<StudentIdentity> holders = createStudents("c2_hold", k49Class1Id, 2);
         List<StudentIdentity> waiters = createStudents("c2_wait", k49Class1Id, 3);
 
+        List<String> holderRegIds = new ArrayList<>();
         for (StudentIdentity h : holders) {
-            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+            MvcResult res = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
                             .header("Authorization", "Bearer " + h.token()))
                     .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.status").value("REGISTERED"));
+                    .andExpect(jsonPath("$.status").value("REGISTERED"))
+                    .andReturn();
+            holderRegIds.add(objectMapper.readTree(res.getResponse().getContentAsString()).get("id").asText());
         }
         for (int i = 0; i < waiters.size(); i++) {
             mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
@@ -817,53 +988,37 @@ class RegistrationConcurrencyIT {
                     .andExpect(jsonPath("$.waitOrder").value(i + 1));
         }
 
-        ExecutorService executor = Executors.newFixedThreadPool(2);
-        CountDownLatch readyLatch = new CountDownLatch(2);
-        CountDownLatch startLatch = new CountDownLatch(1);
-        CountDownLatch doneLatch = new CountDownLatch(2);
-        ConcurrentLinkedQueue<Integer> statuses = new ConcurrentLinkedQueue<>();
-        ConcurrentLinkedQueue<Throwable> errors = new ConcurrentLinkedQueue<>();
+        List<CancelAttemptOutcome> cancelOutcomes = runConcurrentCancels(event.getId(), holders, null, 2);
+        assertThat(cancelOutcomes).hasSize(2);
+        assertThat(cancelOutcomes).allSatisfy(o -> {
+            assertThat(o.httpStatus()).isEqualTo(200);
+            assertThat(o.status()).isEqualTo("CANCELLED");
+            assertThat(o.errorCode()).isNull();
+        });
+        assertThat(cancelOutcomes)
+                .extracting(CancelAttemptOutcome::registrationId)
+                .containsExactlyInAnyOrderElementsOf(holderRegIds);
 
-        try {
-            for (StudentIdentity h : holders) {
-                executor.submit(() -> {
-                    try {
-                        readyLatch.countDown();
-                        startLatch.await();
-                        MvcResult res = mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
-                                        .header("Authorization", "Bearer " + h.token())
-                                        .header("X-Request-Id", "c2-" + UUID.randomUUID()))
-                                .andReturn();
-                        statuses.add(res.getResponse().getStatus());
-                    } catch (Throwable t) {
-                        errors.add(t);
-                    } finally {
-                        doneLatch.countDown();
-                    }
-                });
-            }
-            assertThat(readyLatch.await(15, TimeUnit.SECONDS)).isTrue();
-            startLatch.countDown();
-            assertThat(doneLatch.await(30, TimeUnit.SECONDS)).isTrue();
-        } finally {
-            executor.shutdownNow();
-            executor.awaitTermination(5, TimeUnit.SECONDS);
+        for (StudentIdentity h : holders) {
+            mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                            .header("Authorization", "Bearer " + h.token()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("CANCELLED"));
         }
 
-        assertThat(errors).isEmpty();
-        assertThat(statuses).containsExactlyInAnyOrder(200, 200);
-
-        // W1 & W2 both promoted to REGISTERED; W3 remains WAITING_LIST at position 1
+        // W1 & W2 both promoted to REGISTERED (waitOrder cleared); W3 remains WAITING_LIST at position 1
         mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
                         .header("Authorization", "Bearer " + waiters.get(0).token()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("REGISTERED"))
-                .andExpect(jsonPath("$.poolId").value(p1.toString()));
+                .andExpect(jsonPath("$.poolId").value(p1.toString()))
+                .andExpect(jsonPath("$.waitOrder").doesNotExist());
         mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
                         .header("Authorization", "Bearer " + waiters.get(1).token()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("REGISTERED"))
-                .andExpect(jsonPath("$.poolId").value(p1.toString()));
+                .andExpect(jsonPath("$.poolId").value(p1.toString()))
+                .andExpect(jsonPath("$.waitOrder").doesNotExist());
         mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
                         .header("Authorization", "Bearer " + waiters.get(2).token()))
                 .andExpect(status().isOk())
@@ -874,15 +1029,32 @@ class RegistrationConcurrencyIT {
         assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(2);
         assertThat(queryRegistrationCountByStatusAndPool(event.getId(), "REGISTERED", p1)).isEqualTo(2);
 
-        List<Map<String, Object>> outboxRows = jdbcTemplate.queryForList("""
-                        SELECT payload->>'userId' AS user_id
-                        FROM outbox_events
-                        WHERE event_type = 'NOTIFY_WAITLIST_PROMOTED'
-                          AND payload->>'eventId' = :eventId
-                        """,
-                new MapSqlParameterSource("eventId", event.getId().toString())
-        );
+        assertThat(queryCancelAuditCount(event.getId(), "SUCCESS", null)).isEqualTo(2);
+        List<Map<String, Object>> promotedAudits = queryPromotedAudits(event.getId());
+        assertThat(promotedAudits).hasSize(2);
+        assertThat(promotedAudits).allSatisfy(row -> {
+            assertThat(row.get("actor_id")).isNull();
+            assertThat(row.get("actor_role")).isEqualTo("SYSTEM");
+            assertThat(row.get("outcome")).isEqualTo("SUCCESS");
+        });
+        assertThat(promotedAudits)
+                .extracting(r -> String.valueOf(r.get("promoted_student_id")))
+                .containsExactlyInAnyOrder(waiters.get(0).userId().toString(), waiters.get(1).userId().toString());
+        assertThat(promotedAudits)
+                .extracting(r -> String.valueOf(r.get("previous_wait_order")))
+                .containsExactlyInAnyOrder("1", "2");
+
+        drainOutbox();
+
+        List<Map<String, Object>> outboxRows = queryNotifyWaitlistOutboxRows(event.getId());
+        assertThat(outboxRows).hasSize(2);
+        assertThat(outboxRows).allSatisfy(row -> assertThat(row.get("status")).isEqualTo("PROCESSED"));
         assertThat(outboxRows)
+                .extracting(r -> String.valueOf(r.get("user_id")))
+                .containsExactlyInAnyOrder(waiters.get(0).userId().toString(), waiters.get(1).userId().toString());
+
+        List<Map<String, Object>> notifications = queryWaitlistNotifications(event.getId());
+        assertThat(notifications)
                 .extracting(r -> String.valueOf(r.get("user_id")))
                 .containsExactlyInAnyOrder(waiters.get(0).userId().toString(), waiters.get(1).userId().toString());
     }
