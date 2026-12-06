@@ -1784,4 +1784,96 @@ class RegistrationConcurrencyIT {
         assertThat(p1Used).isBetween(0, 4).isEqualTo(p1RegisteredRows);
         assertThat(eventRegCount).isEqualTo(p1Used);
     }
+
+    @Test
+    @DisplayName("C3.1: Hủy đồng thời tại/sau mốc start_at - 12h -> toàn bộ REGISTERED bị chặn 409 CANCELLATION_CUTOFF_PASSED, toàn bộ WAITING_LIST hủy 200 thành công")
+    void c3_concurrentCancelsAtOrAfter12hCutoffBlockAllRegisteredAndAllowAllWaitingList() throws Exception {
+        Event event = createPublishedEvent("C3 Concurrent 12h Cutoff", 3, Set.of(k49Class1Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 3, 1, false, true, null);
+
+        List<StudentIdentity> holders = createStudents("c3_hold", k49Class1Id, 3);
+        List<StudentIdentity> waiters = createStudents("c3_wait", k49Class1Id, 3);
+
+        for (StudentIdentity h : holders) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + h.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("REGISTERED"));
+        }
+        for (StudentIdentity w : waiters) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + w.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("WAITING_LIST"));
+        }
+
+        // Move start_at to now + 12h so by HTTP execution server_time >= start_at - 12h
+        Instant nearStart = Instant.now().plus(12, ChronoUnit.HOURS);
+        jdbcTemplate.update("""
+                        UPDATE events
+                        SET start_at = :startAt,
+                            end_at = :endAt,
+                            attendance_open_at = :startAt,
+                            attendance_close_at = :endAt
+                        WHERE id = :id
+                        """,
+                new MapSqlParameterSource()
+                        .addValue("id", event.getId(), Types.OTHER)
+                        .addValue("startAt", Timestamp.from(nearStart), Types.TIMESTAMP)
+                        .addValue("endAt", Timestamp.from(nearStart.plus(2, ChronoUnit.HOURS)), Types.TIMESTAMP)
+        );
+
+        List<StudentIdentity> interleaved = List.of(
+                holders.get(0), waiters.get(0),
+                holders.get(1), waiters.get(1),
+                holders.get(2), waiters.get(2)
+        );
+        List<CancelAttemptOutcome> outcomes = runConcurrentCancels(event.getId(), interleaved, null, 6);
+        assertThat(outcomes).hasSize(6);
+
+        Set<UUID> holderIds = holders.stream().map(StudentIdentity::userId).collect(java.util.stream.Collectors.toSet());
+        Set<UUID> waiterIds = waiters.stream().map(StudentIdentity::userId).collect(java.util.stream.Collectors.toSet());
+
+        List<CancelAttemptOutcome> holderOutcomes = outcomes.stream()
+                .filter(o -> holderIds.contains(o.student().userId()))
+                .toList();
+        List<CancelAttemptOutcome> waiterOutcomes = outcomes.stream()
+                .filter(o -> waiterIds.contains(o.student().userId()))
+                .toList();
+
+        assertThat(holderOutcomes).hasSize(3);
+        assertThat(holderOutcomes).allSatisfy(o -> {
+            assertThat(o.httpStatus()).isEqualTo(409);
+            assertThat(o.errorCode()).isEqualTo("CANCELLATION_CUTOFF_PASSED");
+        });
+
+        assertThat(waiterOutcomes).hasSize(3);
+        assertThat(waiterOutcomes).allSatisfy(o -> {
+            assertThat(o.httpStatus()).isEqualTo(200);
+            assertThat(o.status()).isEqualTo("CANCELLED");
+            assertThat(o.errorCode()).isNull();
+        });
+
+        for (StudentIdentity h : holders) {
+            mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                            .header("Authorization", "Bearer " + h.token()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("REGISTERED"));
+        }
+        for (StudentIdentity w : waiters) {
+            mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                            .header("Authorization", "Bearer " + w.token()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("CANCELLED"));
+        }
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(3);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(3);
+        assertThat(queryRegistrationCountByStatusAndPool(event.getId(), "REGISTERED", p1)).isEqualTo(3);
+
+        assertThat(queryCancelAuditCount(event.getId(), "REJECTED", "CANCELLATION_CUTOFF_PASSED")).isEqualTo(3);
+        assertThat(queryCancelAuditCount(event.getId(), "SUCCESS", null)).isEqualTo(3);
+        assertThat(queryPromotedAudits(event.getId())).isEmpty();
+        assertThat(queryNotifyWaitlistOutboxRows(event.getId())).isEmpty();
+    }
 }
