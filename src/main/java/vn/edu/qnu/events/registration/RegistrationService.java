@@ -79,7 +79,8 @@ public class RegistrationService {
             }
 
             Instant now = Instant.now(clock);
-            if (now.isAfter(event.getRegistrationDeadline())) {
+            // Chủ sự kiện đóng đăng ký sớm (QE-32): đăng ký bị chặn như khi quá hạn
+            if (event.isRegistrationClosedEarly() || now.isAfter(event.getRegistrationDeadline())) {
                 return RegisterOutcome.rejected(
                         new ApiException(ErrorCode.REGISTRATION_CLOSED),
                         new AuditPayload(
