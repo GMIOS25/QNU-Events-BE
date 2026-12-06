@@ -1,12 +1,16 @@
 package vn.edu.qnu.events.importer;
 
+import io.swagger.v3.oas.annotations.Hidden;
+import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.springdoc.core.service.OperationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -15,8 +19,12 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import vn.edu.qnu.events.common.ApiError;
 import vn.edu.qnu.events.common.ApiException;
@@ -28,19 +36,23 @@ import vn.edu.qnu.events.importer.ImportReport.ImportRowError;
 import vn.edu.qnu.events.importer.ImportReport.ImportRowWarning;
 import vn.edu.qnu.events.importer.ImportReport.ImportSummary;
 
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -76,6 +88,10 @@ class StudentImportControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
 
+        mockMvc.perform(post(IMPORT_URL).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+
         mockMvc.perform(get(TEMPLATE_URL))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
@@ -87,6 +103,10 @@ class StudentImportControllerTest {
     void nonAdminRolesRejectedWith403() throws Exception {
         MockMultipartFile file = sampleCsvFile();
         mockMvc.perform(multipart(IMPORT_URL).file(file))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        mockMvc.perform(post(IMPORT_URL).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
@@ -317,6 +337,117 @@ class StudentImportControllerTest {
         mockMvc.perform(get(TEMPLATE_URL).param("format", "pdf"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    @DisplayName("POST import with application/json returns 415 FILE_UNSUPPORTED_MEDIA_TYPE")
+    void nonMultipartJsonRequestReturns415() throws Exception {
+        assertUnsupportedMediaTypeResponse(
+                post(IMPORT_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}")
+                        .header("X-Request-Id", "json-415-trace"),
+                "json-415-trace"
+        );
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    @DisplayName("POST import with text/plain returns 415 FILE_UNSUPPORTED_MEDIA_TYPE")
+    void nonMultipartTextPlainRequestReturns415() throws Exception {
+        assertUnsupportedMediaTypeResponse(
+                post(IMPORT_URL)
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("StudentID,StudentName\n4651050001,Võ Hoài An\n")
+                        .header("X-Request-Id", "text-415-trace"),
+                "text-415-trace"
+        );
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    @DisplayName("POST import without Content-Type header returns 415 FILE_UNSUPPORTED_MEDIA_TYPE")
+    void missingContentTypeHeaderReturns415() throws Exception {
+        assertUnsupportedMediaTypeResponse(
+                post(IMPORT_URL).header("X-Request-Id", "missing-ct-415-trace"),
+                "missing-ct-415-trace"
+        );
+    }
+
+    @Test
+    @DisplayName("Fallback non-multipart handler safely handles malformed, null, and valid Content-Type values")
+    void rejectUnsupportedMediaTypeHandlesAllContentTypes() {
+        StudentImportController controller = new StudentImportController(studentImportService);
+
+        MockHttpServletRequest jsonRequest = new MockHttpServletRequest();
+        jsonRequest.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        assertThatThrownBy(() -> controller.rejectUnsupportedMediaType(jsonRequest))
+                .isInstanceOf(HttpMediaTypeNotSupportedException.class)
+                .satisfies(ex -> {
+                    HttpMediaTypeNotSupportedException mediaEx = (HttpMediaTypeNotSupportedException) ex;
+                    assertThat(mediaEx.getContentType()).isEqualTo(MediaType.APPLICATION_JSON);
+                    assertThat(mediaEx.getSupportedMediaTypes()).containsExactly(MediaType.MULTIPART_FORM_DATA);
+                });
+
+        MockHttpServletRequest missingContentTypeRequest = new MockHttpServletRequest();
+        assertThatThrownBy(() -> controller.rejectUnsupportedMediaType(missingContentTypeRequest))
+                .isInstanceOf(HttpMediaTypeNotSupportedException.class)
+                .hasMessage("Yêu cầu phải sử dụng định dạng multipart/form-data.")
+                .satisfies(ex -> assertThat(((HttpMediaTypeNotSupportedException) ex).getContentType()).isNull());
+
+        MockHttpServletRequest malformedContentTypeRequest = new MockHttpServletRequest();
+        malformedContentTypeRequest.setContentType("not-a-valid-media-type");
+        assertThatThrownBy(() -> controller.rejectUnsupportedMediaType(malformedContentTypeRequest))
+                .isInstanceOf(HttpMediaTypeNotSupportedException.class)
+                .hasMessage("Yêu cầu phải sử dụng định dạng multipart/form-data.")
+                .satisfies(ex -> assertThat(((HttpMediaTypeNotSupportedException) ex).getContentType()).isNull());
+
+        verifyNoInteractions(studentImportService);
+    }
+
+    @Test
+    @DisplayName("Fallback POST mapping is @Hidden from OpenAPI while multipart import endpoint remains exposed")
+    void fallbackMappingHiddenFromOpenApi() throws NoSuchMethodException {
+        Method importMethod = StudentImportController.class.getDeclaredMethod(
+                "importStudents",
+                MultipartFile.class,
+                String.class,
+                boolean.class,
+                boolean.class,
+                HttpServletRequest.class
+        );
+        Method fallbackMethod = StudentImportController.class.getDeclaredMethod(
+                "rejectUnsupportedMediaType",
+                HttpServletRequest.class
+        );
+
+        OperationService operationService = new OperationService(null, null, null, null);
+        assertThat(AnnotationUtils.findAnnotation(importMethod, Hidden.class)).isNull();
+        assertThat(operationService.isHidden(importMethod)).isFalse();
+        assertThat(AnnotationUtils.findAnnotation(fallbackMethod, Hidden.class)).isNotNull();
+        assertThat(operationService.isHidden(fallbackMethod)).isTrue();
+
+        PostMapping importMapping = AnnotationUtils.findAnnotation(importMethod, PostMapping.class);
+        PostMapping fallbackMapping = AnnotationUtils.findAnnotation(fallbackMethod, PostMapping.class);
+        assertThat(importMapping).isNotNull();
+        assertThat(importMapping.consumes()).containsExactly(MediaType.MULTIPART_FORM_DATA_VALUE);
+        assertThat(fallbackMapping).isNotNull();
+        assertThat(fallbackMapping.consumes()).containsExactly("!" + MediaType.MULTIPART_FORM_DATA_VALUE);
+    }
+
+    private void assertUnsupportedMediaTypeResponse(
+            MockHttpServletRequestBuilder requestBuilder,
+            String expectedTraceId
+    ) throws Exception {
+        mockMvc.perform(requestBuilder)
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("FILE_UNSUPPORTED_MEDIA_TYPE"))
+                .andExpect(jsonPath("$.message").value("Yêu cầu phải sử dụng định dạng multipart/form-data."))
+                .andExpect(jsonPath("$.traceId").value(expectedTraceId))
+                .andExpect(jsonPath("$.timestamp").isNotEmpty());
+
+        verifyNoInteractions(studentImportService);
     }
 
     private static MockMultipartFile sampleCsvFile() {
