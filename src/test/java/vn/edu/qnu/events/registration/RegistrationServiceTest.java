@@ -41,6 +41,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -683,5 +684,31 @@ class RegistrationServiceTest {
         assertThat(res.waitPosition()).isEqualTo(1);
         verify(allocationStore).incrementPoolUsed(p1);
         verify(allocationStore, never()).incrementPoolUsed(p2);
+    }
+
+    @Test
+    @DisplayName("Lỗi ghi audit sau commit không làm fail kết quả đăng ký đã commit")
+    void registerReturnsCommittedResponseWhenPostCommitAuditThrows() {
+        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        doThrow(new RuntimeException("audit storage unavailable"))
+                .when(auditService)
+                .record(any(), any(), any(), any(), any(), any(), any(), any(), any());
+
+        RegistrationResponse res = registrationService.register(eventId, null, "trace-audit-fail");
+
+        assertThat(res.status()).isEqualTo("REGISTERED");
+        assertThat(res.alreadyRegistered()).isFalse();
+        assertThat(lifecycleEvents).containsExactly("TX_BEGIN", "TX_COMMIT");
+        verify(auditService).record(
+                eq(studentId),
+                eq("STUDENT"),
+                eq("REGISTRATION_CREATE"),
+                eq("REGISTRATION"),
+                eq(res.id().toString()),
+                eq("SUCCESS"),
+                isNull(),
+                any(),
+                eq("trace-audit-fail")
+        );
     }
 }

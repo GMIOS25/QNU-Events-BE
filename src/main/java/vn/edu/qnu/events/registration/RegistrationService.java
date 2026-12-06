@@ -1,5 +1,7 @@
 package vn.edu.qnu.events.registration;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +31,7 @@ import java.util.UUID;
 @Service
 public class RegistrationService {
 
+    private static final Logger log = LoggerFactory.getLogger(RegistrationService.class);
     private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 100;
     private static final int MAX_REQUEST_ID_LENGTH = 64;
 
@@ -384,17 +387,28 @@ public class RegistrationService {
     }
 
     private void recordAudit(UUID studentId, AuditPayload audit, String effectiveTraceId) {
-        auditService.record(
-                studentId,
-                "STUDENT",
-                audit.action(),
-                audit.targetType(),
-                audit.targetId(),
-                audit.outcome(),
-                audit.reasonCode(),
-                audit.details(),
-                effectiveTraceId
-        );
+        try {
+            auditService.record(
+                    studentId,
+                    "STUDENT",
+                    audit.action(),
+                    audit.targetType(),
+                    audit.targetId(),
+                    audit.outcome(),
+                    audit.reasonCode(),
+                    audit.details(),
+                    effectiveTraceId
+            );
+        } catch (RuntimeException ex) {
+            log.error(
+                    "Không thể ghi audit sau khi xử lý đăng ký [action={}, targetType={}, targetId={}, traceId={}]: {}",
+                    audit.action(),
+                    audit.targetType(),
+                    audit.targetId(),
+                    effectiveTraceId,
+                    ex.getMessage()
+            );
+        }
     }
 
     private RegistrationResponse toReplayResponse(RegistrationRow row) {
