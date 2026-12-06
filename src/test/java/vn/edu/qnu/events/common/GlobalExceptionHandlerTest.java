@@ -124,6 +124,25 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    @DisplayName("MaxUploadSizeExceededException trên /api/v1/admin/imports/students -> 413 FILE_TOO_LARGE")
+    void handleMaxUploadSizeExceededReturns413ForStudentImportPath() {
+        MaxUploadSizeExceededException ex = new MaxUploadSizeExceededException(10L * 1024 * 1024);
+
+        for (String uri : new String[]{"/api/v1/admin/imports/students", "/api/v1/admin/imports/students/"}) {
+            MockHttpServletRequest request = new MockHttpServletRequest("POST", uri);
+            request.addHeader("X-Request-Id", "import-413-trace");
+
+            ResponseEntity<ApiError> response = handler.handleMaxUploadSizeExceeded(ex, request);
+
+            assertThat(response.getStatusCode().value()).isEqualTo(413);
+            assertThat(response.getBody()).isNotNull();
+            assertThat(response.getBody().code()).isEqualTo("FILE_TOO_LARGE");
+            assertThat(response.getBody().message()).isEqualTo("Kích thước tệp vượt quá giới hạn 10MB.");
+            assertThat(response.getBody().traceId()).isEqualTo("import-413-trace");
+        }
+    }
+
+    @Test
     @DisplayName("MaxUploadSizeExceededException trên endpoint multipart khác -> 400 VALIDATION_FAILED (không gắn cứng INVALID_EVIDENCE_FILE)")
     void handleMaxUploadSizeExceededReturns400ForOtherMultipartPaths() {
         MaxUploadSizeExceededException ex = new MaxUploadSizeExceededException(10L * 1024 * 1024);

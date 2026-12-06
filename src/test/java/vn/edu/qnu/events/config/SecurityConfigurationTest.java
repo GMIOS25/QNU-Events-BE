@@ -119,6 +119,16 @@ class SecurityConfigurationTest {
         public String postOwnerDecide() {
             return "owner-decide-ok";
         }
+
+        @PostMapping("/api/v1/admin/imports/students")
+        public String postImportStudents() {
+            return "import-students-ok";
+        }
+
+        @GetMapping("/api/v1/admin/imports/students/template")
+        public String getImportStudentsTemplate() {
+            return "import-students-template-ok";
+        }
     }
 
     private static final String APPEAL_ID = "00000000-0000-0000-0000-000000000002";
@@ -500,5 +510,41 @@ class SecurityConfigurationTest {
                 .andExpect(status().isOk());
         mockMvc.perform(post("/api/v1/review/evidences/00000000-0000-0000-0000-000000000001/reject"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void studentImportEndpointsRejectAnonymousWith401() throws Exception {
+        mockMvc.perform(post("/api/v1/admin/imports/students"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        mockMvc.perform(get("/api/v1/admin/imports/students/template"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = {"STUDENT", "CLASS_REPRESENTATIVE", "CVHT", "EVENT_OWNER"})
+    void studentImportEndpointsRejectNonAdminRolesWith403() throws Exception {
+        mockMvc.perform(post("/api/v1/admin/imports/students"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(get("/api/v1/admin/imports/students/template"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    void studentImportEndpointsAllowSystemAdminOnlyWithSupportedMethods() throws Exception {
+        mockMvc.perform(post("/api/v1/admin/imports/students"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/admin/imports/students/template"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/admin/imports/students"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(post("/api/v1/admin/imports/students/template"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 }
