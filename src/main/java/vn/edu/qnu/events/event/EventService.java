@@ -33,6 +33,7 @@ public class EventService {
     private final Clock clock;
     private final RegistrationRepository registrationRepository;
     private final OrgClassRepository orgClassRepository;
+    private final EventPoolRepository eventPoolRepository;
     private final int defaultGpsRadiusMeters;
     private final int defaultQrEpochSeconds;
     private final int defaultQrGraceSeconds;
@@ -43,7 +44,8 @@ public class EventService {
             AuditService auditService,
             Clock clock,
             RegistrationRepository registrationRepository,
-            OrgClassRepository orgClassRepository
+            OrgClassRepository orgClassRepository,
+            EventPoolRepository eventPoolRepository
     ) {
         this(
                 eventRepository,
@@ -52,6 +54,7 @@ public class EventService {
                 clock,
                 registrationRepository,
                 orgClassRepository,
+                eventPoolRepository,
                 DEFAULT_GPS_RADIUS_METERS,
                 DEFAULT_QR_EPOCH_SECONDS,
                 DEFAULT_QR_GRACE_SECONDS
@@ -65,6 +68,7 @@ public class EventService {
             Clock clock,
             RegistrationRepository registrationRepository,
             OrgClassRepository orgClassRepository,
+            EventPoolRepository eventPoolRepository,
             int defaultGpsRadiusMeters
     ) {
         this(
@@ -74,6 +78,7 @@ public class EventService {
                 clock,
                 registrationRepository,
                 orgClassRepository,
+                eventPoolRepository,
                 defaultGpsRadiusMeters,
                 DEFAULT_QR_EPOCH_SECONDS,
                 DEFAULT_QR_GRACE_SECONDS
@@ -88,6 +93,7 @@ public class EventService {
             Clock clock,
             RegistrationRepository registrationRepository,
             OrgClassRepository orgClassRepository,
+            EventPoolRepository eventPoolRepository,
             @org.springframework.beans.factory.annotation.Value("${app.gps.default-radius-meters:50}") int defaultGpsRadiusMeters,
             @org.springframework.beans.factory.annotation.Value("${app.qr.epoch-seconds:10}") int defaultQrEpochSeconds,
             @org.springframework.beans.factory.annotation.Value("${app.qr.grace-period-seconds:3}") int defaultQrGraceSeconds
@@ -98,6 +104,7 @@ public class EventService {
         this.clock = clock;
         this.registrationRepository = registrationRepository;
         this.orgClassRepository = orgClassRepository;
+        this.eventPoolRepository = eventPoolRepository;
         this.defaultGpsRadiusMeters = EventValidator.isValidGpsRadius(defaultGpsRadiusMeters)
                 ? defaultGpsRadiusMeters
                 : DEFAULT_GPS_RADIUS_METERS;
@@ -139,8 +146,10 @@ public class EventService {
         applyGpsConfiguration(event, upsert);
         event.setEvidenceDeadline(upsert.evidenceDeadline());
         eventValidator.validateGpsConfiguration(event);
+        applyMetadata(event, upsert);
 
         Event saved = eventRepository.saveAndFlush(event);
+        savePools(saved.getId(), upsert.pools());
         return toDetail(saved, null, currentUser);
     }
 
@@ -175,6 +184,12 @@ public class EventService {
                 : event.getAttendanceMethod();
         eventValidator.validate(upsert, effectiveMethod);
 
+        if (upsert.pools() != null && eventPoolRepository.findByEventIdOrderByPriorityAscIdAsc(id).stream()
+                .anyMatch(pool -> pool.getUsed() > 0)) {
+            throw new ApiException(ErrorCode.VERSION_CONFLICT,
+                    "Sự kiện đã có pool được cấp suất nên không thể thay đổi danh sách pool.");
+        }
+
         event.setTitle(upsert.title());
         event.setDescription(upsert.description());
         event.setLocation(upsert.location());
@@ -190,14 +205,28 @@ public class EventService {
         event.setQuotaTotal(upsert.quotaTotal());
         event.setActivityType(upsert.activityType());
         event.setActivityPoints(upsert.activityPoints());
+        applyMetadata(event, upsert);
         event.getAudienceClassIds().clear();
         if (upsert.audienceClassIds() != null) {
             event.getAudienceClassIds().addAll(upsert.audienceClassIds());
         }
+        Integer versionBefore = event.getVersion();
         event.setUpdatedAt(Instant.now(clock));
 
         eventRepository.saveAndFlush(event);
+        if (upsert.pools() != null && versionBefore.equals(event.getVersion())) {
+            event = forceNewVersion(id);
+        }
+        eventPoolRepository.deleteByEventId(id);
+        savePools(id, upsert.pools());
         return toDetail(event, null, currentUser);
+    }
+
+    // Pool nằm ở bảng riêng nên đổi pool không khiến dòng events được ghi lại; version vẫn phải tăng
+    // để preview dựa trên version cũ hết hiệu lực.
+    private Event forceNewVersion(UUID id) {
+        eventRepository.forceIncrementVersion(id);
+        return eventRepository.findById(id).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
     }
 
     @Transactional
@@ -419,6 +448,10 @@ public class EventService {
                 .map(c -> new EventDetail.EventAudienceClass(c.getId(), c.getCode(), c.getName()))
                 .toList();
 
+        List<EventPoolResponse> pools = eventPoolRepository.findByEventIdOrderByPriorityAscIdAsc(e.getId()).stream()
+                .map(EventPoolResponse::from)
+                .toList();
+
         boolean exposeExactGpsCoordinates = currentUser != null
                 && (currentUser.isSystemAdmin()
                     || (currentUser.isEventOwner() && currentUser.userId() != null
@@ -456,8 +489,45 @@ public class EventService {
                 exposeExactGpsCoordinates ? e.getGpsLat() : null,
                 exposeExactGpsCoordinates ? e.getGpsLng() : null,
                 e.getAllowedRadiusMeters(),
-                e.getEvidenceDeadline()
+                e.getEvidenceDeadline(),
+                e.getBannerUrl(),
+                e.getOrganizerUnit(),
+                e.getParticipationConditions(),
+                e.getParticipationFee(),
+                e.isAllowOfflineSync(),
+                pools
         );
+    }
+
+    private void savePools(UUID eventId, List<EventPoolUpsert> pools) {
+        if (pools == null || pools.isEmpty()) {
+            return;
+        }
+        List<EventPool> rows = pools.stream()
+                .map(pool -> new EventPool(
+                        eventId,
+                        pool.scopeType(),
+                        pool.scopeType() == PoolScopeType.ALL ? PoolScopeType.ALL.name() : pool.scopeRef().trim(),
+                        pool.capacity(),
+                        pool.priority(),
+                        pool.overflow(),
+                        pool.mandatory(),
+                        pool.reservedUntil()
+                ))
+                .toList();
+        eventPoolRepository.saveAll(rows);
+    }
+
+    private static void applyMetadata(Event event, EventUpsert upsert) {
+        event.setBannerUrl(EventValidator.normalizeSingleLine(upsert.bannerUrl()));
+        event.setOrganizerUnit(EventValidator.normalizeSingleLine(upsert.organizerUnit()));
+        event.setParticipationConditions(blankToNull(upsert.participationConditions()));
+        event.setParticipationFee(EventValidator.normalizeSingleLine(upsert.participationFee()));
+        event.setAllowOfflineSync(upsert.allowOfflineSync() == null || upsert.allowOfflineSync());
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
     }
 
     private void applyGpsConfiguration(Event event, EventUpsert upsert) {
