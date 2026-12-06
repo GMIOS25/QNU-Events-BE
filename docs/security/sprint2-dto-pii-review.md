@@ -85,4 +85,4 @@ Không có phát hiện nào làm lộ trường cấm ở §1 qua response. Cá
 ## 5. Còn lại
 
 - Rà và thêm dòng vào bảng §3 sau khi merge: QE-40 (#82), QE-104 (import danh mục), QE-102, QE-63 (export: kiểm cột xuất, không có `personal_email`/CCCD, tên file và header tải về).
-- Checklist phủ định đủ 5 vai trò (401/403/404 theo từng endpoint ở §3): QE-165.
+- Checklist phủ định đủ 5 vai trò (401/403/404 theo từng endpoint ở §3): QE-165, xem [`sprint2-role-negative-checklist.md`](sprint2-role-negative-checklist.md).
