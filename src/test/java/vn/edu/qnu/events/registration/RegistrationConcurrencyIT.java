@@ -1585,4 +1585,203 @@ class RegistrationConcurrencyIT {
                         p2Waiters.get(1).userId() + ":" + p2
                 );
     }
+
+    @Test
+    @DisplayName("C2.7: Double-click 10 request DELETE /me song song (có & không Idempotency-Key) -> chỉ hoàn 1 suất, chỉ đôn W1, 1 audit & 1 outbox")
+    void c2_concurrentDoubleCancelBySameStudentWithAndWithoutIdempotencyKeyPromotesOnlyOnce() throws Exception {
+        verifyDoubleCancelPromotesOnlyOnce("idem-c2-dbl-" + UUID.randomUUID());
+        verifyDoubleCancelPromotesOnlyOnce(null);
+    }
+
+    private void verifyDoubleCancelPromotesOnlyOnce(String sharedIdempotencyKey) throws Exception {
+        Event event = createPublishedEvent("C2 Double Cancel " + (sharedIdempotencyKey != null ? "Key" : "NoKey"), 1, Set.of(k49Class1Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 1, 1, false, true, null);
+
+        StudentIdentity holder = createStudentIdentity("c2_dbl_h", k49Class1Id);
+        StudentIdentity w1 = createStudentIdentity("c2_dbl_w1", k49Class1Id);
+        StudentIdentity w2 = createStudentIdentity("c2_dbl_w2", k49Class1Id);
+
+        MvcResult holderReg = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + holder.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andReturn();
+        String holderRegId = objectMapper.readTree(holderReg.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + w1.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.waitOrder").value(1));
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + w2.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.waitOrder").value(2));
+
+        List<CancelAttemptOutcome> outcomes = runConcurrentCancels(
+                event.getId(),
+                Collections.nCopies(10, holder),
+                sharedIdempotencyKey,
+                10
+        );
+
+        assertThat(outcomes).hasSize(10);
+        assertThat(outcomes).allSatisfy(o -> {
+            assertThat(o.httpStatus()).isEqualTo(200);
+            assertThat(o.registrationId()).isEqualTo(holderRegId);
+            assertThat(o.status()).isEqualTo("CANCELLED");
+            assertThat(o.errorCode()).isNull();
+        });
+
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + w1.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.poolId").value(p1.toString()))
+                .andExpect(jsonPath("$.waitOrder").doesNotExist());
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + w2.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.waitPosition").value(1));
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(1);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(1);
+        assertThat(queryCancelAuditCount(event.getId(), "SUCCESS", null)).isEqualTo(1);
+
+        List<Map<String, Object>> promotedAudits = queryPromotedAudits(event.getId());
+        assertThat(promotedAudits).hasSize(1);
+        assertThat(String.valueOf(promotedAudits.get(0).get("promoted_student_id"))).isEqualTo(w1.userId().toString());
+
+        List<Map<String, Object>> outboxRows = queryNotifyWaitlistOutboxRows(event.getId());
+        assertThat(outboxRows).hasSize(1);
+        assertThat(String.valueOf(outboxRows.get(0).get("user_id"))).isEqualTo(w1.userId().toString());
+    }
+
+    @Test
+    @DisplayName("C2.8: Đăng ký lại song song sau CANCELLED cùng lúc với hủy REGISTERED/WAITING_LIST -> 0 lỗi 500/uq_registrations_active, bất biến DB khớp")
+    void c2_concurrentReRegistrationAfterCancelledAlongsideActiveCancelsPreservesInvariants() throws Exception {
+        Event event = createPublishedEvent("C2 Concurrent ReRegister Race", 4, Set.of(k49Class1Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 4, 1, false, true, null);
+
+        List<StudentIdentity> reRegStudents = createStudents("c2_rereg", k49Class1Id, 3);
+        List<String> previousCancelledIds = new ArrayList<>();
+        for (StudentIdentity s : reRegStudents) {
+            MvcResult regRes = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + s.token()))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+            previousCancelledIds.add(objectMapper.readTree(regRes.getResponse().getContentAsString()).get("id").asText());
+
+            mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                            .header("Authorization", "Bearer " + s.token()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("CANCELLED"));
+        }
+
+        List<StudentIdentity> holders = createStudents("c2_rr_h", k49Class1Id, 4);
+        List<StudentIdentity> waiters = createStudents("c2_rr_w", k49Class1Id, 3);
+        for (StudentIdentity h : holders) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + h.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("REGISTERED"));
+        }
+        for (StudentIdentity w : waiters) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + w.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("WAITING_LIST"));
+        }
+
+        List<Runnable> tasks = new ArrayList<>();
+        for (StudentIdentity s : reRegStudents) {
+            tasks.add(() -> {
+                try {
+                    MvcResult res = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                                    .header("Authorization", "Bearer " + s.token())
+                                    .header("X-Request-Id", "rr-post-" + UUID.randomUUID()))
+                            .andReturn();
+                    assertThat(res.getResponse().getStatus()).isEqualTo(201);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        }
+        for (int i = 0; i < 2; i++) {
+            StudentIdentity h = holders.get(i);
+            tasks.add(() -> {
+                try {
+                    MvcResult res = mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                                    .header("Authorization", "Bearer " + h.token())
+                                    .header("X-Request-Id", "rr-delh-" + UUID.randomUUID()))
+                            .andReturn();
+                    assertThat(res.getResponse().getStatus()).isEqualTo(200);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        }
+        for (int i = 1; i < 3; i++) {
+            StudentIdentity w = waiters.get(i);
+            tasks.add(() -> {
+                try {
+                    MvcResult res = mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                                    .header("Authorization", "Bearer " + w.token())
+                                    .header("X-Request-Id", "rr-delw-" + UUID.randomUUID()))
+                            .andReturn();
+                    assertThat(res.getResponse().getStatus()).isEqualTo(200);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        }
+
+        ExecutorService executor = Executors.newFixedThreadPool(tasks.size());
+        CountDownLatch readyLatch = new CountDownLatch(tasks.size());
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(tasks.size());
+        ConcurrentLinkedQueue<Throwable> errors = new ConcurrentLinkedQueue<>();
+
+        try {
+            for (Runnable task : tasks) {
+                executor.submit(() -> {
+                    try {
+                        readyLatch.countDown();
+                        startLatch.await();
+                        task.run();
+                    } catch (Throwable t) {
+                        errors.add(t);
+                    } finally {
+                        doneLatch.countDown();
+                    }
+                });
+            }
+            assertThat(readyLatch.await(15, TimeUnit.SECONDS)).isTrue();
+            startLatch.countDown();
+            assertThat(doneLatch.await(30, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+        }
+
+        assertThat(errors).isEmpty();
+
+        for (int i = 0; i < reRegStudents.size(); i++) {
+            MvcResult meRes = mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                            .header("Authorization", "Bearer " + reRegStudents.get(i).token()))
+                    .andExpect(status().isOk())
+                    .andReturn();
+            JsonNode body = objectMapper.readTree(meRes.getResponse().getContentAsString());
+            assertThat(body.get("status").asText()).isIn("REGISTERED", "WAITING_LIST");
+            assertThat(body.get("id").asText()).isNotEqualTo(previousCancelledIds.get(i));
+        }
+
+        int p1Used = queryPoolUsed(p1);
+        int p1RegisteredRows = queryRegistrationCountByStatusAndPool(event.getId(), "REGISTERED", p1);
+        int eventRegCount = queryEventRegisteredCount(event.getId());
+        assertThat(p1Used).isBetween(0, 4).isEqualTo(p1RegisteredRows);
+        assertThat(eventRegCount).isEqualTo(p1Used);
+    }
 }
