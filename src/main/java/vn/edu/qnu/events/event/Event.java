@@ -117,6 +117,22 @@ public class Event {
     @Column(name = "published_by")
     private UUID publishedBy;
 
+    @Column(name = "registration_closed_early", nullable = false)
+    private boolean registrationClosedEarly = false;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "attendance_manual_state", nullable = false, length = 20)
+    private AttendanceManualState attendanceManualState = AttendanceManualState.AUTO;
+
+    @Column(name = "cancel_reason", length = 500)
+    private String cancelReason;
+
+    @Column(name = "cancelled_at")
+    private Instant cancelledAt;
+
+    @Column(name = "cancelled_by")
+    private UUID cancelledBy;
+
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "event_audience", joinColumns = @JoinColumn(name = "event_id"))
     @Column(name = "class_id", nullable = false)
@@ -242,5 +258,29 @@ public class Event {
     public void setAllowedRadiusMeters(Integer allowedRadiusMeters) { this.allowedRadiusMeters = allowedRadiusMeters; }
     public Instant getEvidenceDeadline() { return evidenceDeadline; }
     public void setEvidenceDeadline(Instant evidenceDeadline) { this.evidenceDeadline = evidenceDeadline; }
+    public boolean isRegistrationClosedEarly() { return registrationClosedEarly; }
+    public void setRegistrationClosedEarly(boolean registrationClosedEarly) { this.registrationClosedEarly = registrationClosedEarly; }
+    public AttendanceManualState getAttendanceManualState() { return attendanceManualState; }
+    public void setAttendanceManualState(AttendanceManualState attendanceManualState) { this.attendanceManualState = attendanceManualState; }
+    public String getCancelReason() { return cancelReason; }
+    public void setCancelReason(String cancelReason) { this.cancelReason = cancelReason; }
+    public Instant getCancelledAt() { return cancelledAt; }
+    public void setCancelledAt(Instant cancelledAt) { this.cancelledAt = cancelledAt; }
+    public UUID getCancelledBy() { return cancelledBy; }
+    public void setCancelledBy(UUID cancelledBy) { this.cancelledBy = cancelledBy; }
+
+    // Cổng đăng ký theo lịch, chưa tính hết suất.
+    public boolean isRegistrationOpenAt(Instant now) {
+        return status == EventStatus.PUBLISHED && !registrationClosedEarly && !now.isAfter(registrationDeadline);
+    }
+
+    public boolean isAttendanceManuallyClosed() {
+        return attendanceManualState == AttendanceManualState.CLOSED;
+    }
+
+    public boolean isAttendanceOpenAt(Instant now) {
+        return status == EventStatus.PUBLISHED && !isAttendanceManuallyClosed()
+                && !now.isBefore(attendanceOpenAt) && !now.isAfter(attendanceCloseAt);
+    }
 }
 

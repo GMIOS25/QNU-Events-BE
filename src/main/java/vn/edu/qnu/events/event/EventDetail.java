@@ -23,6 +23,8 @@ public record EventDetail(
         int remainingQuota,
         boolean registrationOpen,
         boolean attendanceOpen,
+        AttendanceManualState attendanceManualState,
+        boolean registrationClosedEarly,
         String myRegistrationStatus,
         EventStatus status,
         String activityType,
@@ -43,7 +45,9 @@ public record EventDetail(
         String participationConditions,
         String participationFee,
         boolean allowOfflineSync,
-        List<EventPoolResponse> pools
+        List<EventPoolResponse> pools,
+        String cancelReason,
+        Instant cancelledAt
 ) {
     public EventDetail(
             UUID id,
@@ -82,11 +86,11 @@ public record EventDetail(
                 id, title, description, location, startAt, endAt, registrationDeadline,
                 attendanceOpenAt, attendanceCloseAt, attendanceMethod, qrRotationSeconds,
                 qrGraceSeconds, quotaTotal, registeredCount, remainingQuota,
-                registrationOpen, attendanceOpen, myRegistrationStatus, status,
+                registrationOpen, attendanceOpen, AttendanceManualState.AUTO, false, myRegistrationStatus, status,
                 activityType, activityPoints, ownerId, audienceClassIds, version,
                 previewedVersion, publishedAt, audienceClasses, eligible,
                 gpsLat, gpsLng, allowedRadiusMeters,
-                null, null, null, null, null, true, List.of()
+                null, null, null, null, null, true, List.of(), null, null
         );
     }
 
@@ -124,10 +128,10 @@ public record EventDetail(
                 id, title, description, location, startAt, endAt, registrationDeadline,
                 attendanceOpenAt, attendanceCloseAt, attendanceMethod, qrRotationSeconds,
                 qrGraceSeconds, quotaTotal, registeredCount, remainingQuota,
-                registrationOpen, attendanceOpen, myRegistrationStatus, status,
+                registrationOpen, attendanceOpen, AttendanceManualState.AUTO, false, myRegistrationStatus, status,
                 activityType, activityPoints, ownerId, audienceClassIds, version,
                 previewedVersion, publishedAt, audienceClasses, eligible,
-                null, null, null, null, null, null, null, null, true, List.of()
+                null, null, null, null, null, null, null, null, true, List.of(), null, null
         );
     }
 

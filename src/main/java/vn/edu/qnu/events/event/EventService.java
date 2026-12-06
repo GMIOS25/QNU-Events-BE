@@ -428,12 +428,8 @@ public class EventService {
     public EventDetail toDetail(Event e, String myRegistrationStatus, CurrentUser currentUser) {
         Instant now = Instant.now(clock);
         int remainingQuota = Math.max(0, e.getQuotaTotal() - e.getRegisteredCount());
-        boolean registrationOpen = (e.getStatus() == EventStatus.PUBLISHED)
-                && !now.isAfter(e.getRegistrationDeadline())
-                && remainingQuota > 0;
-        boolean attendanceOpen = (e.getStatus() == EventStatus.PUBLISHED)
-                && !now.isBefore(e.getAttendanceOpenAt())
-                && !now.isAfter(e.getAttendanceCloseAt());
+        boolean registrationOpen = e.isRegistrationOpenAt(now) && remainingQuota > 0;
+        boolean attendanceOpen = e.isAttendanceOpenAt(now);
 
         // QE-37: eligibility do server tính (R9) — sinh viên thuộc audience mới được đăng ký
         boolean eligible = true;
@@ -475,6 +471,8 @@ public class EventService {
                 remainingQuota,
                 registrationOpen,
                 attendanceOpen,
+                e.getAttendanceManualState(),
+                e.isRegistrationClosedEarly(),
                 myRegistrationStatus,
                 e.getStatus(),
                 e.getActivityType(),
@@ -495,7 +493,9 @@ public class EventService {
                 e.getParticipationConditions(),
                 e.getParticipationFee(),
                 e.isAllowOfflineSync(),
-                pools
+                pools,
+                e.getCancelReason(),
+                e.getCancelledAt()
         );
     }
 
@@ -553,12 +553,8 @@ public class EventService {
     public EventSummary toSummary(Event e, String myRegistrationStatus) {
         Instant now = Instant.now(clock);
         int remainingQuota = Math.max(0, e.getQuotaTotal() - e.getRegisteredCount());
-        boolean registrationOpen = (e.getStatus() == EventStatus.PUBLISHED)
-                && !now.isAfter(e.getRegistrationDeadline())
-                && remainingQuota > 0;
-        boolean attendanceOpen = (e.getStatus() == EventStatus.PUBLISHED)
-                && !now.isBefore(e.getAttendanceOpenAt())
-                && !now.isAfter(e.getAttendanceCloseAt());
+        boolean registrationOpen = e.isRegistrationOpenAt(now) && remainingQuota > 0;
+        boolean attendanceOpen = e.isAttendanceOpenAt(now);
 
         return new EventSummary(
                 e.getId(),
@@ -571,6 +567,8 @@ public class EventService {
                 remainingQuota,
                 registrationOpen,
                 attendanceOpen,
+                e.getAttendanceManualState(),
+                e.isRegistrationClosedEarly(),
                 myRegistrationStatus,
                 e.getStatus(),
                 e.getActivityType(),
