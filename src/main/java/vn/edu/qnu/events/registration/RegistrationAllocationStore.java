@@ -184,13 +184,32 @@ class RegistrationAllocationStore {
                 FROM registrations
                 WHERE event_id = :eventId
                   AND student_id = :studentId
-                ORDER BY created_at DESC, id DESC
+                ORDER BY CASE WHEN status IN ('REGISTERED', 'WAITING_LIST') THEN 0 ELSE 1 END ASC,
+                         created_at DESC,
+                         id DESC
                 LIMIT 1
                 """;
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("eventId", eventId, Types.OTHER)
                 .addValue("studentId", studentId, Types.OTHER);
         List<RegistrationRow> rows = jdbcTemplate.query(sql, params, this::mapRegistrationRow);
+        return rows.stream().findFirst();
+    }
+
+    Optional<String> findBlockingAttendanceStatus(UUID eventId, UUID studentId) {
+        String sql = """
+                SELECT status
+                FROM attendances
+                WHERE event_id = :eventId
+                  AND student_id = :studentId
+                  AND status IN ('ACCEPTED', 'PENDING')
+                ORDER BY CASE WHEN status = 'ACCEPTED' THEN 0 ELSE 1 END ASC
+                LIMIT 1
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("eventId", eventId, Types.OTHER)
+                .addValue("studentId", studentId, Types.OTHER);
+        List<String> rows = jdbcTemplate.query(sql, params, (rs, rowNum) -> rs.getString("status"));
         return rows.stream().findFirst();
     }
 
@@ -279,17 +298,21 @@ class RegistrationAllocationStore {
         );
     }
 
-    Optional<EventPoolRow> lockEventPoolById(UUID poolId) {
+    Optional<EventPoolRow> lockEventPoolById(UUID eventId, UUID poolId) {
         String sql = """
                 SELECT id, event_id, scope_type, scope_ref, capacity, used,
                        priority, allow_overflow, is_mandatory, reserved_until
                 FROM event_pools
                 WHERE id = :poolId
+                  AND event_id = :eventId
                 FOR UPDATE
                 """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("poolId", poolId, Types.OTHER)
+                .addValue("eventId", eventId, Types.OTHER);
         List<EventPoolRow> rows = jdbcTemplate.query(
                 sql,
-                new MapSqlParameterSource("poolId", poolId),
+                params,
                 this::mapEventPoolRow
         );
         return rows.stream().findFirst();

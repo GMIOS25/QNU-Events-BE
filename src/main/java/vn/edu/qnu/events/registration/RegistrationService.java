@@ -414,6 +414,12 @@ public class RegistrationService {
             throw new ApiException(ErrorCode.FORBIDDEN);
         }
 
+        EventPreconditionSnapshot eventSnapshot = allocationStore.findEventPreconditionSnapshot(eventId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        if (eventSnapshot.status() != EventStatus.PUBLISHED) {
+            throw new ApiException(ErrorCode.NOT_FOUND);
+        }
+
         if (normalizedKey != null) {
             Optional<UUID> cachedCancelId = idempotencyCache.get(Operation.CANCEL, eventId, studentId, normalizedKey);
             if (cachedCancelId.isPresent()) {
@@ -497,7 +503,6 @@ public class RegistrationService {
 
         RegistrationRow active = activeOpt.get();
         Instant now = Instant.now(clock);
-        Instant cutoff = event.startAt().minus(CANCELLATION_CUTOFF);
 
         if (active.status() == RegistrationStatus.WAITING_LIST) {
             if (allocationStore.markRegistrationCancelled(active.id(), RegistrationStatus.WAITING_LIST, now) != 1) {
@@ -514,6 +519,7 @@ public class RegistrationService {
             );
         }
 
+        Instant cutoff = event.startAt().minus(CANCELLATION_CUTOFF);
         if (!now.isBefore(cutoff)) {
             audits.add(new AuditEntry(
                     studentId,
@@ -531,13 +537,35 @@ public class RegistrationService {
             return CancelOutcome.rejected(new ApiException(ErrorCode.CANCELLATION_CUTOFF_PASSED), audits);
         }
 
+        Optional<String> blockingAttendance = allocationStore.findBlockingAttendanceStatus(eventId, studentId);
+        if (blockingAttendance.isPresent()) {
+            String attendanceStatus = blockingAttendance.get();
+            ErrorCode errorCode = "ACCEPTED".equals(attendanceStatus)
+                    ? ErrorCode.ALREADY_CHECKED_IN
+                    : ErrorCode.VERSION_CONFLICT;
+            audits.add(new AuditEntry(
+                    studentId,
+                    "STUDENT",
+                    cancelRejectedAudit(
+                            "REGISTRATION",
+                            active.id().toString(),
+                            eventId,
+                            errorCode.name(),
+                            active.poolId(),
+                            normalizedKey,
+                            Map.of("attendanceStatus", attendanceStatus)
+                    )
+            ));
+            return CancelOutcome.rejected(new ApiException(errorCode), audits);
+        }
+
         if (allocationStore.markRegistrationCancelled(active.id(), RegistrationStatus.REGISTERED, now) != 1) {
             throw new ApiException(ErrorCode.INTERNAL_ERROR);
         }
 
         EventPoolRow lockedPool = null;
         if (active.poolId() != null) {
-            lockedPool = allocationStore.lockEventPoolById(active.poolId())
+            lockedPool = allocationStore.lockEventPoolById(eventId, active.poolId())
                     .orElseThrow(() -> new ApiException(ErrorCode.INTERNAL_ERROR));
             if (allocationStore.decrementPoolUsed(lockedPool.id()) != 1) {
                 throw new ApiException(ErrorCode.INTERNAL_ERROR);
@@ -666,6 +694,9 @@ public class RegistrationService {
         if (candidateUser == null || candidateUser.getStatus() != UserStatus.ACTIVE) {
             return "USER_NOT_ACTIVE";
         }
+        if (candidateUser.getRoles() == null || !candidateUser.getRoles().contains("STUDENT")) {
+            return "ROLE_NOT_STUDENT";
+        }
         if (allocationStore.hasActiveRestriction(candidate.studentId(), now)) {
             return "STUDENT_PENALIZED";
         }
@@ -723,17 +754,28 @@ public class RegistrationService {
 
     private void recordAuditEntry(AuditEntry entry, String effectiveTraceId) {
         AuditPayload audit = entry.payload();
-        auditService.record(
-                entry.actorId(),
-                entry.actorRole(),
-                audit.action(),
-                audit.targetType(),
-                audit.targetId(),
-                audit.outcome(),
-                audit.reasonCode(),
-                audit.details(),
-                effectiveTraceId
-        );
+        try {
+            auditService.record(
+                    entry.actorId(),
+                    entry.actorRole(),
+                    audit.action(),
+                    audit.targetType(),
+                    audit.targetId(),
+                    audit.outcome(),
+                    audit.reasonCode(),
+                    audit.details(),
+                    effectiveTraceId
+            );
+        } catch (RuntimeException ex) {
+            log.error(
+                    "Không thể ghi audit sau khi giao dịch hủy đăng ký đã commit [action={}, targetType={}, targetId={}, traceId={}]: {}",
+                    audit.action(),
+                    audit.targetType(),
+                    audit.targetId(),
+                    effectiveTraceId,
+                    ex.getMessage()
+            );
+        }
     }
 
     private static AuditPayload cancelSuccessAudit(
