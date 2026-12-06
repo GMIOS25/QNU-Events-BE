@@ -21,10 +21,26 @@ final class AppealRows {
                    ap.category, ap.assigned_role, ap.status, ap.reason, ap.t0_anchor_at, ap.deadline_at,
                    ap.created_at, ap.decided_at, ap.decided_role, ap.decision_note,
                    su.student_code, su.full_name,
-                   EXISTS (SELECT 1 FROM appeals child WHERE child.parent_appeal_id = ap.id) AS has_child
+                   EXISTS (SELECT 1 FROM appeals child WHERE child.parent_appeal_id = ap.id) AS has_child,
+                   aev.id AS evidence_id,
+                   parent.reason AS parent_reason, parent.decision_note AS parent_decision_note,
+                   parent.decided_at AS parent_decided_at
             FROM appeals ap
             JOIN events e ON e.id = ap.event_id
             JOIN app_user su ON su.id = ap.student_id
+            LEFT JOIN LATERAL (
+                -- Minh chứng mới nhất còn bản online của SV cho sự kiện; nếu đơn gắn attendance thì lấy theo bản ghi đó.
+                -- Bỏ qua bản bị hệ thống ghi đè khi QR/GPS hợp lệ (giống lịch sử QE-58).
+                SELECT ev.id
+                FROM attendance_evidences ev
+                WHERE ev.event_id = ap.event_id AND ev.student_id = ap.student_id
+                  AND ev.deleted_at IS NULL
+                  AND (ev.rejection_reason IS NULL OR ev.rejection_reason <> 'SUPERSEDED_BY_ACCEPTED')
+                  AND (ap.attendance_id IS NULL OR ev.attendance_id = ap.attendance_id)
+                ORDER BY ev.created_at DESC, ev.id DESC
+                LIMIT 1
+            ) aev ON true
+            LEFT JOIN appeals parent ON parent.id = ap.parent_appeal_id
             """;
 
     static final String FROM_APPEAL = """
@@ -37,7 +53,8 @@ final class AppealRows {
     }
 
     /**
-     * @param includeStudent {@code true} chỉ cho người xử lý đơn (CVHT/Owner); sinh viên không nhận khối {@code student}.
+     * @param includeStudent {@code true} chỉ cho người xử lý đơn (CVHT/Owner): trả khối {@code student},
+     *                       {@code evidenceId} và tóm tắt Vòng 1; sinh viên không nhận các trường này.
      */
     static AppealDto map(ResultSet rs, Instant now, boolean includeStudent) throws SQLException {
         int round = rs.getInt("round");
@@ -58,9 +75,18 @@ final class AppealRows {
             canEscalate = !rs.getBoolean("has_child") && AppealDeadlines.isOpen(now, escalateDeadline);
         }
 
-        AppealDto.AppealStudent student = includeStudent
-                ? new AppealDto.AppealStudent(rs.getString("student_code"), rs.getString("full_name"))
-                : null;
+        AppealDto.AppealStudent student = null;
+        UUID evidenceId = null;
+        String parentReason = null;
+        String parentDecisionNote = null;
+        Instant parentDecidedAt = null;
+        if (includeStudent) {
+            student = new AppealDto.AppealStudent(rs.getString("student_code"), rs.getString("full_name"));
+            evidenceId = rs.getObject("evidence_id", UUID.class);
+            parentReason = rs.getString("parent_reason");
+            parentDecisionNote = rs.getString("parent_decision_note");
+            parentDecidedAt = toInstant(rs.getTimestamp("parent_decided_at"));
+        }
 
         return new AppealDto(
                 rs.getObject("id", UUID.class),
@@ -81,7 +107,11 @@ final class AppealRows {
                 rs.getString("decision_note"),
                 canEscalate,
                 escalateDeadline,
-                student
+                student,
+                evidenceId,
+                parentReason,
+                parentDecisionNote,
+                parentDecidedAt
         );
     }
 

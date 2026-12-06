@@ -183,6 +183,13 @@ interface AppealDto {
   escalateDeadlineAt?: string;      // min(decidedAt + 3 ngày, t0At + 30 ngày), kết thúc 23:59:59 GMT+7
   // Chỉ trả cho người xử lý (GET /advisor/appeals, GET /owner/appeals); không có email cá nhân:
   student?: { studentCode: string; fullName: string };
+  // Minh chứng mới nhất còn bản online của SV cho sự kiện (nếu đơn có attendanceId thì theo bản ghi đó;
+  // bỏ qua bản SUPERSEDED_BY_ACCEPTED). Dùng để mở GET /api/v1/review/evidences/{id}/file (A-EVD-01/03):
+  evidenceId?: string;
+  // Tóm tắt Vòng 1, chỉ có ở đơn Vòng 2 (Owner không thấy đơn Vòng 1 trong hàng chờ của mình):
+  parentReason?: string;            // Lý do SV nộp ở Vòng 1
+  parentDecisionNote?: string;      // Ghi chú CVHT khi từ chối Vòng 1
+  parentDecidedAt?: string;         // Thời điểm CVHT ra quyết định Vòng 1
 }
 ```
 
