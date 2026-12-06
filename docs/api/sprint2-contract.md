@@ -106,8 +106,40 @@ interface NotificationPageResponse {
 | `GET` | `/api/v1/review/evidences` | `CLASS_REPRESENTATIVE` | Query: `eventId?`, `status?`, `page`, `size` | `200 Page<EvidenceReviewItem>` | Lọc theo `bcs_class_assignment WHERE revoked_at IS NULL`. |
 | `GET` | `/api/v1/review/evidences/{id}/file` | `CLASS_REPRESENTATIVE` / `CVHT` / `EVENT_OWNER` / `STUDENT` *(chính chủ)* | — | `200` stream ảnh gốc (`image/jpeg`/`image/png`, `Content-Disposition: inline`) + `Cache-Control: private, no-store` | Không bao giờ trả public filesystem path hay URL công khai. Phạm vi xem theo `A-EVD-01`/`A-EVD-03`; ngoài phạm vi, không tồn tại, đã xóa hoặc mất tệp → `404` (`A-EVD-02`); `SYSTEM_ADMIN` → `403`. Người xử lý xem thì ghi audit `EVIDENCE_FILE_VIEWED` (`A-EVD-04`). |
 | `POST` | `/api/v1/review/evidences/{id}/approve` | `CLASS_REPRESENTATIVE` | `{ note?: string }` | `200 EvidenceReviewItem` (`ACCEPTED`) | Khóa đồng thời; đã duyệt/từ chối trả `409 VERSION_CONFLICT`. |
-| `POST` | `/api/v1/review/evidences/{id}/reject` | `CLASS_REPRESENTATIVE` | `{ reason: string }` | `200 EvidenceReviewItem` (`REJECTED`) | `reason` bắt buộc; ghi `reviewed_at` làm mốc `T0` cho Appeal. |
+| `POST` | `/api/v1/review/evidences/{id}/reject` | `CLASS_REPRESENTATIVE` | `{ reason: string }` | `200 EvidenceReviewItem` (`REJECTED`) | `reason` bắt buộc (`1–255` ký tự); ghi `reviewed_at` làm mốc `T0` cho Appeal. |
 | `POST` | `/api/v1/events/{id}/attendance/offline-sync` | `STUDENT` | Batch item (`multipart` hoặc JSON + ref file): `{ items: [{ clientAttemptId, payloadSha256, method: "OFFLINE_QR"\|"OFFLINE_GPS"\|"EVIDENCE", capturedAt, token?, latitude?, longitude?, accuracyMeters? }] }` + `Idempotency-Key` | `200 { results: [{ clientAttemptId, outcome, attendanceStatus, reasonCode?, isOfflineLateSync }] }` | **Đường dẫn duy nhất** cho Sprint 3 Offline Sync. Quá `attendanceCloseAt + 24h` trả `422 OFFLINE_SYNC_WINDOW_EXPIRED`. Kiểm tra HMAC QR + Haversine hoàn toàn trên server. |
+
+### `EvidenceReviewItem` (`QE-43`, `A-QE43-01`)
+
+```typescript
+interface EvidenceReviewItem {
+  id: string;                        // attendance_evidences.id
+  attendanceId: string;              // attendances.id
+  eventId: string;
+  eventTitle: string;
+  studentId: string;
+  studentCode: string | null;
+  studentFullName: string;
+  classId: string | null;
+  classCode: string | null;
+  className: string | null;
+  submittedById: string;
+  submittedByStudentCode: string | null;
+  submittedByFullName: string;
+  isProxy: boolean;
+  method: "EVIDENCE" | "PROXY_EVIDENCE";
+  status: "PENDING" | "ACCEPTED" | "REJECTED";
+  mimeType: string;
+  fileSizeBytes: number;
+  submittedAt: string;
+  reviewedById: string | null;
+  reviewedByFullName: string | null;
+  reviewedAt: string | null;         // Mốc T0 cho Appeal khi REJECTED
+  rejectionReason: string | null;
+}
+```
+
+> Không bao giờ trả `storageKey`, đường dẫn filesystem, URL công khai hay email cá nhân trong `EvidenceReviewItem`. Ảnh gốc phục vụ riêng qua `GET /api/v1/review/evidences/{id}/file` (`QE-24`).
 
 ---
 
@@ -152,6 +184,13 @@ interface AppealDto {
   escalateDeadlineAt?: string;      // min(decidedAt + 3 ngày, t0At + 30 ngày), kết thúc 23:59:59 GMT+7
   // Chỉ trả cho người xử lý (GET /advisor/appeals, GET /owner/appeals); không có email cá nhân:
   student?: { studentCode: string; fullName: string };
+  // Minh chứng mới nhất còn bản online của SV cho sự kiện (nếu đơn có attendanceId thì theo bản ghi đó;
+  // bỏ qua bản SUPERSEDED_BY_ACCEPTED). Dùng để mở GET /api/v1/review/evidences/{id}/file (A-EVD-01/03):
+  evidenceId?: string;
+  // Tóm tắt Vòng 1, chỉ có ở đơn Vòng 2 (Owner không thấy đơn Vòng 1 trong hàng chờ của mình):
+  parentReason?: string;            // Lý do SV nộp ở Vòng 1
+  parentDecisionNote?: string;      // Ghi chú CVHT khi từ chối Vòng 1
+  parentDecidedAt?: string;         // Thời điểm CVHT ra quyết định Vòng 1
 }
 ```
 
@@ -161,7 +200,7 @@ interface AppealDto {
 
 | `category` | Điều kiện (server kiểm tra) | `T0` |
 |---|---|---|
-| `EVIDENCE_REJECTED` | Có minh chứng bị BCS từ chối; `attendanceId` **bắt buộc** và phải thuộc đúng SV + sự kiện | `reviewed_at` của minh chứng |
+| `EVIDENCE_REJECTED` | Có minh chứng bị BCS từ chối; `attendanceId` **bắt buộc** và phải thuộc đúng SV + sự kiện (FE lấy từ `HistoryItem.attendanceId` khi `evidenceStatus = "REJECTED"`) | `reviewed_at` của minh chứng |
 | `ATTENDANCE_MISSING`, `GPS_OR_QR_ERROR`, `OTHER` | Đăng ký `REGISTERED` hoặc `NO_SHOW` (job No-show chạy sau mốc `MAX(attendanceCloseAt + 24h, COALESCE(evidenceDeadline, attendanceCloseAt))`, có thể rơi vào trong cửa sổ 5 ngày); `now > attendanceCloseAt`; chưa có điểm danh `ACCEPTED` | `attendanceCloseAt` |
 | `NO_SHOW_WAIVER` | Đăng ký ở trạng thái `NO_SHOW` | `events.noshow_processed_at` (thời điểm job chốt `NO_SHOW`; `NULL` → `409 APPEAL_NOT_ELIGIBLE`) |
 

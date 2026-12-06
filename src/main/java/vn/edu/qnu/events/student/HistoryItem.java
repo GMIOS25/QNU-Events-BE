@@ -12,6 +12,9 @@ import java.util.UUID;
  * vắng mặt trong JSON khi sinh viên chưa nộp minh chứng / chưa khiếu nại.
  *
  * @param attendanceStatus {@code NOT_CHECKED_IN | PENDING | ACCEPTED | REJECTED}
+ * @param attendanceId bản ghi điểm danh gắn với minh chứng mới nhất; không có minh chứng thì là bản ghi điểm danh
+ *                     đang hiển thị; vắng mặt khi chưa điểm danh. FE gửi giá trị này làm {@code attendanceId}
+ *                     khi nộp khiếu nại {@code EVIDENCE_REJECTED}.
  * @param evidenceStatus {@code PENDING | ACCEPTED | REJECTED} của minh chứng mới nhất
  * @param evidenceRejectionReason lý do BCS từ chối, chỉ có khi {@code evidenceStatus = REJECTED}
  * @param appealStatus {@code PENDING | ACCEPTED | REJECTED | EXPIRED} của đơn khiếu nại mới nhất
@@ -25,6 +28,8 @@ public record HistoryItem(
         String registrationStatus,
         Instant registeredAt,
         String attendanceStatus,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        UUID attendanceId,
         @JsonInclude(JsonInclude.Include.NON_NULL)
         Instant attendanceAt,
         String method,

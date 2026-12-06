@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -40,6 +41,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -657,5 +659,81 @@ class HistoryIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content", hasSize(1)))
                 .andExpect(jsonPath("$.content[0].title").value("Sự kiện nửa đêm 01/02"));
+    }
+
+    // ------------------------------------------------------------------ attendanceId (QE-58 / QE-156)
+
+    @Test
+    @DisplayName("21. attendanceId: vắng mặt khi NOT_CHECKED_IN; QR ACCEPTED -> id bản ghi điểm danh")
+    void attendanceIdFollowsDisplayedAttendance() throws Exception {
+        Instant now = Instant.now();
+        Event notChecked = createEventWithCustom("Sự kiện chưa điểm danh", 10, "Hội thảo khoa học",
+                now.plus(3, ChronoUnit.DAYS));
+        Event checked = createEventWithCustom("Sự kiện đã điểm danh QR", 10, "Hội thảo khoa học",
+                now.plus(2, ChronoUnit.DAYS));
+        saveRegistration(notChecked.getId(), student1Id, RegistrationStatus.REGISTERED, now.minus(1, ChronoUnit.DAYS));
+        saveRegistration(checked.getId(), student1Id, RegistrationStatus.REGISTERED, now.minus(1, ChronoUnit.DAYS));
+        UUID attendanceId = saveAttendance(checked.getId(), student1Id, "DYNAMIC_QR", "ACCEPTED", now);
+
+        mockMvc.perform(get("/api/v1/me/history?attendanceStatus=NOT_CHECKED_IN")
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].eventId").value(notChecked.getId().toString()))
+                .andExpect(jsonPath("$.content[0].attendanceId").doesNotExist());
+
+        mockMvc.perform(get("/api/v1/me/history?attendanceStatus=ACCEPTED")
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].attendanceId").value(attendanceId.toString()));
+    }
+
+    @Test
+    @DisplayName("22. attendanceId lấy theo minh chứng: minh chứng bị từ chối ở bản ghi A, bản ghi B mới hơn không có minh chứng -> trả A")
+    void attendanceIdComesFromEvidenceWhenPresent() throws Exception {
+        Event event = createEvent("Sự kiện minh chứng và bản ghi mới hơn", 10);
+        Instant now = Instant.now();
+        saveRegistration(event.getId(), student1Id, RegistrationStatus.REGISTERED, now.minus(1, ChronoUnit.DAYS));
+        UUID withEvidence = saveAttendance(event.getId(), student1Id, "EVIDENCE", "REJECTED", now.minus(3, ChronoUnit.HOURS));
+        saveEvidence(withEvidence, event.getId(), student1Id, now.minus(3, ChronoUnit.HOURS), now.minus(2, ChronoUnit.HOURS),
+                "Ảnh mờ");
+        UUID newer = saveAttendance(event.getId(), student1Id, "GPS", "PENDING", now.minus(1, ChronoUnit.HOURS));
+
+        mockMvc.perform(get("/api/v1/me/history")
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                // attendanceStatus vẫn theo bản ghi mới nhất (B), attendanceId theo minh chứng (A)
+                .andExpect(jsonPath("$.content[0].attendanceStatus").value("PENDING"))
+                .andExpect(jsonPath("$.content[0].evidenceStatus").value("REJECTED"))
+                .andExpect(jsonPath("$.content[0].attendanceId").value(withEvidence.toString()))
+                .andExpect(jsonPath("$.content[0].attendanceId").value(not(newer.toString())));
+    }
+
+    @Test
+    @DisplayName("23. Luồng FE: lấy attendanceId từ lịch sử để nộp khiếu nại EVIDENCE_REJECTED -> 201")
+    void attendanceIdFromHistoryIsAcceptedByAppealSubmission() throws Exception {
+        Event event = createEvent("Sự kiện khiếu nại minh chứng", 10);
+        Instant now = Instant.now();
+        saveRegistration(event.getId(), student1Id, RegistrationStatus.REGISTERED, now.minus(1, ChronoUnit.DAYS));
+        UUID attendanceId = saveAttendance(event.getId(), student1Id, "EVIDENCE", "REJECTED", now.minus(2, ChronoUnit.HOURS));
+        saveEvidence(attendanceId, event.getId(), student1Id, now.minus(2, ChronoUnit.HOURS), now.minus(1, ChronoUnit.HOURS),
+                "Ảnh không rõ mặt");
+
+        String history = mockMvc.perform(get("/api/v1/me/history")
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String fromHistory = JsonPath.read(history, "$.content[0].attendanceId");
+
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/appeals")
+                        .header("Authorization", "Bearer " + student1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"category\":\"EVIDENCE_REJECTED\",\"attendanceId\":\"" + fromHistory
+                                + "\",\"reason\":\"Ảnh có rõ mặt, nhờ thầy cô xem lại.\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.attendanceId").value(attendanceId.toString()))
+                .andExpect(jsonPath("$.category").value("EVIDENCE_REJECTED"));
     }
 }

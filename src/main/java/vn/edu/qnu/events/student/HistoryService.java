@@ -65,7 +65,7 @@ public class HistoryService {
             ) a ON true
             LEFT JOIN LATERAL (
                 -- Minh chứng mới nhất; bỏ qua bản bị hệ thống ghi đè khi QR/GPS hợp lệ (SUPERSEDED_BY_ACCEPTED)
-                SELECT ev.id, ev.reviewed_at, ev.rejection_reason
+                SELECT ev.id, ev.attendance_id, ev.reviewed_at, ev.rejection_reason
                 FROM attendance_evidences ev
                 WHERE ev.event_id = r.event_id AND ev.student_id = r.student_id
                   AND (ev.rejection_reason IS NULL OR ev.rejection_reason <> 'SUPERSEDED_BY_ACCEPTED')
@@ -143,6 +143,9 @@ public class HistoryService {
                 r.created_at AS registered_at,
                 COALESCE(a.status, 'NOT_CHECKED_IN') AS attendance_status,
                 a.recorded_at AS attendance_at,
+                -- Bản ghi điểm danh của minh chứng đang hiển thị (dùng khi khiếu nại EVIDENCE_REJECTED);
+                -- không có minh chứng thì là bản ghi điểm danh đang hiển thị.
+                COALESCE(ev.attendance_id, a.id) AS attendance_id,
                 COALESCE(a.method, e.attendance_method) AS method,
                 e.activity_type AS activity_type,
                 e.activity_points AS activity_points,
@@ -179,6 +182,7 @@ public class HistoryService {
                     rs.getString("registration_status"),
                     registeredAtTs != null ? registeredAtTs.toInstant() : null,
                     rs.getString("attendance_status"),
+                    rs.getObject("attendance_id", UUID.class),
                     attendanceAtTs != null ? attendanceAtTs.toInstant() : null,
                     rs.getString("method"),
                     rs.getString("activity_type"),
