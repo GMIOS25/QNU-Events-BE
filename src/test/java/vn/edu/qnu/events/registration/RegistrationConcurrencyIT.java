@@ -1353,4 +1353,236 @@ class RegistrationConcurrencyIT {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("REGISTRATION_CLOSED"));
     }
+
+    @Test
+    @DisplayName("C2.5: 2 hủy đồng thời skip chuỗi ứng viên không hợp lệ (PENALIZED, LOCKED, OUT_OF_POOL_SCOPE) và đôn đúng W3 & W5 theo FIFO")
+    void c2_concurrentCancelsSkipIneligibleWaitlistHeadsAndPromoteNextValidFifo() throws Exception {
+        Event event = createPublishedEvent("C2 Concurrent Skip Ineligible", 2, Set.of(k49Class1Id, k49Class2Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 2, 1, false, true, null);
+
+        List<StudentIdentity> holders = createStudents("c2_sk_h", k49Class1Id, 2);
+        List<StudentIdentity> waiters = createStudents("c2_sk_w", k49Class1Id, 5);
+
+        for (StudentIdentity h : holders) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + h.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("REGISTERED"));
+        }
+        for (int i = 0; i < waiters.size(); i++) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + waiters.get(i).token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                    .andExpect(jsonPath("$.waitOrder").value(i + 1));
+        }
+
+        StudentIdentity w1Penalized = waiters.get(0);
+        StudentIdentity w2Locked = waiters.get(1);
+        StudentIdentity w3Valid = waiters.get(2);
+        StudentIdentity w4OutOfPool = waiters.get(3);
+        StudentIdentity w5Valid = waiters.get(4);
+
+        jdbcTemplate.update("""
+                        INSERT INTO student_restrictions (id, student_id, source_event_id, banned_until)
+                        VALUES (:id, :studentId, :eventId, :bannedUntil)
+                        """,
+                new MapSqlParameterSource()
+                        .addValue("id", UUID.randomUUID(), Types.OTHER)
+                        .addValue("studentId", w1Penalized.userId(), Types.OTHER)
+                        .addValue("eventId", event.getId(), Types.OTHER)
+                        .addValue("bannedUntil", Timestamp.from(Instant.now().plus(3, ChronoUnit.DAYS)), Types.TIMESTAMP)
+        );
+        jdbcTemplate.update(
+                "UPDATE app_user SET status = 'LOCKED' WHERE id = :id",
+                new MapSqlParameterSource("id", w2Locked.userId())
+        );
+        jdbcTemplate.update(
+                "UPDATE app_user SET class_id = :newClassId WHERE id = :id",
+                new MapSqlParameterSource()
+                        .addValue("newClassId", k49Class2Id, Types.OTHER)
+                        .addValue("id", w4OutOfPool.userId(), Types.OTHER)
+        );
+
+        List<CancelAttemptOutcome> cancelOutcomes = runConcurrentCancels(event.getId(), holders, null, 2);
+        assertThat(cancelOutcomes).hasSize(2);
+        assertThat(cancelOutcomes).allSatisfy(o -> {
+            assertThat(o.httpStatus()).isEqualTo(200);
+            assertThat(o.status()).isEqualTo("CANCELLED");
+            assertThat(o.errorCode()).isNull();
+        });
+
+        // W3 & W5 promoted distinctly; W1, W2 (LOCKED, checked via DB), and W4 stay WAITING_LIST
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + w3Valid.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.poolId").value(p1.toString()))
+                .andExpect(jsonPath("$.waitOrder").doesNotExist());
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + w5Valid.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.poolId").value(p1.toString()))
+                .andExpect(jsonPath("$.waitOrder").doesNotExist());
+
+        for (StudentIdentity skippedStudent : List.of(w1Penalized, w2Locked, w4OutOfPool)) {
+            String dbStatus = jdbcTemplate.queryForObject("""
+                            SELECT status
+                            FROM registrations
+                            WHERE event_id = :eventId
+                              AND student_id = :studentId
+                              AND status <> 'CANCELLED'
+                            """,
+                    new MapSqlParameterSource()
+                            .addValue("eventId", event.getId(), Types.OTHER)
+                            .addValue("studentId", skippedStudent.userId(), Types.OTHER),
+                    String.class
+            );
+            assertThat(dbStatus).isEqualTo("WAITING_LIST");
+        }
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(2);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(2);
+        assertThat(queryRegistrationCountByStatusAndPool(event.getId(), "REGISTERED", p1)).isEqualTo(2);
+
+        List<Map<String, Object>> skippedAudits = querySkippedAudits(event.getId());
+        assertThat(skippedAudits).isNotEmpty();
+        assertThat(skippedAudits).allSatisfy(row -> {
+            assertThat(row.get("actor_id")).isNull();
+            assertThat(row.get("actor_role")).isEqualTo("SYSTEM");
+            assertThat(row.get("outcome")).isEqualTo("REJECTED");
+        });
+        Set<String> distinctSkipPairs = skippedAudits.stream()
+                .map(r -> r.get("candidate_student_id") + ":" + r.get("reason_code"))
+                .collect(java.util.stream.Collectors.toSet());
+        assertThat(distinctSkipPairs).containsExactlyInAnyOrder(
+                w1Penalized.userId() + ":STUDENT_PENALIZED",
+                w2Locked.userId() + ":USER_NOT_ACTIVE",
+                w4OutOfPool.userId() + ":OUT_OF_POOL_SCOPE"
+        );
+
+        List<Map<String, Object>> promotedAudits = queryPromotedAudits(event.getId());
+        assertThat(promotedAudits).hasSize(2);
+        assertThat(promotedAudits)
+                .extracting(r -> String.valueOf(r.get("promoted_student_id")))
+                .containsExactlyInAnyOrder(w3Valid.userId().toString(), w5Valid.userId().toString());
+
+        drainOutbox();
+
+        List<Map<String, Object>> outboxRows = queryNotifyWaitlistOutboxRows(event.getId());
+        assertThat(outboxRows).hasSize(2);
+        assertThat(outboxRows).allSatisfy(row -> assertThat(row.get("status")).isEqualTo("PROCESSED"));
+        assertThat(outboxRows)
+                .extracting(r -> String.valueOf(r.get("user_id")))
+                .containsExactlyInAnyOrder(w3Valid.userId().toString(), w5Valid.userId().toString());
+
+        List<Map<String, Object>> notifications = queryWaitlistNotifications(event.getId());
+        assertThat(notifications)
+                .extracting(r -> String.valueOf(r.get("user_id")))
+                .containsExactlyInAnyOrder(w3Valid.userId().toString(), w5Valid.userId().toString());
+    }
+
+    @Test
+    @DisplayName("C2.6: Hủy đồng thời đa pool P1/P2 -> hoàn suất & đôn FIFO cô lập theo đúng pool_id, không rò rỉ chéo pool")
+    void c2_concurrentCancelsAcrossDistinctPoolsRefundAndPromoteWithinExactPool() throws Exception {
+        Event event = createPublishedEvent("C2 Multi-Pool Isolation", 4, Set.of(k49Class1Id, k49Class2Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 2, 1, false, true, null);
+        UUID p2 = insertPool(event.getId(), "LOP", "K49CNTT2", 2, 2, false, true, null);
+
+        List<StudentIdentity> p1Holders = createStudents("c2_mp1h", k49Class1Id, 2);
+        List<StudentIdentity> p1Waiters = createStudents("c2_mp1w", k49Class1Id, 3);
+        List<StudentIdentity> p2Holders = createStudents("c2_mp2h", k49Class2Id, 2);
+        List<StudentIdentity> p2Waiters = createStudents("c2_mp2w", k49Class2Id, 3);
+
+        for (StudentIdentity s : p1Holders) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + s.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("REGISTERED"))
+                    .andExpect(jsonPath("$.poolId").value(p1.toString()));
+        }
+        for (StudentIdentity s : p2Holders) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + s.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("REGISTERED"))
+                    .andExpect(jsonPath("$.poolId").value(p2.toString()));
+        }
+        for (StudentIdentity s : p1Waiters) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + s.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                    .andExpect(jsonPath("$.poolId").value(p1.toString()));
+        }
+        for (StudentIdentity s : p2Waiters) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + s.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                    .andExpect(jsonPath("$.poolId").value(p2.toString()));
+        }
+
+        List<StudentIdentity> interleavedHolders = List.of(
+                p1Holders.get(0), p2Holders.get(0), p1Holders.get(1), p2Holders.get(1)
+        );
+        List<CancelAttemptOutcome> cancelOutcomes = runConcurrentCancels(event.getId(), interleavedHolders, null, 4);
+        assertThat(cancelOutcomes).hasSize(4);
+        assertThat(cancelOutcomes).allSatisfy(o -> {
+            assertThat(o.httpStatus()).isEqualTo(200);
+            assertThat(o.status()).isEqualTo("CANCELLED");
+            assertThat(o.errorCode()).isNull();
+        });
+
+        for (StudentIdentity promotedP1 : List.of(p1Waiters.get(0), p1Waiters.get(1))) {
+            mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                            .header("Authorization", "Bearer " + promotedP1.token()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("REGISTERED"))
+                    .andExpect(jsonPath("$.poolId").value(p1.toString()))
+                    .andExpect(jsonPath("$.waitOrder").doesNotExist());
+        }
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + p1Waiters.get(2).token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.poolId").value(p1.toString()))
+                .andExpect(jsonPath("$.waitPosition").value(1));
+
+        for (StudentIdentity promotedP2 : List.of(p2Waiters.get(0), p2Waiters.get(1))) {
+            mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                            .header("Authorization", "Bearer " + promotedP2.token()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("REGISTERED"))
+                    .andExpect(jsonPath("$.poolId").value(p2.toString()))
+                    .andExpect(jsonPath("$.waitOrder").doesNotExist());
+        }
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + p2Waiters.get(2).token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.poolId").value(p2.toString()))
+                .andExpect(jsonPath("$.waitPosition").value(1));
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(2);
+        assertThat(queryPoolUsed(p2)).isEqualTo(2);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(4);
+        assertThat(queryRegistrationCountByStatusAndPool(event.getId(), "REGISTERED", p1)).isEqualTo(2);
+        assertThat(queryRegistrationCountByStatusAndPool(event.getId(), "REGISTERED", p2)).isEqualTo(2);
+
+        drainOutbox();
+
+        List<Map<String, Object>> outboxRows = queryNotifyWaitlistOutboxRows(event.getId());
+        assertThat(outboxRows).hasSize(4);
+        assertThat(outboxRows).allSatisfy(row -> assertThat(row.get("status")).isEqualTo("PROCESSED"));
+        assertThat(outboxRows)
+                .extracting(r -> r.get("user_id") + ":" + r.get("pool_id"))
+                .containsExactlyInAnyOrder(
+                        p1Waiters.get(0).userId() + ":" + p1,
+                        p1Waiters.get(1).userId() + ":" + p1,
+                        p2Waiters.get(0).userId() + ":" + p2,
+                        p2Waiters.get(1).userId() + ":" + p2
+                );
+    }
 }
