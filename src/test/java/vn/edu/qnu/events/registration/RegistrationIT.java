@@ -10,7 +10,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -23,6 +27,8 @@ import vn.edu.qnu.events.auth.AuthSession;
 import vn.edu.qnu.events.auth.AuthSessionRepository;
 import vn.edu.qnu.events.auth.JwtService;
 import vn.edu.qnu.events.auth.LoginRequest;
+import vn.edu.qnu.events.common.ApiException;
+import vn.edu.qnu.events.common.ErrorCode;
 import vn.edu.qnu.events.event.AttendanceMethod;
 import vn.edu.qnu.events.event.Event;
 import vn.edu.qnu.events.event.EventRepository;
@@ -46,6 +52,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -92,6 +99,9 @@ class RegistrationIT {
 
     @Autowired
     private RegistrationIdempotencyCache idempotencyCache;
+
+    @Autowired
+    private RegistrationService registrationService;
 
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
@@ -939,7 +949,9 @@ class RegistrationIT {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("EVENT_NOT_PUBLISHED"));
 
-        // Khôi phục PUBLISHED nhưng khóa tài khoản SV khi cache còn nóng -> 403 FORBIDDEN
+        // Khôi phục PUBLISHED nhưng khóa tài khoản SV khi cache còn nóng:
+        // - HTTP Bearer bị SessionJwtValidator chặn sớm -> 401 SESSION_REVOKED
+        // - Gọi trực tiếp RegistrationService (bỏ qua JWT filter) -> 403 FORBIDDEN + REGISTRATION_REJECTED audit
         jdbcTemplate.update(
                 "UPDATE events SET status = 'PUBLISHED' WHERE id = :id",
                 new MapSqlParameterSource().addValue("id", event.getId(), Types.OTHER)
@@ -951,7 +963,39 @@ class RegistrationIT {
         mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
                         .header("Authorization", "Bearer " + student.token())
                         .header("Idempotency-Key", key))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("SESSION_REVOKED"));
+
+        String traceLocked = "req-warm-locked-" + UUID.randomUUID().toString().substring(0, 8);
+        Jwt lockedJwt = Jwt.withTokenValue("locked-test-tok")
+                .header("alg", "HS256")
+                .subject(student.userId().toString())
+                .claim("sid", UUID.randomUUID().toString())
+                .claim("roles", List.of("STUDENT"))
+                .claim("classId", k49Class1Id.toString())
+                .build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
+                        lockedJwt,
+                        null,
+                        List.of(new SimpleGrantedAuthority("ROLE_STUDENT"))
+                )
+        );
+        try {
+            assertThatThrownBy(() -> registrationService.register(event.getId(), key, traceLocked))
+                    .isInstanceOf(ApiException.class)
+                    .extracting(e -> ((ApiException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.FORBIDDEN);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+
+        List<AuditLog> lockedAuditLogs = auditLogRepository.findAll().stream()
+                .filter(l -> traceLocked.equals(l.getRequestId()))
+                .toList();
+        assertThat(lockedAuditLogs).hasSize(1);
+        assertThat(lockedAuditLogs.get(0).getAction()).isEqualTo("REGISTRATION_REJECTED");
+        assertThat(lockedAuditLogs.get(0).getOutcome()).isEqualTo("REJECTED");
+        assertThat(lockedAuditLogs.get(0).getReasonCode()).isEqualTo("FORBIDDEN");
     }
 }
