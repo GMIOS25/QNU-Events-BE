@@ -577,6 +577,35 @@ class StudentFileParserTest {
                 .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ErrorCode.VALIDATION_FAILED));
     }
 
+    @Test
+    @DisplayName("XLSX: Overload parse(file, preferredSheetNames) chọn đúng sheet chỉ định và fallback sheet đầu tiên")
+    void parseXlsxSelectsPreferredSheetOrFallsBackToFirst() throws IOException {
+        byte[] bytes = buildWorkbookBytes(wb -> {
+            Sheet summary = wb.createSheet("Summary");
+            createRow(summary, 0, "Note");
+            createRow(summary, 1, "Skip me");
+
+            Sheet depts = wb.createSheet("khoa");
+            createRow(depts, 0, "DepartmentCode", "DepartmentName");
+            createRow(depts, 1, "000", "Trường Đại học Quy Nhơn");
+        });
+
+        ParsedTable preferred = parser.parse(
+                xlsxFile("departments.xlsx", bytes),
+                CatalogEntityType.DEPARTMENT.getPreferredSheetNames()
+        );
+        assertThat(preferred.headers()).containsExactly("DepartmentCode", "DepartmentName");
+        assertThat(preferred.rows()).hasSize(1);
+        assertThat(preferred.rows().getFirst().rawValues()).containsExactly("000", "Trường Đại học Quy Nhơn");
+
+        ParsedTable fallback = parser.parse(
+                xlsxFile("departments.xlsx", bytes),
+                List.of("NonExistentSheet")
+        );
+        assertThat(fallback.headers()).containsExactly("Note");
+        assertThat(fallback.rows().getFirst().rawValues()).containsExactly("Skip me");
+    }
+
     private static MockMultipartFile csvFile(String filename, byte[] bytes) {
         return new MockMultipartFile("file", filename, "text/csv", bytes);
     }
