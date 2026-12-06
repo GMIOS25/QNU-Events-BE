@@ -10,14 +10,13 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * Preloaded lookup snapshot of classes, specializations, intake programs, and existing student accounts
+ * Preloaded lookup snapshot of classes, intake programs, and existing student accounts
  * used by {@link StudentRowValidator} to validate import batches without N+1 queries.
  */
 public record ImportReferenceData(
         Map<UUID, ClassRef> classesById,
         Map<String, ClassRef> classesByNormalizedCode,
         Map<String, ClassRef> classesByNormalizedName,
-        Map<UUID, SpecRef> specializationsById,
         Set<IntakeProgramKey> intakeProgramKeys,
         Map<String, ExistingStudentRef> existingByStudentCode,
         Map<String, ExistingLoginRef> existingByLoginId,
@@ -29,7 +28,6 @@ public record ImportReferenceData(
         classesById = classesById != null ? Collections.unmodifiableMap(classesById) : Map.of();
         classesByNormalizedCode = classesByNormalizedCode != null ? Collections.unmodifiableMap(classesByNormalizedCode) : Map.of();
         classesByNormalizedName = classesByNormalizedName != null ? Collections.unmodifiableMap(classesByNormalizedName) : Map.of();
-        specializationsById = specializationsById != null ? Collections.unmodifiableMap(specializationsById) : Map.of();
         intakeProgramKeys = intakeProgramKeys != null ? Collections.unmodifiableSet(intakeProgramKeys) : Set.of();
         existingByStudentCode = existingByStudentCode != null ? Collections.unmodifiableMap(existingByStudentCode) : Map.of();
         existingByLoginId = existingByLoginId != null ? Collections.unmodifiableMap(existingByLoginId) : Map.of();
@@ -63,14 +61,6 @@ public record ImportReferenceData(
             UUID specializationId,
             String specializationCode,
             String parentSpecializationCode
-    ) {
-    }
-
-    public record SpecRef(
-            UUID id,
-            String code,
-            UUID parentId,
-            String parentCode
     ) {
     }
 

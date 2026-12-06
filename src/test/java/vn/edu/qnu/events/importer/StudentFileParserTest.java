@@ -1,5 +1,6 @@
 package vn.edu.qnu.events.importer;
 
+import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.CellType;
@@ -150,6 +151,26 @@ class StudentFileParserTest {
                 .isEqualTo(ImportErrorCode.FILE_MALFORMED_CSV);
 
         assertThatThrownBy(() -> parser.parse(csvFile("trailing-quote.csv", trailingAfterQuote.getBytes(StandardCharsets.UTF_8))))
+                .isInstanceOf(ImportFileException.class)
+                .extracting(ex -> ((ImportFileException) ex).getErrorCode())
+                .isEqualTo(ImportErrorCode.FILE_MALFORMED_CSV);
+    }
+
+    @Test
+    @DisplayName("CSV: Từ chối dòng lệch số cột so với header theo chuẩn RFC 4180 với FILE_MALFORMED_CSV")
+    void parseCsvRejectsRaggedColumnCounts() {
+        String fewerColumns = "StudentID,StudentName,ClassStudentName\n"
+                + "4651050001,Võ Hoài An,CNTT 46E\n"
+                + "4651050002,Nguyễn Văn Bình\n";
+        String extraColumns = "StudentID,StudentName,ClassStudentName\n"
+                + "4651050001,Võ Hoài An,CNTT 46E,ExtraCol\n";
+
+        assertThatThrownBy(() -> parser.parse(csvFile("fewer-cols.csv", fewerColumns.getBytes(StandardCharsets.UTF_8))))
+                .isInstanceOf(ImportFileException.class)
+                .extracting(ex -> ((ImportFileException) ex).getErrorCode())
+                .isEqualTo(ImportErrorCode.FILE_MALFORMED_CSV);
+
+        assertThatThrownBy(() -> parser.parse(csvFile("extra-cols.csv", extraColumns.getBytes(StandardCharsets.UTF_8))))
                 .isInstanceOf(ImportFileException.class)
                 .extracting(ex -> ((ImportFileException) ex).getErrorCode())
                 .isEqualTo(ImportErrorCode.FILE_MALFORMED_CSV);
@@ -431,6 +452,35 @@ class StudentFileParserTest {
                 .isInstanceOf(ImportFileException.class)
                 .extracting(ex -> ((ImportFileException) ex).getErrorCode())
                 .isEqualTo(ImportErrorCode.FILE_EMPTY);
+    }
+
+    @Test
+    @DisplayName("XLSX: Cấu hình ZipSecureFile.setMaxEntrySize(64MB) và từ chối entry giải nén vượt ngưỡng (Zip Bomb)")
+    void parseXlsxEnforcesZipBombMaxEntrySize() throws IOException {
+        assertThat(ZipSecureFile.getMaxEntrySize())
+                .isEqualTo(StudentFileParser.MAX_XLSX_UNCOMPRESSED_ENTRY_SIZE_BYTES);
+
+        ByteArrayOutputStream zipBombOut = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(zipBombOut)) {
+            zos.putNextEntry(new ZipEntry("xl/worksheets/sheet1.xml"));
+            byte[] block = new byte[64 * 1024];
+            Arrays.fill(block, (byte) ' ');
+            long totalToWrite = StudentFileParser.MAX_XLSX_UNCOMPRESSED_ENTRY_SIZE_BYTES + 65_536L;
+            long written = 0;
+            while (written < totalToWrite) {
+                int len = (int) Math.min(block.length, totalToWrite - written);
+                zos.write(block, 0, len);
+                written += len;
+            }
+            zos.closeEntry();
+        }
+        byte[] bombBytes = zipBombOut.toByteArray();
+        assertThat(bombBytes.length).isLessThan((int) StudentFileParser.MAX_FILE_SIZE_BYTES);
+
+        assertThatThrownBy(() -> parser.parse(xlsxFile("zip-bomb.xlsx", bombBytes)))
+                .isInstanceOf(ImportFileException.class)
+                .extracting(ex -> ((ImportFileException) ex).getErrorCode())
+                .isEqualTo(ImportErrorCode.FILE_CORRUPTED);
     }
 
     @Test

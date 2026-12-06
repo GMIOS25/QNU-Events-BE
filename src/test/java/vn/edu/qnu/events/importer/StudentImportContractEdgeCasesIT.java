@@ -102,11 +102,12 @@ class StudentImportContractEdgeCasesIT {
             "0151050001", "0151050002", "0251050001", "0251050002", "0251050003",
             "4651050201", "4651050202", "4651050203", "4651050204", "4651050205", "4651050206", "4651050207",
             "4651050211", "4651050212",
+            "4651050221", "4651050222", "4651050223", "4651050224", "4651050225", "4651050226", "4651050227",
             "4651050034", "0151050099", "4651050301", "4651050302", "4651050303", "4651050304",
             "4651050305", "4651050306", "4651050307", "4651050308", "4651050309", "4651050310",
             "4651050401",
             "4651050701", "4651050702", "4651050703", "4651050704", "4651050705",
-            "4651050706", "4651050707", "4651059999",
+            "4651050706", "4651050707", "4651050708", "4651059999",
             "4651050801", "4651190001", "4651050802", "4651050803", "4651050804",
             "4651050810", "4651050811"
     );
@@ -434,6 +435,52 @@ class StudentImportContractEdgeCasesIT {
     }
 
     @Test
+    @DisplayName("REQ-005 Regression: Leading-whitespace formula injection payloads blocked before trim and never persisted")
+    void leadingWhitespaceFormulaInjectionPayloadsBlockedBeforeTrim() throws Exception {
+        String csvContent = "StudentID,StudentName,ClassId,ClassStudentName,DepartmentCode,Email,QnuEmail,BirthPlace\n"
+                + "4651050221,Nguyễn Văn Một," + CLASS_CNTT_46E_ID + "," + CLASS_CNTT_46E_NAME + ",105,m1@gmail.com, =1+1@st.qnu.edu.vn,Bình Định\n"
+                + "4651050222,Nguyễn Văn Hai," + CLASS_CNTT_46E_ID + "," + CLASS_CNTT_46E_NAME + ",105, +1+1@gmail.com,,Bình Định\n"
+                + "4651050223,\" =CMD|' /C calc'!A0\"," + CLASS_CNTT_46E_ID + "," + CLASS_CNTT_46E_NAME + ",105,m3@gmail.com,,Bình Định\n"
+                + "4651050224, -An," + CLASS_CNTT_46E_ID + "," + CLASS_CNTT_46E_NAME + ",105,m4@gmail.com,,Bình Định\n"
+                + "4651050225,Nguyễn Văn Năm," + CLASS_CNTT_46E_ID + "," + CLASS_CNTT_46E_NAME + ",105,m5@gmail.com,,  @SUM(1;1)\n"
+                + "4651050226,Nguyễn Văn Sáu," + CLASS_CNTT_46E_ID + "," + CLASS_CNTT_46E_NAME + ",  =105,m6@gmail.com,,Bình Định\n"
+                + "4651050227,  Võ Hoài An  ," + CLASS_CNTT_46E_ID + "," + CLASS_CNTT_46E_NAME + ", 105 , m7@gmail.com ,,Bình Định\n";
+
+        MvcResult result = mockMvc.perform(multipart(IMPORT_URL)
+                        .file(csvMultipart("formula-leading-whitespace.csv", csvContent))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.totalRows").value(7))
+                .andExpect(jsonPath("$.summary.createdCount").value(1))
+                .andExpect(jsonPath("$.summary.errorCount").value(6))
+                .andExpect(jsonPath("$.errors", hasSize(6)))
+                .andReturn();
+
+        List<Map<String, Object>> errors = JsonPath.read(result.getResponse().getContentAsString(), "$.errors");
+        assertThat(errors)
+                .extracting(
+                        e -> ((Number) e.get("rowNumber")).intValue(),
+                        e -> (String) e.get("identifier"),
+                        e -> (String) e.get("field"),
+                        e -> (String) e.get("errorCode")
+                )
+                .containsExactly(
+                        Tuple.tuple(2, "4651050221", "QnuEmail", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED),
+                        Tuple.tuple(3, "4651050222", "Email", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED),
+                        Tuple.tuple(4, "4651050223", "StudentName", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED),
+                        Tuple.tuple(5, "4651050224", "StudentName", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED),
+                        Tuple.tuple(6, "4651050225", "BirthPlace", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED),
+                        Tuple.tuple(7, "4651050226", "DepartmentCode", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED)
+                );
+
+        List<String> persistedCodes = findExistingStudentCodes(List.of(
+                "4651050221", "4651050222", "4651050223", "4651050224", "4651050225", "4651050226", "4651050227"
+        ));
+        assertThat(persistedCodes).containsExactly("4651050227");
+        assertThat(loadUserAndProfile("4651050227").get("full_name")).isEqualTo("Võ Hoài An");
+    }
+
+    @Test
     @DisplayName("REQ-006: QnuEmail auto-gen, explicit priority, domain allowlist, collisions, shared personal_email, and google_sub preservation")
     void qnuEmailAutoGenerationExplicitPriorityAllowlistCollisionsNonUniquePersonalEmailAndGoogleSubPreservation() throws Exception {
         String batch1Csv = "StudentID,StudentName,ClassId,ClassStudentName,DepartmentCode,SpecializationCode,IntakeNo,Email,QnuEmail,StudyStatusID\n"
@@ -587,10 +634,17 @@ class StudentImportContractEdgeCasesIT {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("FILE_INVALID_ENCODING"));
 
-        // 3. 400 FILE_MALFORMED_CSV: unclosed quote
+        // 3. 400 FILE_MALFORMED_CSV: unclosed quote & ragged column count
         String unclosedQuoteCsv = "StudentID,StudentName,ClassStudentName\n4651050401,\"Võ Hoài An,K46_105_E\n";
         mockMvc.perform(multipart(IMPORT_URL)
                         .file(csvMultipart("unclosed-quote.csv", unclosedQuoteCsv))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("FILE_MALFORMED_CSV"));
+
+        String mismatchedColsCsv = "StudentID,StudentName,ClassStudentName\n4651050401,Võ Hoài An\n";
+        mockMvc.perform(multipart(IMPORT_URL)
+                        .file(csvMultipart("mismatched-cols.csv", mismatchedColsCsv))
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("FILE_MALFORMED_CSV"));
@@ -726,6 +780,7 @@ class StudentImportContractEdgeCasesIT {
         temporaryUserIds.add(nonStudentId);
 
         String overlongName = "A".repeat(151);
+        String overlongEmail = "a".repeat(141) + "@gmail.com";
         String crossFieldCsv = "StudentID,StudentName,ClassId,ClassStudentName,DepartmentCode,DepartmentName,SpecializationCode,IntakeNo,Email,StudyStatusID\n"
                 // Row 2: ROW_INVALID_UUID_FORMAT
                 + "4651050701,Nguyễn Văn A,bad-uuid-format," + CLASS_CNTT_46E_NAME + ",105,,105,46,,1\n"
@@ -739,13 +794,15 @@ class StudentImportContractEdgeCasesIT {
                 + "4651050705,Nguyễn Văn E," + CLASS_CNTT_46E_ID + "," + CLASS_CNTT_46E_NAME + ",105,,105,46,,5\n"
                 // Row 7: ROW_DUPLICATE_LOGIN_ID
                 + "4651059999,Nguyễn Văn F," + CLASS_CNTT_46E_ID + "," + CLASS_CNTT_46E_NAME + ",105,,105,46,,1\n"
-                // Row 8: ROW_FIELD_TOO_LONG
+                // Row 8: ROW_FIELD_TOO_LONG (StudentName > 150)
                 + "4651050706," + overlongName + "," + CLASS_CNTT_46E_ID + "," + CLASS_CNTT_46E_NAME + ",105,,105,46,,1\n"
-                // Row 9: ROW_INVALID_STUDENT_NAME
+                // Row 9: ROW_FIELD_TOO_LONG (Email > 150)
+                + "4651050708,Nguyễn Văn H," + CLASS_CNTT_46E_ID + "," + CLASS_CNTT_46E_NAME + ",105,,105,46," + overlongEmail + ",1\n"
+                // Row 10: ROW_INVALID_STUDENT_NAME
                 + "4651050707,Nguyen Van 123," + CLASS_CNTT_46E_ID + "," + CLASS_CNTT_46E_NAME + ",105,,105,46,,1\n"
-                // Row 10: WARN_COHORT_CLASS_DIFF (K46 student in K48_105_A -> succeeds)
+                // Row 11: WARN_COHORT_CLASS_DIFF (K46 student in K48_105_A -> succeeds)
                 + "4651050801,Nguyễn Học Ghép," + CLASS_CNTT_48A_ID + "," + CLASS_CNTT_48A_NAME + ",105,,105,46,hocghep@gmail.com,1\n"
-                // Row 11: WARN_STUDENT_ID_SPEC_DIFF (4651190001 in spec 105 class K46_105_E -> succeeds)
+                // Row 12: WARN_STUDENT_ID_SPEC_DIFF (4651190001 in spec 105 class K46_105_E -> succeeds)
                 + "4651190001,Nguyễn Chuyển Ngành," + CLASS_CNTT_46E_ID + "," + CLASS_CNTT_46E_NAME + ",105,,105,46,chuyennganh@gmail.com,1\n";
 
         String crossFieldTraceId = "edge-cross-" + UUID.randomUUID();
@@ -754,9 +811,9 @@ class StudentImportContractEdgeCasesIT {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                         .header("X-Request-Id", crossFieldTraceId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.summary.totalRows").value(10))
+                .andExpect(jsonPath("$.summary.totalRows").value(11))
                 .andExpect(jsonPath("$.summary.createdCount").value(2))
-                .andExpect(jsonPath("$.summary.errorCount").value(8))
+                .andExpect(jsonPath("$.summary.errorCount").value(9))
                 .andReturn();
 
         String crossJson = crossResult.getResponse().getContentAsString();
@@ -766,17 +823,19 @@ class StudentImportContractEdgeCasesIT {
         assertThat(crossErrors)
                 .extracting(
                         e -> ((Number) e.get("rowNumber")).intValue(),
+                        e -> (String) e.get("field"),
                         e -> (String) e.get("errorCode")
                 )
                 .containsExactly(
-                        Tuple.tuple(2, ImportErrorCode.ROW_INVALID_UUID_FORMAT),
-                        Tuple.tuple(3, ImportErrorCode.ROW_CLASS_ID_NAME_MISMATCH),
-                        Tuple.tuple(4, ImportErrorCode.ROW_DEPARTMENT_CLASS_MISMATCH),
-                        Tuple.tuple(5, ImportErrorCode.ROW_SPECIALIZATION_CLASS_MISMATCH),
-                        Tuple.tuple(6, ImportErrorCode.ROW_INVALID_STUDY_STATUS),
-                        Tuple.tuple(7, ImportErrorCode.ROW_DUPLICATE_LOGIN_ID),
-                        Tuple.tuple(8, ImportErrorCode.ROW_FIELD_TOO_LONG),
-                        Tuple.tuple(9, ImportErrorCode.ROW_INVALID_STUDENT_NAME)
+                        Tuple.tuple(2, "ClassId", ImportErrorCode.ROW_INVALID_UUID_FORMAT),
+                        Tuple.tuple(3, "ClassStudentName", ImportErrorCode.ROW_CLASS_ID_NAME_MISMATCH),
+                        Tuple.tuple(4, "DepartmentCode", ImportErrorCode.ROW_DEPARTMENT_CLASS_MISMATCH),
+                        Tuple.tuple(5, "SpecializationCode", ImportErrorCode.ROW_SPECIALIZATION_CLASS_MISMATCH),
+                        Tuple.tuple(6, "StudyStatusID", ImportErrorCode.ROW_INVALID_STUDY_STATUS),
+                        Tuple.tuple(7, "StudentID", ImportErrorCode.ROW_DUPLICATE_LOGIN_ID),
+                        Tuple.tuple(8, "StudentName", ImportErrorCode.ROW_FIELD_TOO_LONG),
+                        Tuple.tuple(9, "Email", ImportErrorCode.ROW_FIELD_TOO_LONG),
+                        Tuple.tuple(10, "StudentName", ImportErrorCode.ROW_INVALID_STUDENT_NAME)
                 );
 
         List<Map<String, Object>> crossWarnings = JsonPath.read(crossJson, "$.warnings");

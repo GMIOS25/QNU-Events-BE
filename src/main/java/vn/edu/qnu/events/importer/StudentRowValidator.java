@@ -33,6 +33,8 @@ public class StudentRowValidator {
 
     private static final int MAX_FULL_NAME_LENGTH = 150;
     private static final int MAX_DEPARTMENT_CODE_LENGTH = 30;
+    private static final int MAX_PERSONAL_EMAIL_LENGTH = 150;
+    private static final int MAX_QNU_EMAIL_LENGTH = 255;
     private static final int MIN_BIRTH_YEAR = 1970;
     private static final int MAX_BIRTH_YEAR = 2015;
     private static final short MIN_INTAKE_NO = 40;
@@ -289,16 +291,22 @@ public class StudentRowValidator {
         List<String> rawValues = row.rawValues();
         for (int i = 0; i < rawValues.size(); i++) {
             String raw = rawValues.get(i);
-            if (raw != null && !raw.isEmpty() && isFormulaTrigger(raw.charAt(0))) {
-                String fieldName = resolveHeaderName(headers, i);
-                return rowError(
-                        row.rowNumber(),
-                        identifier,
-                        fieldName,
-                        ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED,
-                        raw,
-                        "Giá trị trường '" + fieldName + "' chứa ký tự công thức bảng tính không an toàn."
-                );
+            if (raw != null && !raw.isEmpty()) {
+                String trimmed = raw.trim();
+                String stripped = raw.strip();
+                if (isFormulaTrigger(raw.charAt(0))
+                        || (!trimmed.isEmpty() && isFormulaTrigger(trimmed.charAt(0)))
+                        || (!stripped.isEmpty() && isFormulaTrigger(stripped.charAt(0)))) {
+                    String fieldName = resolveHeaderName(headers, i);
+                    return rowError(
+                            row.rowNumber(),
+                            identifier,
+                            fieldName,
+                            ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED,
+                            raw,
+                            "Giá trị trường '" + fieldName + "' chứa ký tự công thức bảng tính không an toàn."
+                    );
+                }
             }
         }
         return null;
@@ -517,6 +525,11 @@ public class StudentRowValidator {
         String rawPersonalEmail = mapping.rawValue(row, Field.PERSONAL_EMAIL).trim();
         String personalEmail = null;
         if (!rawPersonalEmail.isEmpty()) {
+            if (rawPersonalEmail.length() > MAX_PERSONAL_EMAIL_LENGTH) {
+                return OptionalFieldsResult.error(rowError(rowNumber, studentCode, "Email",
+                        ImportErrorCode.ROW_FIELD_TOO_LONG, rawPersonalEmail,
+                        "Địa chỉ email cá nhân vượt quá giới hạn tối đa 150 ký tự."));
+            }
             if (!qnuEmailGenerator.isValidPersonalEmail(rawPersonalEmail)) {
                 return OptionalFieldsResult.error(rowError(rowNumber, studentCode, "Email",
                         ImportErrorCode.ROW_INVALID_EMAIL, rawPersonalEmail,
@@ -606,6 +619,11 @@ public class StudentRowValidator {
         String rawQnuEmail = mapping.rawValue(row, Field.QNU_EMAIL).trim();
         String resolvedEmail;
         if (!rawQnuEmail.isEmpty()) {
+            if (rawQnuEmail.length() > MAX_QNU_EMAIL_LENGTH) {
+                return new QnuEmailResolution(null, rowError(rowNumber, studentCode, "QnuEmail",
+                        ImportErrorCode.ROW_FIELD_TOO_LONG, rawQnuEmail,
+                        "Email QNU vượt quá giới hạn tối đa 255 ký tự."));
+            }
             if (!qnuEmailGenerator.isValidAllowedQnuEmail(rawQnuEmail)) {
                 return new QnuEmailResolution(null, rowError(rowNumber, studentCode, "QnuEmail",
                         ImportErrorCode.ROW_INVALID_EMAIL, rawQnuEmail,

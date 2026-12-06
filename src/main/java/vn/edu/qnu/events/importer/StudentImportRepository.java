@@ -8,7 +8,6 @@ import vn.edu.qnu.events.importer.ImportReferenceData.ClassRef;
 import vn.edu.qnu.events.importer.ImportReferenceData.ExistingLoginRef;
 import vn.edu.qnu.events.importer.ImportReferenceData.ExistingStudentRef;
 import vn.edu.qnu.events.importer.ImportReferenceData.IntakeProgramKey;
-import vn.edu.qnu.events.importer.ImportReferenceData.SpecRef;
 
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -45,12 +44,6 @@ public class StudentImportRepository {
             LEFT JOIN org_specialization s ON s.id = c.specialization_id
             LEFT JOIN org_specialization ps ON ps.id = s.parent_id
             ORDER BY c.code ASC, c.id ASC
-            """;
-
-    private static final String SQL_LOAD_SPECIALIZATIONS = """
-            SELECT s.id, s.code, s.parent_id, ps.code AS parent_code
-            FROM org_specialization s
-            LEFT JOIN org_specialization ps ON ps.id = s.parent_id
             """;
 
     private static final String SQL_LOAD_INTAKE_PROGRAMS = """
@@ -178,17 +171,6 @@ public class StudentImportRepository {
             }
         });
 
-        Map<UUID, SpecRef> specializationsById = new HashMap<>();
-        jdbcTemplate.query(SQL_LOAD_SPECIALIZATIONS, rs -> {
-            SpecRef specRef = new SpecRef(
-                    rs.getObject("id", UUID.class),
-                    rs.getString("code"),
-                    rs.getObject("parent_id", UUID.class),
-                    rs.getString("parent_code")
-            );
-            specializationsById.put(specRef.id(), specRef);
-        });
-
         Set<IntakeProgramKey> intakeProgramKeys = new HashSet<>();
         jdbcTemplate.query(SQL_LOAD_INTAKE_PROGRAMS, rs -> {
             Short intakeNo = getNullableShort(rs, "intake_no");
@@ -262,7 +244,6 @@ public class StudentImportRepository {
                 Map.copyOf(classesById),
                 Map.copyOf(classesByNormalizedCode),
                 Map.copyOf(classesByNormalizedName),
-                Map.copyOf(specializationsById),
                 Set.copyOf(intakeProgramKeys),
                 Map.copyOf(existingByStudentCode),
                 Map.copyOf(existingByLoginId),

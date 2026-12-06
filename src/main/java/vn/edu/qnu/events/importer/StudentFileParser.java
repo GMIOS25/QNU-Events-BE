@@ -4,6 +4,7 @@ import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.apache.poi.openxml4j.exceptions.OLE2NotOfficeXmlFileException;
+import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.CellType;
@@ -39,6 +40,11 @@ public class StudentFileParser {
 
     public static final long MAX_FILE_SIZE_BYTES = 10L * 1024 * 1024;
     public static final int MAX_DATA_ROWS = 10_000;
+    public static final long MAX_XLSX_UNCOMPRESSED_ENTRY_SIZE_BYTES = 64L * 1024 * 1024;
+
+    static {
+        ZipSecureFile.setMaxEntrySize(MAX_XLSX_UNCOMPRESSED_ENTRY_SIZE_BYTES);
+    }
 
     private static final byte[] ZIP_MAGIC = {0x50, 0x4B, 0x03, 0x04};
     private static final byte[] OLE2_MAGIC = {
@@ -115,6 +121,13 @@ public class StudentFileParser {
                     headers = stripBomFromFirstHeader(values);
                     continue;
                 }
+                if (values.size() != headers.size()) {
+                    throw new ImportFileException(
+                            ImportErrorCode.FILE_MALFORMED_CSV,
+                            "Cấu trúc tệp CSV không hợp lệ: dòng " + record.getRecordNumber()
+                                    + " có " + values.size() + " cột, khác với " + headers.size() + " cột tiêu đề."
+                    );
+                }
                 if (rows.size() >= MAX_DATA_ROWS) {
                     throw new ImportFileException(ImportErrorCode.FILE_ROW_LIMIT_EXCEEDED);
                 }
@@ -141,6 +154,7 @@ public class StudentFileParser {
             throw new ImportFileException(ImportErrorCode.FILE_CORRUPTED);
         }
 
+        ZipSecureFile.setMaxEntrySize(MAX_XLSX_UNCOMPRESSED_ENTRY_SIZE_BYTES);
         try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
             Sheet sheet = selectSheet(workbook);
             if (sheet == null || sheet.getPhysicalNumberOfRows() == 0) {

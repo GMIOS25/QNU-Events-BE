@@ -7,7 +7,6 @@ import vn.edu.qnu.events.importer.ImportReferenceData.ClassRef;
 import vn.edu.qnu.events.importer.ImportReferenceData.ExistingLoginRef;
 import vn.edu.qnu.events.importer.ImportReferenceData.ExistingStudentRef;
 import vn.edu.qnu.events.importer.ImportReferenceData.IntakeProgramKey;
-import vn.edu.qnu.events.importer.ImportReferenceData.SpecRef;
 import vn.edu.qnu.events.importer.ImportReport.ImportRowError;
 import vn.edu.qnu.events.importer.StudentRowValidator.ValidationOutcome;
 import vn.edu.qnu.events.importer.ValidatedStudentRow.RowAction;
@@ -136,6 +135,77 @@ class StudentRowValidatorTest {
                         org.assertj.core.groups.Tuple.tuple("StudentName", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED),
                         org.assertj.core.groups.Tuple.tuple("StudentName", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED),
                         org.assertj.core.groups.Tuple.tuple("StudentName", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED)
+                );
+    }
+
+    @Test
+    @DisplayName("Chặn Formula Injection ẩn sau khoảng trắng đầu (ASCII & Unicode) trong khi vẫn cho phép khoảng trắng lành mạnh")
+    void rejectsLeadingWhitespaceFormulaInjectionBypassesWhileAllowingBenignSpaces() {
+        List<String> headers = List.of(
+                "StudentID", "StudentName", "ClassStudentName", "DepartmentCode", "Email", "QnuEmail", "Notes"
+        );
+        List<ParsedRow> rows = List.of(
+                new ParsedRow(2, List.of("4651050001", "Võ Hoài An", "K46_105_E", "105", "an@gmail.com", " =1+1@st.qnu.edu.vn", "ok")),
+                new ParsedRow(3, List.of("4651050002", "Võ Hoài Bình", "K46_105_E", "105", " +1+1@gmail.com", "", "ok")),
+                new ParsedRow(4, List.of("4651050003", " =CMD|' /C calc'!A0", "K46_105_E", "105", "c@gmail.com", "", "ok")),
+                new ParsedRow(5, List.of("4651050004", " -An", "K46_105_E", "105", "d@gmail.com", "", "ok")),
+                new ParsedRow(6, List.of("4651050005", "Lê Văn E", "K46_105_E", "105", "e@gmail.com", "", "  @SUM(A1)")),
+                new ParsedRow(7, List.of("4651050006", "Lê Văn F", "K46_105_E", "  =105", "f@gmail.com", "", "ok")),
+                new ParsedRow(8, List.of("4651050007", "Lê Văn G", "K46_105_E", "105", "g@gmail.com", "", "\u2003=1+1")),
+                new ParsedRow(9, List.of("4651050008", "Lê Văn H", "K46_105_E", "105", "h@gmail.com", "", " \t=1+1")),
+                new ParsedRow(10, List.of("4651050009", "  Võ Hoài An  ", " K46_105_E ", " 105 ", "  ok@gmail.com ", "  an4651050009@st.qnu.edu.vn  ", "  ghi chú lành mạnh "))
+        );
+        ParsedTable table = new ParsedTable("formula-leading-space.csv", headers, rows);
+        StudentColumnMapping mapping = StudentColumnMapping.resolve(headers);
+
+        ValidationOutcome outcome = validator.validateAll(
+                table, mapping, sampleRefData(Map.of(), Map.of(), Map.of()), ImportMode.UPSERT, false);
+
+        assertThat(outcome.errors()).extracting(ImportRowError::rowNumber, ImportRowError::field, ImportRowError::errorCode)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(2, "QnuEmail", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED),
+                        org.assertj.core.groups.Tuple.tuple(3, "Email", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED),
+                        org.assertj.core.groups.Tuple.tuple(4, "StudentName", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED),
+                        org.assertj.core.groups.Tuple.tuple(5, "StudentName", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED),
+                        org.assertj.core.groups.Tuple.tuple(6, "Notes", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED),
+                        org.assertj.core.groups.Tuple.tuple(7, "DepartmentCode", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED),
+                        org.assertj.core.groups.Tuple.tuple(8, "Notes", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED),
+                        org.assertj.core.groups.Tuple.tuple(9, "Notes", ImportErrorCode.ROW_FORMULA_INJECTION_DETECTED)
+                );
+        assertThat(outcome.validRows()).hasSize(1);
+        ValidatedStudentRow valid = outcome.validRows().getFirst();
+        assertThat(valid.rowNumber()).isEqualTo(10);
+        assertThat(valid.fullName()).isEqualTo("Võ Hoài An");
+        assertThat(valid.personalEmail()).isEqualTo("ok@gmail.com");
+        assertThat(valid.resolvedQnuEmail()).isEqualTo("an4651050009@st.qnu.edu.vn");
+    }
+
+    @Test
+    @DisplayName("Email cá nhân >150 ký tự và QnuEmail >255 ký tự trả ROW_FIELD_TOO_LONG thay vì ROW_INVALID_EMAIL")
+    void rejectsOverlongPersonalAndQnuEmailWithRowFieldTooLong() {
+        String over150Email = "a".repeat(141) + "@gmail.com";
+        String over255QnuEmail = "a".repeat(242) + "@st.qnu.edu.vn";
+        assertThat(over150Email).hasSize(151);
+        assertThat(over255QnuEmail).hasSize(256);
+
+        List<String> headers = List.of("StudentID", "StudentName", "ClassStudentName", "Email", "QnuEmail");
+        List<ParsedRow> rows = List.of(
+                new ParsedRow(2, List.of("4651050001", "Võ Hoài An", "K46_105_E", over150Email, "")),
+                new ParsedRow(3, List.of("4651050002", "Võ Hoài Bình", "K46_105_E", "binh@gmail.com", over255QnuEmail)),
+                new ParsedRow(4, List.of("4651050003", "Võ Hoài Cường", "K46_105_E", "not-an-email", ""))
+        );
+        ParsedTable table = new ParsedTable("overlong-email.csv", headers, rows);
+        StudentColumnMapping mapping = StudentColumnMapping.resolve(headers);
+
+        ValidationOutcome outcome = validator.validateAll(
+                table, mapping, sampleRefData(Map.of(), Map.of(), Map.of()), ImportMode.UPSERT, false);
+
+        assertThat(outcome.validRows()).isEmpty();
+        assertThat(outcome.errors()).extracting(ImportRowError::rowNumber, ImportRowError::field, ImportRowError::errorCode)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(2, "Email", ImportErrorCode.ROW_FIELD_TOO_LONG),
+                        org.assertj.core.groups.Tuple.tuple(3, "QnuEmail", ImportErrorCode.ROW_FIELD_TOO_LONG),
+                        org.assertj.core.groups.Tuple.tuple(4, "Email", ImportErrorCode.ROW_INVALID_EMAIL)
                 );
     }
 
@@ -524,12 +594,6 @@ class StudentRowValidatorTest {
             byName.put(ImportReferenceData.normalizeLookupKey(c.name()), c);
         }
 
-        Map<UUID, SpecRef> specs = Map.of(
-                SPEC_105_ID, new SpecRef(SPEC_105_ID, "105", null, null),
-                SPEC_101_ID, new SpecRef(SPEC_101_ID, "101", null, null),
-                SPEC_1051_ID, new SpecRef(SPEC_1051_ID, "1051", SPEC_105_ID, "105")
-        );
-
         Set<IntakeProgramKey> intakePrograms = Set.of(
                 new IntakeProgramKey((short) 46, SPEC_105_ID),
                 new IntakeProgramKey((short) 46, SPEC_101_ID),
@@ -541,7 +605,6 @@ class StudentRowValidatorTest {
                 byId,
                 byCode,
                 byName,
-                specs,
                 intakePrograms,
                 existingByCode,
                 existingByLogin,

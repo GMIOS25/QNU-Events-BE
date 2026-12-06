@@ -210,6 +210,10 @@ public class StudentImportService {
      * Generates a downloadable CSV or XLSX template for student import.
      */
     public byte[] generateTemplate(String format) {
+        CurrentUser currentUser = CurrentUserProvider.require();
+        if (!currentUser.isSystemAdmin()) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
         String normalized = format == null ? "csv" : format.trim().toLowerCase(Locale.ROOT);
         return switch (normalized) {
             case "csv" -> studentTemplateGenerator.generateCsvTemplate();

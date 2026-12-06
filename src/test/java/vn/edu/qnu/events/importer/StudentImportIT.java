@@ -833,7 +833,7 @@ class StudentImportIT {
             userIdsToDelete.addAll(jdbcClient.sql("""
                             SELECT id FROM app_user
                             WHERE student_code IN (:codes)
-                              AND login_id NOT IN ('owner01', 'owner02', 'sv001', 'sv002', 'sv003', 'admin01')
+                              AND login_id NOT IN ('owner01', 'owner02', 'sv001', 'sv002', 'sv003', 'admin01', 'cvht01')
                             """)
                     .param("codes", trackedStudentCodes)
                     .query(UUID.class)
@@ -843,7 +843,7 @@ class StudentImportIT {
             userIdsToDelete.addAll(jdbcClient.sql("""
                             SELECT id FROM app_user
                             WHERE class_id IN (:classIds)
-                              AND login_id NOT IN ('owner01', 'owner02', 'sv001', 'sv002', 'sv003', 'admin01')
+                              AND login_id NOT IN ('owner01', 'owner02', 'sv001', 'sv002', 'sv003', 'admin01', 'cvht01')
                             """)
                     .param("classIds", createdClassIds)
                     .query(UUID.class)
