@@ -207,7 +207,7 @@ public class AttendanceService {
         }
 
         Instant now = Instant.now(clock);
-        if (event.isAttendanceManuallyClosed() || now.isBefore(event.getAttendanceOpenAt())
+        if (event.isAttendanceManuallyClosedAt(now) || now.isBefore(event.getAttendanceOpenAt())
                 || now.isAfter(event.getAttendanceCloseAt())) {
             throw new ApiException(ErrorCode.ATTENDANCE_NOT_OPEN);
         }
@@ -433,7 +433,7 @@ public class AttendanceService {
                 }
 
                 Instant effectiveDeadline = resolveEvidenceDeadline(event);
-                if (event.isAttendanceManuallyClosed() || now.isBefore(event.getAttendanceOpenAt())
+                if (event.isAttendanceManuallyClosedAt(now) || now.isBefore(event.getAttendanceOpenAt())
                         || now.isAfter(effectiveDeadline)) {
                     shouldCleanupWrittenFile.set(true);
                     return reject(ctx, ErrorCode.ATTENDANCE_NOT_OPEN, false, "REJECTED", baseDetails);
@@ -678,7 +678,7 @@ public class AttendanceService {
                 }
 
                 Instant effectiveDeadline = resolveEvidenceDeadline(event);
-                if (event.isAttendanceManuallyClosed() || now.isBefore(event.getAttendanceOpenAt())
+                if (event.isAttendanceManuallyClosedAt(now) || now.isBefore(event.getAttendanceOpenAt())
                         || now.isAfter(effectiveDeadline)) {
                     shouldCleanupWrittenFile.set(true);
                     return reject(ctx, ErrorCode.ATTENDANCE_NOT_OPEN, false, "REJECTED", baseDetails);
@@ -999,7 +999,7 @@ public class AttendanceService {
             }
         }
 
-        if (event.isAttendanceManuallyClosed() || ctx.now().isBefore(event.getAttendanceOpenAt())
+        if (event.isAttendanceManuallyClosedAt(ctx.now()) || ctx.now().isBefore(event.getAttendanceOpenAt())
                 || ctx.now().isAfter(event.getAttendanceCloseAt())) {
             return Optional.of(reject(ctx, ErrorCode.ATTENDANCE_NOT_OPEN, false, "REJECTED", baseDetails));
         }
@@ -1380,7 +1380,7 @@ public class AttendanceService {
             return false;
         }
         Instant effectiveDeadline = resolveEvidenceDeadline(event);
-        if (event.isAttendanceManuallyClosed() || now.isBefore(event.getAttendanceOpenAt())
+        if (event.isAttendanceManuallyClosedAt(now) || now.isBefore(event.getAttendanceOpenAt())
                 || now.isAfter(effectiveDeadline)) {
             return false;
         }
@@ -1399,7 +1399,7 @@ public class AttendanceService {
     private boolean canPreWriteProxyEvidence(Event event, UUID targetStudentId, Instant now) {
         // Sự kiện PUBLISHED cùng đăng ký REGISTERED của cả B và A đã được xác nhận ngay trước bước này
         Instant effectiveDeadline = resolveEvidenceDeadline(event);
-        if (event.isAttendanceManuallyClosed() || now.isBefore(event.getAttendanceOpenAt())
+        if (event.isAttendanceManuallyClosedAt(now) || now.isBefore(event.getAttendanceOpenAt())
                 || now.isAfter(effectiveDeadline)) {
             return false;
         }
