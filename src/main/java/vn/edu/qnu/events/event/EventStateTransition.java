@@ -27,7 +27,7 @@ final class EventStateTransition {
         return switch (action) {
             case CLOSE_REG -> closeRegistration(event);
             case OPEN_REG -> openRegistration(event, now);
-            case CLOSE_ATT -> closeAttendance(event);
+            case CLOSE_ATT -> closeAttendance(event, now);
             case OPEN_ATT -> reopenAttendance(event, now, AttendanceManualState.OPEN);
             case AUTO_ATT -> reopenAttendance(event, now, AttendanceManualState.AUTO);
         };
@@ -54,7 +54,11 @@ final class EventStateTransition {
         return Result.changed("CLOSED", "OPEN");
     }
 
-    private static Result closeAttendance(Event event) {
+    private static Result closeAttendance(Event event, Instant now) {
+        // Đóng tay là đóng sớm trong khung; ngoài khung cổng đã đóng theo lịch và không được mở lại (A-EVT-04).
+        if (isOutsideAttendanceWindow(event, now)) {
+            return rejected(ErrorCode.ATTENDANCE_NOT_OPEN, null);
+        }
         String from = event.getAttendanceManualState().name();
         if (event.getAttendanceManualState() == AttendanceManualState.CLOSED) {
             return Result.unchanged(from);
@@ -65,7 +69,7 @@ final class EventStateTransition {
 
     private static Result reopenAttendance(Event event, Instant now, AttendanceManualState target) {
         // Chỉ được mở lại trong khung đã công bố, không nới vượt attendanceCloseAt (A-EVT-04).
-        if (now.isBefore(event.getAttendanceOpenAt()) || now.isAfter(event.getAttendanceCloseAt())) {
+        if (isOutsideAttendanceWindow(event, now)) {
             return rejected(ErrorCode.ATTENDANCE_NOT_OPEN, null);
         }
         String from = event.getAttendanceManualState().name();
@@ -74,6 +78,10 @@ final class EventStateTransition {
         }
         event.setAttendanceManualState(target);
         return Result.changed(from, target.name());
+    }
+
+    private static boolean isOutsideAttendanceWindow(Event event, Instant now) {
+        return now.isBefore(event.getAttendanceOpenAt()) || now.isAfter(event.getAttendanceCloseAt());
     }
 
     private static Result rejected(ErrorCode errorCode, String message) {

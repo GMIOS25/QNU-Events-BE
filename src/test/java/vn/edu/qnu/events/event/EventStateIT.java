@@ -15,10 +15,12 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.ObjectMapper;
 import vn.edu.qnu.events.attendance.QrTokenService;
 import vn.edu.qnu.events.auth.AuthService;
 import vn.edu.qnu.events.auth.LoginRequest;
 import vn.edu.qnu.events.evidence.EvidenceFileValidatorTest;
+import vn.edu.qnu.events.evidence.EvidenceStoragePort;
 import vn.edu.qnu.events.registration.Registration;
 import vn.edu.qnu.events.registration.RegistrationRepository;
 import vn.edu.qnu.events.registration.RegistrationStatus;
@@ -30,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -45,12 +48,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class EventStateIT {
 
     private static final UUID K49CNTT1 = EventTestRequests.K49CNTT1;
+    // Tọa độ Hội trường A - Trường Đại học Quy Nhơn, cùng với GpsAttendanceIT
+    private static final double QNU_LAT = 13.758900;
+    private static final double QNU_LON = 109.218300;
 
     @Autowired
     private MockMvc mockMvc;
 
     @Autowired
     private AuthService authService;
+
+    @Autowired
+    private ObjectMapper objectMapper;
 
     @Autowired
     private JdbcClient jdbcClient;
@@ -60,6 +69,9 @@ class EventStateIT {
 
     @Autowired
     private RegistrationRepository registrationRepository;
+
+    @Autowired
+    private EvidenceStoragePort evidenceStorage;
 
     @Autowired
     private QrTokenService qrTokenService;
@@ -83,7 +95,7 @@ class EventStateIT {
     @AfterEach
     void tearDown() {
         for (UUID eventId : createdEventIds) {
-            EventLifecycleTestSupport.deleteEventRows(jdbcClient, eventId);
+            EventLifecycleTestSupport.deleteEventRows(jdbcClient, evidenceStorage, eventId);
         }
     }
 
@@ -114,7 +126,8 @@ class EventStateIT {
         List<Map<String, Object>> audits = auditRows(event.getId(), "EVENT_STATE_CHANGED");
         assertThat(audits).hasSize(1);
         assertThat(audits.get(0)).containsEntry("outcome", "SUCCESS");
-        assertThat(String.valueOf(audits.get(0).get("details"))).contains("CLOSE_REG");
+        assertThat(detailsOf(audits.get(0))).containsExactlyInAnyOrderEntriesOf(Map.of(
+                "action", "CLOSE_REG", "from", "OPEN", "to", "CLOSED"));
     }
 
     @Test
@@ -170,6 +183,11 @@ class EventStateIT {
 
         assertThat(jdbcClient.sql("SELECT registration_closed_early FROM events WHERE id = :id")
                 .param("id", event.getId()).query(Boolean.class).single()).isFalse();
+
+        List<Map<String, Object>> audits = auditRows(event.getId(), "EVENT_STATE_CHANGED");
+        assertThat(audits).hasSize(1);
+        assertThat(audits.get(0)).containsEntry("outcome", "DENIED").containsEntry("reason_code", "REGISTRATION_CLOSED");
+        assertThat(detailsOf(audits.get(0))).containsExactlyInAnyOrderEntriesOf(Map.of("action", "OPEN_REG"));
     }
 
     @Test
@@ -205,28 +223,29 @@ class EventStateIT {
     }
 
     @Test
-    @DisplayName("QE-32: OPEN_ATT và AUTO_ATT ngoài khung điểm danh trả 409 ATTENDANCE_NOT_OPEN; CLOSE_ATT ngoài khung vẫn được")
-    void openAndAutoAttendanceOutsideWindowAreRejectedButCloseIsAllowed() throws Exception {
+    @DisplayName("QE-32: CLOSE_ATT, OPEN_ATT, AUTO_ATT ngoài khung điểm danh đều trả 409 ATTENDANCE_NOT_OPEN và được ghi audit DENIED")
+    void attendanceControlsOutsideWindowAreRejected() throws Exception {
         Instant now = Instant.now();
         Event upcoming = publishedEvent("Hội thảo chưa đến giờ điểm danh", now.plus(1, ChronoUnit.DAYS),
                 now.plus(1, ChronoUnit.HOURS), now.plus(2, ChronoUnit.HOURS));
-
-        patchState(upcoming.getId(), ownerToken, "OPEN_ATT")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("ATTENDANCE_NOT_OPEN"));
-        patchState(upcoming.getId(), ownerToken, "AUTO_ATT")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("ATTENDANCE_NOT_OPEN"));
-        patchState(upcoming.getId(), ownerToken, "CLOSE_ATT")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.attendanceManualState").value("CLOSED"));
-
         Event finished = publishedEvent("Hội thảo đã hết giờ điểm danh", now.minus(1, ChronoUnit.DAYS),
                 now.minus(2, ChronoUnit.HOURS), now.minus(1, ChronoUnit.HOURS));
 
-        patchState(finished.getId(), ownerToken, "OPEN_ATT")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("ATTENDANCE_NOT_OPEN"));
+        for (Event event : List.of(upcoming, finished)) {
+            for (String action : List.of("OPEN_ATT", "AUTO_ATT", "CLOSE_ATT")) {
+                patchState(event.getId(), ownerToken, action)
+                        .andExpect(status().isConflict())
+                        .andExpect(jsonPath("$.code").value("ATTENDANCE_NOT_OPEN"));
+            }
+            assertThat(jdbcClient.sql("SELECT attendance_manual_state FROM events WHERE id = :id")
+                    .param("id", event.getId()).query(String.class).single()).isEqualTo("AUTO");
+
+            List<Map<String, Object>> audits = auditRows(event.getId(), "EVENT_STATE_CHANGED");
+            assertThat(audits).hasSize(3).allSatisfy(audit -> {
+                assertThat(audit).containsEntry("outcome", "DENIED").containsEntry("reason_code", "ATTENDANCE_NOT_OPEN");
+                assertThat(detailsOf(audit)).containsKey("action");
+            });
+        }
     }
 
     @Test
@@ -258,24 +277,90 @@ class EventStateIT {
     }
 
     @Test
-    @DisplayName("QE-32: CLOSE_ATT sau khi khung điểm danh kết thúc vẫn chặn nộp minh chứng trong thời hạn 24 giờ")
-    void closingAttendanceAfterTheWindowAlsoBlocksEvidenceSubmission() throws Exception {
+    @DisplayName("QE-32: CLOSE_ATT trong khung chặn cả GPS, nộp minh chứng và nộp hộ")
+    void closingAttendanceBlocksGpsEvidenceAndProxy() throws Exception {
         Instant now = Instant.now();
-        Event event = publishedEvent("Hội thảo minh chứng sau khi đóng cổng", now.plus(1, ChronoUnit.DAYS),
-                now.minus(10, ChronoUnit.MINUTES), now.minus(5, ChronoUnit.MINUTES));
-        event.setAttendanceMethod(AttendanceMethod.EVIDENCE);
-        eventRepository.saveAndFlush(event);
-        register(event.getId(), userId("sv001"), RegistrationStatus.REGISTERED);
+        Instant attendanceOpenAt = now.minus(10, ChronoUnit.MINUTES);
+        Instant attendanceCloseAt = now.plus(1, ChronoUnit.HOURS);
+        Event gpsEvent = publishedEvent("Hội thảo GPS khi đóng cổng", now.plus(1, ChronoUnit.DAYS),
+                attendanceOpenAt, attendanceCloseAt);
+        gpsEvent.setAttendanceMethod(AttendanceMethod.GPS);
+        gpsEvent.setGpsLat(QNU_LAT);
+        gpsEvent.setGpsLng(QNU_LON);
+        gpsEvent.setAllowedRadiusMeters(50);
+        eventRepository.saveAndFlush(gpsEvent);
+        register(gpsEvent.getId(), userId("sv001"), RegistrationStatus.REGISTERED);
+        register(gpsEvent.getId(), userId("sv002"), RegistrationStatus.REGISTERED);
+        Event evidenceEvent = publishedEvent("Hội thảo minh chứng khi đóng cổng", now.plus(1, ChronoUnit.DAYS),
+                attendanceOpenAt, attendanceCloseAt);
+        evidenceEvent.setAttendanceMethod(AttendanceMethod.EVIDENCE);
+        eventRepository.saveAndFlush(evidenceEvent);
+        register(evidenceEvent.getId(), userId("sv001"), RegistrationStatus.REGISTERED);
+        register(evidenceEvent.getId(), userId("sv002"), RegistrationStatus.REGISTERED);
+        Event proxyEvent = publishedEvent("Hội thảo nộp hộ khi đóng cổng", now.plus(1, ChronoUnit.DAYS),
+                attendanceOpenAt, attendanceCloseAt);
+        register(proxyEvent.getId(), userId("sv001"), RegistrationStatus.REGISTERED);
+        register(proxyEvent.getId(), userId("sv002"), RegistrationStatus.REGISTERED);
 
-        patchState(event.getId(), ownerToken, "CLOSE_ATT").andExpect(status().isOk());
+        // Làm chứng: khi cổng còn mở thì cả ba phương thức đều nhận
+        checkInGps(gpsEvent.getId(), registeredStudentToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACCEPTED"));
+        submitEvidence(evidenceEvent.getId(), registeredStudentToken).andExpect(status().isCreated());
+        submitProxy(proxyEvent.getId(), registeredStudentToken, "4901040002").andExpect(status().isCreated());
 
-        mockMvc.perform(multipart("/api/v1/events/{id}/attendance/evidence", event.getId())
-                        .file(new MockMultipartFile("file", "proof.png", "image/png",
-                                EvidenceFileValidatorTest.createValidImage("png", 20, 20)))
-                        .header("Authorization", "Bearer " + registeredStudentToken)
-                        .header("Idempotency-Key", UUID.randomUUID().toString()))
+        for (Event event : List.of(gpsEvent, evidenceEvent, proxyEvent)) {
+            patchState(event.getId(), ownerToken, "CLOSE_ATT")
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.attendanceManualState").value("CLOSED"));
+        }
+
+        checkInGps(gpsEvent.getId(), studentToken)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ATTENDANCE_NOT_OPEN"));
+        submitEvidence(evidenceEvent.getId(), studentToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ATTENDANCE_NOT_OPEN"));
+        submitProxy(proxyEvent.getId(), studentToken, "4901040001")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ATTENDANCE_NOT_OPEN"));
+    }
+
+    @Test
+    @DisplayName("QE-32: đóng điểm danh trong khung không khóa cửa sổ minh chứng và nộp hộ sau attendanceCloseAt")
+    void manualCloseDoesNotLockEvidenceAndProxyAfterTheWindow() throws Exception {
+        Instant now = Instant.now();
+        // Khung kết thúc sau vài giây: CLOSE_ATT gọi trong khung, các kiểm tra phía dưới chạy khi khung đã hết
+        Instant attendanceCloseAt = now.plus(8, ChronoUnit.SECONDS);
+        Instant attendanceOpenAt = now.minus(10, ChronoUnit.MINUTES);
+        Event evidenceEvent = publishedEvent("Hội thảo minh chứng sau khi đóng cổng", now.plus(1, ChronoUnit.DAYS),
+                attendanceOpenAt, attendanceCloseAt);
+        evidenceEvent.setAttendanceMethod(AttendanceMethod.EVIDENCE);
+        eventRepository.saveAndFlush(evidenceEvent);
+        register(evidenceEvent.getId(), userId("sv001"), RegistrationStatus.REGISTERED);
+        Event proxyEvent = publishedEvent("Hội thảo nộp hộ sau khi đóng cổng", now.plus(1, ChronoUnit.DAYS),
+                attendanceOpenAt, attendanceCloseAt);
+        register(proxyEvent.getId(), userId("sv001"), RegistrationStatus.REGISTERED);
+        register(proxyEvent.getId(), userId("sv002"), RegistrationStatus.REGISTERED);
+
+        for (Event event : List.of(evidenceEvent, proxyEvent)) {
+            patchState(event.getId(), ownerToken, "CLOSE_ATT")
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.attendanceManualState").value("CLOSED"));
+        }
+        awaitPast(attendanceCloseAt);
+
+        // Ngoài khung không mở lại được (A-EVT-04), nhưng cờ đóng cũng không còn chặn minh chứng và nộp hộ
+        patchState(evidenceEvent.getId(), ownerToken, "OPEN_ATT")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ATTENDANCE_NOT_OPEN"));
+        submitEvidence(evidenceEvent.getId(), registeredStudentToken)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING"));
+        submitProxy(proxyEvent.getId(), studentToken, "4901040001")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.isProxy").value(true));
     }
 
     @Test
@@ -348,12 +433,53 @@ class EventStateIT {
 
     private List<Map<String, Object>> auditRows(UUID eventId, String action) {
         return jdbcClient.sql("""
-                        SELECT action, outcome, details FROM audit_logs
+                        SELECT action, outcome, reason_code, details FROM audit_logs
                         WHERE target_type = 'EVENT' AND target_id = :id AND action = :action
+                        ORDER BY occurred_at, id
                         """)
                 .param("id", eventId.toString())
                 .param("action", action)
                 .query().listOfRows();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> detailsOf(Map<String, Object> audit) {
+        return objectMapper.readValue(String.valueOf(audit.get("details")), Map.class);
+    }
+
+    private ResultActions checkInGps(UUID eventId, String token) throws Exception {
+        return mockMvc.perform(post("/api/v1/events/{id}/attendance/gps", eventId)
+                .header("Authorization", "Bearer " + token)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"latitude\":13.758900,\"longitude\":109.218300,\"accuracyMeters\":15.0}"));
+    }
+
+    private ResultActions submitEvidence(UUID eventId, String token) throws Exception {
+        return mockMvc.perform(multipart("/api/v1/events/{id}/attendance/evidence", eventId)
+                .file(new MockMultipartFile("file", "proof.png", "image/png",
+                        EvidenceFileValidatorTest.createValidImage("png", 20, 20)))
+                .header("Authorization", "Bearer " + token)
+                .header("Idempotency-Key", UUID.randomUUID().toString()));
+    }
+
+    private ResultActions submitProxy(UUID eventId, String token, String targetStudentCode) throws Exception {
+        return mockMvc.perform(multipart("/api/v1/events/{id}/attendance/proxy", eventId)
+                .file(new MockMultipartFile("file", "proxy.png", "image/png",
+                        EvidenceFileValidatorTest.createValidImage("png", 20, 20)))
+                .param("studentCode", targetStudentCode)
+                .header("Authorization", "Bearer " + token)
+                .header("Idempotency-Key", UUID.randomUUID().toString()));
+    }
+
+    private static void awaitPast(Instant instant) throws InterruptedException {
+        long giveUpAt = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (!Instant.now().isAfter(instant.plusMillis(300))) {
+            if (System.nanoTime() > giveUpAt) {
+                throw new IllegalStateException("Đồng hồ hệ thống chưa đi qua " + instant);
+            }
+            Thread.sleep(50);
+        }
     }
 
     private ResultActions patchState(UUID eventId, String token, String action) throws Exception {

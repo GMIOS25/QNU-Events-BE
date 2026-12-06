@@ -1,5 +1,7 @@
 package vn.edu.qnu.events.event;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -29,6 +31,7 @@ public class EventLifecycleService {
     private static final String ACTOR_ROLE = "EVENT_OWNER";
     private static final String AUDIT_TARGET_TYPE = "EVENT";
     private static final String NOTIFY_EVENT_CANCELLED = "NOTIFY_EVENT_CANCELLED";
+    private static final Logger log = LoggerFactory.getLogger(EventLifecycleService.class);
 
     private final EventRepository eventRepository;
     private final EventService eventService;
@@ -62,30 +65,36 @@ public class EventLifecycleService {
         StateOutcome outcome = transactionTemplate.execute(status -> changeState(id, action, currentUser.userId()));
 
         if (outcome.rejection() != null) {
-            audit(currentUser, id, ACTION_STATE_CHANGED, "DENIED", outcome.rejection().reasonCode(),
-                    Map.of("action", action.name()));
+            recordAuditSafely(id, () -> audit(currentUser, id, ACTION_STATE_CHANGED, "DENIED",
+                    outcome.rejection().reasonCode(), Map.of("action", action.name())));
             throw outcome.rejection().exception();
         }
         if (outcome.changed()) {
-            audit(currentUser, id, ACTION_STATE_CHANGED, "SUCCESS", null,
-                    Map.of("action", action.name(), "from", outcome.from(), "to", outcome.to()));
+            recordAuditSafely(id, () -> audit(currentUser, id, ACTION_STATE_CHANGED, "SUCCESS", null,
+                    Map.of("action", action.name(), "from", outcome.from(), "to", outcome.to())));
         }
         return eventService.toDetail(outcome.event(), null, currentUser);
     }
 
     public EventDetail cancel(UUID id, String reason) {
         CurrentUser currentUser = CurrentUserProvider.require();
+        // Kiểm quyền trước lý do để người không phải chủ sự kiện nhận 403, sự kiện không có nhận 404.
+        requireOwnedEvent(id, currentUser.userId());
         String normalizedReason = normalizeCancelReason(reason);
         CancelOutcome outcome = transactionTemplate.execute(
                 status -> cancelWithinTransaction(id, normalizedReason, currentUser.userId()));
 
         if (outcome.rejection() != null) {
-            audit(currentUser, id, ACTION_CANCELLED, "DENIED", outcome.rejection().reasonCode(), Map.of());
+            recordAuditSafely(id, () -> audit(currentUser, id, ACTION_CANCELLED, "DENIED",
+                    outcome.rejection().reasonCode(), Map.of()));
             throw outcome.rejection().exception();
         }
         if (outcome.changed()) {
-            audit(currentUser, id, ACTION_CANCELLED, "SUCCESS", null,
-                    Map.of("notifiedStudents", outcome.notifiedStudents()));
+            recordAuditSafely(id, () -> audit(currentUser, id, ACTION_CANCELLED, "SUCCESS", null, Map.of(
+                    "from", EventStatus.PUBLISHED.name(),
+                    "to", EventStatus.CANCELLED.name(),
+                    "reason", normalizedReason,
+                    "notifiedStudents", outcome.notifiedStudents())));
         }
         return eventService.toDetail(outcome.event(), null, currentUser);
     }
@@ -183,6 +192,16 @@ public class EventLifecycleService {
                 reasonCode,
                 details
         );
+    }
+
+    // Giao dịch chính đã commit: lỗi ghi audit không được trả 500 lệch với dữ liệu đã lưu (A-QE8-01).
+    private void recordAuditSafely(UUID eventId, Runnable auditWrite) {
+        try {
+            auditWrite.run();
+        } catch (RuntimeException ex) {
+            log.error("Không thể ghi audit sau khi giao dịch vòng đời sự kiện đã commit [eventId={}]: {}",
+                    eventId, ex.getMessage());
+        }
     }
 
     private record StateOutcome(Event event, boolean changed, String from, String to,

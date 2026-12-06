@@ -274,12 +274,13 @@ public class Event {
         return status == EventStatus.PUBLISHED && !registrationClosedEarly && !now.isAfter(registrationDeadline);
     }
 
-    public boolean isAttendanceManuallyClosed() {
-        return attendanceManualState == AttendanceManualState.CLOSED;
+    // Đóng tay chỉ chặn tới hết khung điểm danh; sau đó minh chứng và nộp hộ chạy theo hạn riêng (A-QE32-03).
+    public boolean isAttendanceManuallyClosedAt(Instant now) {
+        return attendanceManualState == AttendanceManualState.CLOSED && !now.isAfter(attendanceCloseAt);
     }
 
     public boolean isAttendanceOpenAt(Instant now) {
-        return status == EventStatus.PUBLISHED && !isAttendanceManuallyClosed()
+        return status == EventStatus.PUBLISHED && !isAttendanceManuallyClosedAt(now)
                 && !now.isBefore(attendanceOpenAt) && !now.isAfter(attendanceCloseAt);
     }
 }

@@ -1,6 +1,7 @@
 package vn.edu.qnu.events.event;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
+import vn.edu.qnu.events.evidence.EvidenceStoragePort;
 
 import java.time.Instant;
 import java.util.List;
@@ -48,8 +49,12 @@ final class EventLifecycleTestSupport {
         return event;
     }
 
-    static void deleteEventRows(JdbcClient jdbcClient, UUID eventId) {
+    static void deleteEventRows(JdbcClient jdbcClient, EvidenceStoragePort evidenceStorage, UUID eventId) {
         String id = eventId.toString();
+        for (String storageKey : jdbcClient.sql("SELECT storage_key FROM attendance_evidences WHERE event_id = :id")
+                .param("id", eventId).query(String.class).list()) {
+            evidenceStorage.delete(storageKey);
+        }
         jdbcClient.sql("DELETE FROM notifications WHERE payload->>'eventId' = :id").param("id", id).update();
         jdbcClient.sql("DELETE FROM outbox_events WHERE payload->>'eventId' = :id").param("id", id).update();
         for (String table : List.of("attendance_evidences", "attendance_attempts", "attendances", "registrations",

@@ -16,6 +16,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import tools.jackson.databind.ObjectMapper;
 import vn.edu.qnu.events.auth.AuthService;
 import vn.edu.qnu.events.auth.LoginRequest;
+import vn.edu.qnu.events.evidence.EvidenceStoragePort;
 import vn.edu.qnu.events.notification.Notification;
 import vn.edu.qnu.events.notification.NotificationRepository;
 import vn.edu.qnu.events.outbox.OutboxPoller;
@@ -69,6 +70,9 @@ class EventCancelIT {
     @Autowired
     private NotificationRepository notificationRepository;
 
+    @Autowired
+    private EvidenceStoragePort evidenceStorage;
+
     private String ownerToken;
     private String otherOwnerToken;
     private String sv001Token;
@@ -90,7 +94,7 @@ class EventCancelIT {
     @AfterEach
     void tearDown() {
         for (UUID eventId : createdEventIds) {
-            EventLifecycleTestSupport.deleteEventRows(jdbcClient, eventId);
+            EventLifecycleTestSupport.deleteEventRows(jdbcClient, evidenceStorage, eventId);
         }
     }
 
@@ -130,25 +134,13 @@ class EventCancelIT {
                 .single()
                 .toInstant()).isAfter(before.minusSeconds(5));
 
-        List<String> outboxPayloads = jdbcClient.sql("""
-                        SELECT payload::text FROM outbox_events
-                        WHERE event_type = 'NOTIFY_EVENT_CANCELLED' AND payload->>'eventId' = :id
-                        """)
-                .param("id", event.getId().toString())
-                .query(String.class)
-                .list();
-        assertThat(outboxPayloads).hasSize(1);
-        Map<?, ?> payload = objectMapper.readValue(outboxPayloads.get(0), Map.class);
-        List<String> recipients = ((List<?>) payload.get("userIds")).stream().map(String::valueOf).toList();
-        assertThat(recipients).containsExactlyInAnyOrder(sv001.toString(), sv002.toString());
+        Map<?, ?> payload = singleCancellationOutboxPayload(event.getId());
+        assertThat(recipientsOf(payload)).containsExactlyInAnyOrder(sv001.toString(), sv002.toString());
         assertThat(payload.get("reason")).isEqualTo(REASON);
 
         outboxPoller.pollOnce();
 
-        List<Notification> notes = notificationRepository.findAll().stream()
-                .filter(n -> "NOTIFY_EVENT_CANCELLED".equals(n.getType()))
-                .filter(n -> event.getId().toString().equals(String.valueOf(n.getPayload().get("eventId"))))
-                .toList();
+        List<Notification> notes = cancellationNotifications(event.getId());
         assertThat(notes).extracting(Notification::getUserId).containsExactlyInAnyOrder(sv001, sv002);
         assertThat(notes).allSatisfy(n -> {
             assertThat(n.getTitle()).isEqualTo("Sự kiện đã bị hủy");
@@ -164,6 +156,44 @@ class EventCancelIT {
         List<Map<String, Object>> audits = auditRows(event.getId(), "EVENT_CANCELLED");
         assertThat(audits).hasSize(1);
         assertThat(audits.get(0)).containsEntry("outcome", "SUCCESS");
+        assertThat(detailsOf(audits.get(0))).containsExactlyInAnyOrderEntriesOf(Map.of(
+                "from", "PUBLISHED", "to", "CANCELLED", "reason", REASON, "notifiedStudents", 2));
+    }
+
+    @Test
+    @DisplayName("QE-32: sinh viên ở danh sách chờ cũng nhận thông báo hủy, sinh viên đã hủy đăng ký thì không")
+    void waitingListStudentsAlsoReceiveTheCancellationNotification() throws Exception {
+        Event event = publishedEvent("Hội thảo hủy có danh sách chờ " + UUID.randomUUID());
+        UUID sv001 = userId("sv001");
+        UUID sv002 = userId("sv002");
+        UUID sv003 = userId("sv003");
+        mockMvc.perform(post("/api/v1/events/{id}/registrations", event.getId())
+                        .header("Authorization", "Bearer " + sv001Token))
+                .andExpect(status().isCreated());
+        register(event.getId(), sv002, RegistrationStatus.WAITING_LIST);
+        register(event.getId(), sv003, RegistrationStatus.CANCELLED);
+
+        cancel(event.getId(), ownerToken, REASON)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        assertThat(recipientsOf(singleCancellationOutboxPayload(event.getId())))
+                .containsExactlyInAnyOrder(sv001.toString(), sv002.toString());
+
+        outboxPoller.pollOnce();
+
+        assertThat(cancellationNotifications(event.getId()))
+                .extracting(Notification::getUserId)
+                .containsExactlyInAnyOrder(sv001, sv002);
+        mockMvc.perform(get("/api/v1/me/notifications")
+                        .header("Authorization", "Bearer " + sv002Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].type").value("NOTIFY_EVENT_CANCELLED"));
+        assertThat(jdbcClient.sql("""
+                        SELECT status FROM registrations WHERE event_id = :id AND student_id = :student
+                        """)
+                .param("id", event.getId()).param("student", sv002)
+                .query(String.class).single()).isEqualTo("WAITING_LIST");
     }
 
     @Test
@@ -183,10 +213,16 @@ class EventCancelIT {
     void cancelValidatesReasonLength() throws Exception {
         Event event = publishedEvent("Hội thảo kiểm tra lý do " + UUID.randomUUID());
 
-        cancel(event.getId(), ownerToken, "{}")
+        // Body thiếu hẳn lý do (không có trường, để null, hoặc rỗng) đều bị từ chối
+        for (String bodyWithoutReason : List.of("{}", "{\"reason\":null}")) {
+            cancelRaw(event.getId(), ownerToken, bodyWithoutReason)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.details.fields.reason").isNotEmpty());
+        }
+        cancelRaw(event.getId(), ownerToken, "")
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.details.fields.reason").isNotEmpty());
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
         for (String invalid : List.of("", "   ", "ngắn quá", "  " + "x".repeat(9) + "  ", "y".repeat(501))) {
             cancel(event.getId(), ownerToken, invalid)
                     .andExpect(status().isBadRequest())
@@ -289,6 +325,13 @@ class EventCancelIT {
         cancel(published.getId(), sv001Token, REASON)
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        // Quyền được kiểm trước lý do: người không phải chủ nhận 403, sự kiện không có nhận 404 dù lý do không hợp lệ
+        cancel(published.getId(), otherOwnerToken, "ngắn")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        cancel(UUID.randomUUID(), ownerToken, "ngắn")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
         cancel(published.getId(), null, REASON)
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
@@ -321,13 +364,40 @@ class EventCancelIT {
     }
 
     private ResultActions cancel(UUID eventId, String token, String reason) throws Exception {
+        return cancelRaw(eventId, token, objectMapper.writeValueAsString(Map.of("reason", reason)));
+    }
+
+    private ResultActions cancelRaw(UUID eventId, String token, String jsonBody) throws Exception {
         MockHttpServletRequestBuilder request = post("/api/v1/events/{id}/cancel", eventId)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of("reason", reason)));
+                .content(jsonBody);
         if (token != null) {
             request = request.header("Authorization", "Bearer " + token);
         }
         return mockMvc.perform(request);
+    }
+
+    private Map<?, ?> singleCancellationOutboxPayload(UUID eventId) {
+        List<String> payloads = jdbcClient.sql("""
+                        SELECT payload::text FROM outbox_events
+                        WHERE event_type = 'NOTIFY_EVENT_CANCELLED' AND payload->>'eventId' = :id
+                        """)
+                .param("id", eventId.toString())
+                .query(String.class)
+                .list();
+        assertThat(payloads).hasSize(1);
+        return objectMapper.readValue(payloads.get(0), Map.class);
+    }
+
+    private static List<String> recipientsOf(Map<?, ?> payload) {
+        return ((List<?>) payload.get("userIds")).stream().map(String::valueOf).toList();
+    }
+
+    private List<Notification> cancellationNotifications(UUID eventId) {
+        return notificationRepository.findAll().stream()
+                .filter(n -> "NOTIFY_EVENT_CANCELLED".equals(n.getType()))
+                .filter(n -> eventId.toString().equals(String.valueOf(n.getPayload().get("eventId"))))
+                .toList();
     }
 
     private UUID userId(String loginId) {
@@ -352,11 +422,17 @@ class EventCancelIT {
 
     private List<Map<String, Object>> auditRows(UUID eventId, String action) {
         return jdbcClient.sql("""
-                        SELECT action, outcome, details FROM audit_logs
+                        SELECT action, outcome, reason_code, details FROM audit_logs
                         WHERE target_type = 'EVENT' AND target_id = :id AND action = :action
+                        ORDER BY occurred_at, id
                         """)
                 .param("id", eventId.toString())
                 .param("action", action)
                 .query().listOfRows();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> detailsOf(Map<String, Object> audit) {
+        return objectMapper.readValue(String.valueOf(audit.get("details")), Map.class);
     }
 }
