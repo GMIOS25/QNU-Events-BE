@@ -39,6 +39,55 @@ public final class CatalogImportSupport {
         return rawHeader.replace("\uFEFF", "").trim().toLowerCase(Locale.ROOT);
     }
 
+    public static <F extends Enum<F>> java.util.Map<F, Integer> resolveHeaderIndices(
+            List<String> rawHeaders,
+            Class<F> fieldClass,
+            java.util.Map<String, F> headerAliases
+    ) {
+        java.util.Map<F, Integer> indices = new java.util.EnumMap<>(fieldClass);
+        if (rawHeaders != null) {
+            for (int i = 0; i < rawHeaders.size(); i++) {
+                String normalized = normalizeHeader(rawHeaders.get(i));
+                if (normalized.isEmpty()) {
+                    continue;
+                }
+                F mapped = headerAliases.get(normalized);
+                if (mapped != null) {
+                    indices.putIfAbsent(mapped, i);
+                }
+            }
+        }
+        return indices;
+    }
+
+    public static <F extends Enum<F>> String rawValue(
+            ParsedRow row,
+            java.util.Map<F, Integer> fieldIndices,
+            F field
+    ) {
+        if (row == null || field == null || fieldIndices == null) {
+            return "";
+        }
+        Integer idx = fieldIndices.get(field);
+        if (idx == null) {
+            return "";
+        }
+        List<String> values = row.rawValues();
+        if (idx < 0 || idx >= values.size()) {
+            return "";
+        }
+        String value = values.get(idx);
+        return value != null ? value : "";
+    }
+
+    public static ImportFileException missingRequiredColumnsException(List<String> missingColumns) {
+        return new ImportFileException(
+                ImportErrorCode.FILE_MISSING_REQUIRED_COLUMNS,
+                "Tệp thiếu cột bắt buộc: " + String.join(", ", missingColumns) + ".",
+                java.util.Map.of("missingColumns", List.copyOf(missingColumns))
+        );
+    }
+
     public static String normalizeNfcTrim(String value) {
         if (value == null) {
             return "";
