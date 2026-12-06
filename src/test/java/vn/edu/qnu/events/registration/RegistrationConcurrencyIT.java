@@ -1260,4 +1260,97 @@ class RegistrationConcurrencyIT {
         assertThat(p2Used).isBetween(0, 2).isEqualTo(p2RegisteredRows);
         assertThat(regCount).isBetween(0, 6).isEqualTo(p1Used + p2Used);
     }
+
+    @Test
+    @DisplayName("C2.4: 2 SV REGISTERED hủy đồng thời SAU registration_deadline & closed_early (trước start_at - 12h) -> vẫn đôn FIFO, chặn đăng ký lại 409 REGISTRATION_CLOSED")
+    void c2_concurrentCancelsAfterRegistrationDeadlineAndEarlyClosePromoteDistinctFifo() throws Exception {
+        Event event = createPublishedEvent("C2 Post-Deadline Concurrent Promote", 2, Set.of(k49Class1Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 2, 1, false, true, null);
+
+        List<StudentIdentity> holders = createStudents("c2_pd_h", k49Class1Id, 2);
+        List<StudentIdentity> waiters = createStudents("c2_pd_w", k49Class1Id, 3);
+
+        for (StudentIdentity h : holders) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + h.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("REGISTERED"));
+        }
+        for (int i = 0; i < waiters.size(); i++) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + waiters.get(i).token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                    .andExpect(jsonPath("$.waitOrder").value(i + 1));
+        }
+
+        // Close registration via both past deadline and registration_closed_early while start_at remains > 12h away
+        jdbcTemplate.update("""
+                        UPDATE events
+                        SET registration_deadline = :pastDeadline,
+                            registration_closed_early = true
+                        WHERE id = :id
+                        """,
+                new MapSqlParameterSource()
+                        .addValue("id", event.getId(), Types.OTHER)
+                        .addValue("pastDeadline", Timestamp.from(Instant.now().minus(5, ChronoUnit.MINUTES)), Types.TIMESTAMP)
+        );
+
+        List<CancelAttemptOutcome> cancelOutcomes = runConcurrentCancels(event.getId(), holders, null, 2);
+        assertThat(cancelOutcomes).hasSize(2);
+        assertThat(cancelOutcomes).allSatisfy(o -> {
+            assertThat(o.httpStatus()).isEqualTo(200);
+            assertThat(o.status()).isEqualTo("CANCELLED");
+            assertThat(o.errorCode()).isNull();
+        });
+
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + waiters.get(0).token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.poolId").value(p1.toString()))
+                .andExpect(jsonPath("$.waitOrder").doesNotExist());
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + waiters.get(1).token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.poolId").value(p1.toString()))
+                .andExpect(jsonPath("$.waitOrder").doesNotExist());
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + waiters.get(2).token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.waitPosition").value(1));
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(2);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(2);
+        assertThat(queryRegistrationCountByStatusAndPool(event.getId(), "REGISTERED", p1)).isEqualTo(2);
+        assertThat(queryCancelAuditCount(event.getId(), "SUCCESS", null)).isEqualTo(2);
+
+        List<Map<String, Object>> promotedAudits = queryPromotedAudits(event.getId());
+        assertThat(promotedAudits).hasSize(2);
+        assertThat(promotedAudits)
+                .extracting(r -> String.valueOf(r.get("promoted_student_id")))
+                .containsExactlyInAnyOrder(waiters.get(0).userId().toString(), waiters.get(1).userId().toString());
+
+        drainOutbox();
+
+        List<Map<String, Object>> outboxRows = queryNotifyWaitlistOutboxRows(event.getId());
+        assertThat(outboxRows).hasSize(2);
+        assertThat(outboxRows).allSatisfy(row -> assertThat(row.get("status")).isEqualTo("PROCESSED"));
+        assertThat(outboxRows)
+                .extracting(r -> String.valueOf(r.get("user_id")))
+                .containsExactlyInAnyOrder(waiters.get(0).userId().toString(), waiters.get(1).userId().toString());
+
+        List<Map<String, Object>> notifications = queryWaitlistNotifications(event.getId());
+        assertThat(notifications)
+                .extracting(r -> String.valueOf(r.get("user_id")))
+                .containsExactlyInAnyOrder(waiters.get(0).userId().toString(), waiters.get(1).userId().toString());
+
+        // Re-registration after deadline must still be blocked with 409 REGISTRATION_CLOSED
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + holders.get(0).token()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REGISTRATION_CLOSED"));
+    }
 }
