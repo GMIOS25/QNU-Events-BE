@@ -14,6 +14,8 @@ public record EventSummary(
         int remainingQuota,
         boolean registrationOpen,
         boolean attendanceOpen,
+        AttendanceManualState attendanceManualState,
+        boolean registrationClosedEarly,
         String myRegistrationStatus,
         EventStatus status,
         String activityType,

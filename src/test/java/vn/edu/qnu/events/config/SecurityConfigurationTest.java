@@ -13,12 +13,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -44,6 +46,16 @@ class SecurityConfigurationTest {
         @PostMapping("/api/v1/events")
         public String postEvents() {
             return "created";
+        }
+
+        @PatchMapping("/api/v1/events/{id}/state")
+        public String patchEventState() {
+            return "state-ok";
+        }
+
+        @PostMapping("/api/v1/events/{id}/cancel")
+        public String postEventCancel() {
+            return "cancel-ok";
         }
 
         @PostMapping("/api/v1/events/{id}/attendance/gps")
@@ -544,6 +556,58 @@ class SecurityConfigurationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
         mockMvc.perform(post("/api/v1/admin/imports/students/template"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void eventStateAndCancelEndpointsRejectAnonymousWith401() throws Exception {
+        mockMvc.perform(patch("/api/v1/events/" + EVENT_ID + "/state"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        mockMvc.perform(post("/api/v1/events/" + EVENT_ID + "/cancel"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void eventStateAndCancelEndpointsAllowEventOwner() throws Exception {
+        mockMvc.perform(patch("/api/v1/events/" + EVENT_ID + "/state"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/events/" + EVENT_ID + "/cancel"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void eventStateAndCancelEndpointsRejectStudentWith403() throws Exception {
+        assertEventStateAndCancelForbidden();
+    }
+
+    @Test
+    @WithMockUser(roles = "CLASS_REPRESENTATIVE")
+    void eventStateAndCancelEndpointsRejectClassRepresentativeWith403() throws Exception {
+        assertEventStateAndCancelForbidden();
+    }
+
+    @Test
+    @WithMockUser(roles = "CVHT")
+    void eventStateAndCancelEndpointsRejectCvhtWith403() throws Exception {
+        assertEventStateAndCancelForbidden();
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    void eventStateAndCancelEndpointsRejectSystemAdminWith403() throws Exception {
+        assertEventStateAndCancelForbidden();
+    }
+
+    private void assertEventStateAndCancelForbidden() throws Exception {
+        mockMvc.perform(patch("/api/v1/events/" + EVENT_ID + "/state"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(post("/api/v1/events/" + EVENT_ID + "/cancel"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }

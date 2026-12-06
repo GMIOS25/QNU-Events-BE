@@ -117,6 +117,8 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.PUT, "/api/v1/events/{id}").hasRole("EVENT_OWNER");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/preview").hasRole("EVENT_OWNER");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/publish").hasRole("EVENT_OWNER");
+                    requests.requestMatchers(HttpMethod.PATCH, "/api/v1/events/{id}/state").hasRole("EVENT_OWNER");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/cancel").hasRole("EVENT_OWNER");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/qr").hasRole("EVENT_OWNER");
                     // SYSTEM_ADMIN cũng cần danh sách lớp cho màn phân công BCS/CVHT
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/classes").hasAnyRole("EVENT_OWNER", "SYSTEM_ADMIN");

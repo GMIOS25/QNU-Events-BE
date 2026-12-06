@@ -6,6 +6,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -22,9 +23,11 @@ import java.util.UUID;
 public class EventController {
 
     private final EventService eventService;
+    private final EventLifecycleService eventLifecycleService;
 
-    public EventController(EventService eventService) {
+    public EventController(EventService eventService, EventLifecycleService eventLifecycleService) {
         this.eventService = eventService;
+        this.eventLifecycleService = eventLifecycleService;
     }
 
     @PostMapping
@@ -46,6 +49,16 @@ public class EventController {
     @PostMapping("/{id}/publish")
     public EventDetail publish(@PathVariable UUID id, @Valid @RequestBody PublishRequest request) {
         return eventService.publish(id, request);
+    }
+
+    @PatchMapping("/{id}/state")
+    public EventDetail updateState(@PathVariable UUID id, @Valid @RequestBody EventStateRequest request) {
+        return eventLifecycleService.updateState(id, request.action());
+    }
+
+    @PostMapping("/{id}/cancel")
+    public EventDetail cancel(@PathVariable UUID id, @RequestBody CancelEventRequest request) {
+        return eventLifecycleService.cancel(id, request.reason());
     }
 
     @GetMapping
