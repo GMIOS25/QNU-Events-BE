@@ -16,6 +16,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Component
 class RegistrationIdempotencyCache {
 
+    enum Operation {
+        REGISTER,
+        CANCEL
+    }
+
     private static final int DEFAULT_MAX_ENTRIES = 10_000;
     private static final Duration TTL = Duration.ofHours(24);
 
@@ -35,10 +40,14 @@ class RegistrationIdempotencyCache {
     }
 
     Optional<UUID> get(UUID eventId, UUID studentId, String idempotencyKey) {
-        if (eventId == null || studentId == null || idempotencyKey == null) {
+        return get(Operation.REGISTER, eventId, studentId, idempotencyKey);
+    }
+
+    Optional<UUID> get(Operation operation, UUID eventId, UUID studentId, String idempotencyKey) {
+        if (operation == null || eventId == null || studentId == null || idempotencyKey == null) {
             return Optional.empty();
         }
-        CacheKey key = new CacheKey(eventId, studentId, idempotencyKey);
+        CacheKey key = new CacheKey(operation, eventId, studentId, idempotencyKey);
         CachedEntry entry = entries.get(key);
         if (entry == null) {
             return Optional.empty();
@@ -52,21 +61,29 @@ class RegistrationIdempotencyCache {
     }
 
     void put(UUID eventId, UUID studentId, String idempotencyKey, UUID registrationId) {
-        if (eventId == null || studentId == null || idempotencyKey == null || registrationId == null) {
+        put(Operation.REGISTER, eventId, studentId, idempotencyKey, registrationId);
+    }
+
+    void put(Operation operation, UUID eventId, UUID studentId, String idempotencyKey, UUID registrationId) {
+        if (operation == null || eventId == null || studentId == null || idempotencyKey == null || registrationId == null) {
             return;
         }
         Instant now = Instant.now(clock);
         if (entries.size() >= maxEntries) {
             evictIfNeeded(now);
         }
-        entries.put(new CacheKey(eventId, studentId, idempotencyKey), new CachedEntry(registrationId, now.plus(TTL)));
+        entries.put(new CacheKey(operation, eventId, studentId, idempotencyKey), new CachedEntry(registrationId, now.plus(TTL)));
     }
 
     void remove(UUID eventId, UUID studentId, String idempotencyKey) {
-        if (eventId == null || studentId == null || idempotencyKey == null) {
+        remove(Operation.REGISTER, eventId, studentId, idempotencyKey);
+    }
+
+    void remove(Operation operation, UUID eventId, UUID studentId, String idempotencyKey) {
+        if (operation == null || eventId == null || studentId == null || idempotencyKey == null) {
             return;
         }
-        entries.remove(new CacheKey(eventId, studentId, idempotencyKey));
+        entries.remove(new CacheKey(operation, eventId, studentId, idempotencyKey));
     }
 
     int size() {
@@ -97,7 +114,7 @@ class RegistrationIdempotencyCache {
         }
     }
 
-    private record CacheKey(UUID eventId, UUID studentId, String idempotencyKey) {
+    private record CacheKey(Operation operation, UUID eventId, UUID studentId, String idempotencyKey) {
     }
 
     private record CachedEntry(UUID registrationId, Instant expiresAt) {
