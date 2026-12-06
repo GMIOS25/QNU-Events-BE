@@ -19,6 +19,7 @@ import vn.edu.qnu.events.auth.UserStatus;
 import vn.edu.qnu.events.common.ApiException;
 import vn.edu.qnu.events.common.ErrorCode;
 import vn.edu.qnu.events.event.EventStatus;
+import vn.edu.qnu.events.outbox.OutboxPublisher;
 import vn.edu.qnu.events.registration.EventPoolMatcher.StudentScopeProfile;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPoolRow;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPreconditionSnapshot;
@@ -54,6 +55,7 @@ class RegistrationServiceTest {
     private RegistrationIdempotencyCache idempotencyCache;
     private AppUserRepository appUserRepository;
     private AuditService auditService;
+    private OutboxPublisher outboxPublisher;
     private List<String> lifecycleEvents;
     private RegistrationService registrationService;
 
@@ -72,6 +74,7 @@ class RegistrationServiceTest {
         idempotencyCache = new RegistrationIdempotencyCache(Clock.fixed(now, ZoneOffset.UTC));
         appUserRepository = mock(AppUserRepository.class);
         auditService = mock(AuditService.class);
+        outboxPublisher = mock(OutboxPublisher.class);
         lifecycleEvents = new ArrayList<>();
 
         PlatformTransactionManager recordingTxManager = new PlatformTransactionManager() {
@@ -102,6 +105,7 @@ class RegistrationServiceTest {
                 idempotencyCache,
                 appUserRepository,
                 auditService,
+                outboxPublisher,
                 Clock.fixed(now, ZoneOffset.UTC),
                 recordingTxManager
         );
