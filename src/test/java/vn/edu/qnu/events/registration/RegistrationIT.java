@@ -33,15 +33,18 @@ import vn.edu.qnu.events.event.AttendanceMethod;
 import vn.edu.qnu.events.event.Event;
 import vn.edu.qnu.events.event.EventRepository;
 import vn.edu.qnu.events.event.EventStatus;
+import vn.edu.qnu.events.outbox.OutboxPoller;
 import vn.edu.qnu.events.student.OrgClass;
 import vn.edu.qnu.events.student.OrgClassRepository;
 
 import java.sql.Timestamp;
 import java.sql.Types;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -54,6 +57,7 @@ import java.util.stream.LongStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -102,6 +106,9 @@ class RegistrationIT {
 
     @Autowired
     private RegistrationService registrationService;
+
+    @Autowired
+    private OutboxPoller outboxPoller;
 
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
@@ -997,5 +1004,392 @@ class RegistrationIT {
         assertThat(lockedAuditLogs.get(0).getAction()).isEqualTo("REGISTRATION_REJECTED");
         assertThat(lockedAuditLogs.get(0).getOutcome()).isEqualTo("REJECTED");
         assertThat(lockedAuditLogs.get(0).getReasonCode()).isEqualTo("FORBIDDEN");
+    }
+
+    @Test
+    @DisplayName("20. QE-40: Hủy REGISTERED trước mốc 12h hoàn đúng pool_id, đôn FIFO cùng pool, đẩy Outbox -> Notification")
+    void cancelRegisteredBeforeCutoffRefundsExactPoolPromotesSamePoolFifoAndDeliversOutboxNotification() throws Exception {
+        Event event = createPublishedEvent("QE-40 Pool Refund & Promote", 2, null, Set.of(k49Class1Id, k49Class2Id));
+        UUID pool1 = insertPool(event.getId(), "LOP", "K49CNTT1", 1, 1, false, true, null);
+        UUID pool2 = insertPool(event.getId(), "LOP", "K49CNTT2", 1, 2, false, true, null);
+
+        StudentIdentity p1Holder = createStudentIdentity("q40_p1h_" + UUID.randomUUID().toString().substring(0, 6), k49Class1Id);
+        StudentIdentity p1Waiter1 = createStudentIdentity("q40_p1w1_" + UUID.randomUUID().toString().substring(0, 6), k49Class1Id);
+        StudentIdentity p1Waiter2 = createStudentIdentity("q40_p1w2_" + UUID.randomUUID().toString().substring(0, 6), k49Class1Id);
+        StudentIdentity p2Holder = createStudentIdentity("q40_p2h_" + UUID.randomUUID().toString().substring(0, 6), k49Class2Id);
+        StudentIdentity p2Waiter = createStudentIdentity("q40_p2w_" + UUID.randomUUID().toString().substring(0, 6), k49Class2Id);
+
+        MvcResult regP1Holder = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + p1Holder.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.poolId").value(pool1.toString()))
+                .andReturn();
+        String p1HolderRegId = objectMapper.readTree(regP1Holder.getResponse().getContentAsString()).get("id").asText();
+
+        MvcResult regP1Waiter1 = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + p1Waiter1.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.poolId").value(pool1.toString()))
+                .andReturn();
+        String p1Waiter1RegId = objectMapper.readTree(regP1Waiter1.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + p1Waiter2.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.poolId").value(pool1.toString()));
+
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + p2Holder.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.poolId").value(pool2.toString()));
+
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + p2Waiter.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.poolId").value(pool2.toString()));
+
+        String traceCancel = "req-q40-ok-" + UUID.randomUUID().toString().substring(0, 8);
+        mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + p1Holder.token())
+                        .header("X-Request-Id", traceCancel))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(p1HolderRegId))
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        // P1 waiter1 promoted to REGISTERED; P1 waiter2 advances to waitPosition=1; P2 waiter untouched
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + p1Waiter1.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.poolId").value(pool1.toString()))
+                .andExpect(jsonPath("$.waitOrder").doesNotExist());
+
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + p1Waiter2.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.waitPosition").value(1));
+
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + p2Waiter.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.poolId").value(pool2.toString()))
+                .andExpect(jsonPath("$.waitPosition").value(1));
+
+        Integer pool1Used = jdbcTemplate.queryForObject(
+                "SELECT used FROM event_pools WHERE id = :id",
+                new MapSqlParameterSource("id", pool1),
+                Integer.class
+        );
+        assertThat(pool1Used).isEqualTo(1);
+        assertThat(eventRepository.findById(event.getId()).orElseThrow().getRegisteredCount()).isEqualTo(2);
+
+        // Outbox -> Notification delivery
+        outboxPoller.pollOnce();
+        List<Map<String, Object>> outboxRows = jdbcTemplate.queryForList("""
+                        SELECT status, payload->>'userId' AS user_id, payload->>'registrationId' AS reg_id
+                        FROM outbox_events
+                        WHERE event_type = 'NOTIFY_WAITLIST_PROMOTED'
+                          AND payload->>'eventId' = :eventId
+                        """,
+                new MapSqlParameterSource("eventId", event.getId().toString())
+        );
+        assertThat(outboxRows).hasSize(1);
+        assertThat(outboxRows.get(0).get("status")).isEqualTo("PROCESSED");
+        assertThat(outboxRows.get(0).get("user_id")).isEqualTo(p1Waiter1.userId().toString());
+        assertThat(outboxRows.get(0).get("reg_id")).isEqualTo(p1Waiter1RegId);
+
+        Integer notificationCount = jdbcTemplate.queryForObject("""
+                        SELECT COUNT(*)
+                        FROM notifications
+                        WHERE user_id = :userId
+                          AND type = 'NOTIFY_WAITLIST_PROMOTED'
+                          AND payload->>'eventId' = :eventId
+                        """,
+                new MapSqlParameterSource()
+                        .addValue("userId", p1Waiter1.userId(), Types.OTHER)
+                        .addValue("eventId", event.getId().toString(), Types.VARCHAR),
+                Integer.class
+        );
+        assertThat(notificationCount).isEqualTo(1);
+
+        List<AuditLog> traceLogs = auditLogRepository.findAll().stream()
+                .filter(l -> traceCancel.equals(l.getRequestId()))
+                .toList();
+        assertThat(traceLogs)
+                .extracting(AuditLog::getAction)
+                .containsExactlyInAnyOrder("REGISTRATION_CANCEL", "WAITLIST_PROMOTED");
+    }
+
+    @Test
+    @DisplayName("21. QE-40 C3: REGISTERED bị chặn 409 CANCELLATION_CUTOFF_PASSED trong 12h cuối; WAITING_LIST miễn mốc 12h")
+    void cancelCutoffBlocksRegisteredInside12hWindowAndAllowsWaitingList() throws Exception {
+        Event event = createPublishedEvent("QE-40 Cutoff 12h", 1, null, Set.of(k49Class1Id));
+        UUID pool1 = insertPool(event.getId(), "LOP", "K49CNTT1", 1, 1, false, true, null);
+
+        StudentIdentity holder = createStudentIdentity("q40_c3h_" + UUID.randomUUID().toString().substring(0, 6), k49Class1Id);
+        StudentIdentity waiter = createStudentIdentity("q40_c3w_" + UUID.randomUUID().toString().substring(0, 6), k49Class1Id);
+
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + holder.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"));
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + waiter.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"));
+
+        // Move start_at to now + 12h (so server_time >= start_at - 12h)
+        Instant nearStart = Instant.now().plus(12, ChronoUnit.HOURS);
+        jdbcTemplate.update("""
+                        UPDATE events
+                        SET start_at = :startAt,
+                            end_at = :endAt,
+                            attendance_open_at = :startAt,
+                            attendance_close_at = :endAt
+                        WHERE id = :id
+                        """,
+                new MapSqlParameterSource()
+                        .addValue("id", event.getId(), Types.OTHER)
+                        .addValue("startAt", Timestamp.from(nearStart), Types.TIMESTAMP)
+                        .addValue("endAt", Timestamp.from(nearStart.plus(2, ChronoUnit.HOURS)), Types.TIMESTAMP)
+        );
+
+        String traceRejected = "req-q40-c3-" + UUID.randomUUID().toString().substring(0, 8);
+        mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + holder.token())
+                        .header("X-Request-Id", traceRejected))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CANCELLATION_CUTOFF_PASSED"));
+
+        // Holder remains REGISTERED and pool.used remains 1
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + holder.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REGISTERED"));
+
+        // Waiter is exempt from 12h cutoff and can cancel anytime without changing quota
+        mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + waiter.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        Integer poolUsed = jdbcTemplate.queryForObject(
+                "SELECT used FROM event_pools WHERE id = :id",
+                new MapSqlParameterSource("id", pool1),
+                Integer.class
+        );
+        assertThat(poolUsed).isEqualTo(1);
+        assertThat(eventRepository.findById(event.getId()).orElseThrow().getRegisteredCount()).isEqualTo(1);
+
+        List<AuditLog> rejectedLogs = auditLogRepository.findAll().stream()
+                .filter(l -> traceRejected.equals(l.getRequestId()))
+                .toList();
+        assertThat(rejectedLogs).hasSize(1);
+        assertThat(rejectedLogs.get(0).getAction()).isEqualTo("REGISTRATION_CANCEL");
+        assertThat(rejectedLogs.get(0).getOutcome()).isEqualTo("REJECTED");
+        assertThat(rejectedLogs.get(0).getReasonCode()).isEqualTo("CANCELLATION_CUTOFF_PASSED");
+    }
+
+    @Test
+    @DisplayName("22. QE-40: Tiếp tục auto-promote sau registration_deadline và registration_closed_early miễn trước startAt - 12h")
+    void cancelPromotesAfterRegistrationDeadlineAndEarlyCloseBefore12hCutoff() throws Exception {
+        Event event = createPublishedEvent("QE-40 Post-Deadline Promote", 1, null, Set.of(k49Class1Id));
+        insertPool(event.getId(), "LOP", "K49CNTT1", 1, 1, false, true, null);
+
+        StudentIdentity holder = createStudentIdentity("q40_pdh_" + UUID.randomUUID().toString().substring(0, 6), k49Class1Id);
+        StudentIdentity waiter = createStudentIdentity("q40_pdw_" + UUID.randomUUID().toString().substring(0, 6), k49Class1Id);
+
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + holder.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"));
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + waiter.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"));
+
+        // Close registration both via past deadline and registration_closed_early, while startAt is still > 12h away
+        jdbcTemplate.update("""
+                        UPDATE events
+                        SET registration_deadline = :pastDeadline,
+                            registration_closed_early = true
+                        WHERE id = :id
+                        """,
+                new MapSqlParameterSource()
+                        .addValue("id", event.getId(), Types.OTHER)
+                        .addValue("pastDeadline", Timestamp.from(Instant.now().minus(5, ChronoUnit.MINUTES)), Types.TIMESTAMP)
+        );
+
+        mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + holder.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + waiter.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REGISTERED"));
+
+        Integer outboxCount = jdbcTemplate.queryForObject("""
+                        SELECT COUNT(*)
+                        FROM outbox_events
+                        WHERE event_type = 'NOTIFY_WAITLIST_PROMOTED'
+                          AND payload->>'eventId' = :eventId
+                          AND payload->>'userId' = :userId
+                        """,
+                new MapSqlParameterSource()
+                        .addValue("eventId", event.getId().toString(), Types.VARCHAR)
+                        .addValue("userId", waiter.userId().toString(), Types.VARCHAR),
+                Integer.class
+        );
+        assertThat(outboxCount).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("23. QE-40: Bỏ qua ứng viên không đủ điều kiện (STUDENT_PENALIZED, USER_NOT_ACTIVE, NOT_IN_AUDIENCE) và đôn người kế tiếp")
+    void cancelSkipsIneligibleWaitlistCandidatesAndPromotesNextValid() throws Exception {
+        Event event = createPublishedEvent("QE-40 Skip Ineligible", 1, null, Set.of(k49Class1Id));
+        UUID pool1 = insertPool(event.getId(), "LOP", "K49CNTT1", 1, 1, false, true, null);
+
+        StudentIdentity holder = createStudentIdentity("q40_skh_" + UUID.randomUUID().toString().substring(0, 6), k49Class1Id);
+        StudentIdentity w1Penalized = createStudentIdentity("q40_sk1_" + UUID.randomUUID().toString().substring(0, 6), k49Class1Id);
+        StudentIdentity w2Locked = createStudentIdentity("q40_sk2_" + UUID.randomUUID().toString().substring(0, 6), k49Class1Id);
+        StudentIdentity w3MovedClass = createStudentIdentity("q40_sk3_" + UUID.randomUUID().toString().substring(0, 6), k49Class1Id);
+        StudentIdentity w4Valid = createStudentIdentity("q40_sk4_" + UUID.randomUUID().toString().substring(0, 6), k49Class1Id);
+
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + holder.token()))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + w1Penalized.token()))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + w2Locked.token()))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + w3MovedClass.token()))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + w4Valid.token()))
+                .andExpect(status().isCreated());
+
+        // Make w1 penalized, w2 locked, w3 transferred to another class
+        jdbcTemplate.update("""
+                        INSERT INTO student_restrictions (id, student_id, source_event_id, banned_until)
+                        VALUES (:id, :studentId, :eventId, :bannedUntil)
+                        """,
+                new MapSqlParameterSource()
+                        .addValue("id", UUID.randomUUID(), Types.OTHER)
+                        .addValue("studentId", w1Penalized.userId(), Types.OTHER)
+                        .addValue("eventId", event.getId(), Types.OTHER)
+                        .addValue("bannedUntil", Timestamp.from(Instant.now().plus(3, ChronoUnit.DAYS)), Types.TIMESTAMP)
+        );
+        jdbcTemplate.update(
+                "UPDATE app_user SET status = 'LOCKED' WHERE id = :id",
+                new MapSqlParameterSource("id", w2Locked.userId())
+        );
+        jdbcTemplate.update(
+                "UPDATE app_user SET class_id = :newClassId WHERE id = :id",
+                new MapSqlParameterSource()
+                        .addValue("newClassId", k49Class2Id, Types.OTHER)
+                        .addValue("id", w3MovedClass.userId(), Types.OTHER)
+        );
+
+        String traceSkip = "req-q40-skip-" + UUID.randomUUID().toString().substring(0, 8);
+        mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + holder.token())
+                        .header("X-Request-Id", traceSkip))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        // w4 is promoted; w1 & w3 stay WAITING_LIST
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + w4Valid.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.poolId").value(pool1.toString()));
+
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + w1Penalized.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"));
+
+        List<AuditLog> skipAndPromoteLogs = auditLogRepository.findAll().stream()
+                .filter(l -> traceSkip.equals(l.getRequestId()))
+                .toList();
+        assertThat(skipAndPromoteLogs.stream().filter(l -> "WAITLIST_PROMOTE_SKIPPED".equals(l.getAction())).toList())
+                .extracting(AuditLog::getReasonCode)
+                .containsExactlyInAnyOrder("STUDENT_PENALIZED", "USER_NOT_ACTIVE", "NOT_IN_AUDIENCE");
+        assertThat(skipAndPromoteLogs.stream().filter(l -> "WAITLIST_PROMOTED".equals(l.getAction())).toList())
+                .hasSize(1);
+    }
+
+    @Test
+    @DisplayName("24. QE-40: Đăng ký lại sau CANCELLED thành công; replay Idempotency-Key hủy cũ không hủy bản ghi mới")
+    void reRegisterAfterCancelledSucceedsAndOldCancelIdempotencyKeyDoesNotCancelNewRegistration() throws Exception {
+        Event event = createPublishedEvent("QE-40 ReRegister & Idem Cancel", 2, null, Set.of(k49Class1Id));
+        UUID pool1 = insertPool(event.getId(), "LOP", "K49CNTT1", 2, 1, false, true, null);
+        StudentIdentity student = createStudentIdentity("q40_re_" + UUID.randomUUID().toString().substring(0, 6), k49Class1Id);
+
+        MvcResult reg1 = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student.token()))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String reg1Id = objectMapper.readTree(reg1.getResponse().getContentAsString()).get("id").asText();
+
+        String cancelKey1 = "idem-del-1-" + UUID.randomUUID();
+        mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + student.token())
+                        .header("Idempotency-Key", cancelKey1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(reg1Id))
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        // Repeat DELETE without key is idempotent (doesn't touch quota)
+        mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + student.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(reg1Id))
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        // Re-register after CANCELLED -> 201 Created with new registration id
+        MvcResult reg2 = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + student.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.poolId").value(pool1.toString()))
+                .andReturn();
+        String reg2Id = objectMapper.readTree(reg2.getResponse().getContentAsString()).get("id").asText();
+        assertThat(reg2Id).isNotEqualTo(reg1Id);
+
+        // Replay old cancelKey1 (both warm and cold cache) -> returns old reg1Id CANCELLED without cancelling reg2!
+        mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + student.token())
+                        .header("Idempotency-Key", cancelKey1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(reg1Id))
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        idempotencyCache.clear();
+        mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + student.token())
+                        .header("Idempotency-Key", cancelKey1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(reg1Id))
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + student.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(reg2Id))
+                .andExpect(jsonPath("$.status").value("REGISTERED"));
+        assertThat(eventRepository.findById(event.getId()).orElseThrow().getRegisteredCount()).isEqualTo(1);
     }
 }

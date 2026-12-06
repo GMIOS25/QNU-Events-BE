@@ -27,6 +27,10 @@ import vn.edu.qnu.events.event.EventStatus;
 import vn.edu.qnu.events.student.OrgClass;
 import vn.edu.qnu.events.student.OrgClassRepository;
 
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
@@ -34,6 +38,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -44,6 +49,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -83,6 +89,9 @@ class RegistrationConcurrencyIT {
 
     @Autowired
     private RegistrationIdempotencyCache idempotencyCache;
+
+    @Autowired
+    private DataSource dataSource;
 
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
@@ -783,5 +792,300 @@ class RegistrationConcurrencyIT {
         assertThat(queryEventNextWaitOrder(event.getId())).isEqualTo(1L);
         assertThat(registrationRepository.countByEventId(event.getId())).isEqualTo(2L);
         assertThat(queryCreateAuditCount(event.getId(), target.userId())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("C2.1: 2 SV REGISTERED hủy đồng thời cùng pool -> đôn 2 người chờ khác nhau theo FIFO, đúng quota & 2 outbox")
+    void c2_concurrentCancelsInSamePoolPromoteDistinctWaitlistStudentsFifo() throws Exception {
+        Event event = createPublishedEvent("C2 Concurrent Cancel Promote", 2, Set.of(k49Class1Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 2, 1, false, true, null);
+
+        List<StudentIdentity> holders = createStudents("c2_hold", k49Class1Id, 2);
+        List<StudentIdentity> waiters = createStudents("c2_wait", k49Class1Id, 3);
+
+        for (StudentIdentity h : holders) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + h.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("REGISTERED"));
+        }
+        for (int i = 0; i < waiters.size(); i++) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + waiters.get(i).token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                    .andExpect(jsonPath("$.waitOrder").value(i + 1));
+        }
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch readyLatch = new CountDownLatch(2);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(2);
+        ConcurrentLinkedQueue<Integer> statuses = new ConcurrentLinkedQueue<>();
+        ConcurrentLinkedQueue<Throwable> errors = new ConcurrentLinkedQueue<>();
+
+        try {
+            for (StudentIdentity h : holders) {
+                executor.submit(() -> {
+                    try {
+                        readyLatch.countDown();
+                        startLatch.await();
+                        MvcResult res = mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                                        .header("Authorization", "Bearer " + h.token())
+                                        .header("X-Request-Id", "c2-" + UUID.randomUUID()))
+                                .andReturn();
+                        statuses.add(res.getResponse().getStatus());
+                    } catch (Throwable t) {
+                        errors.add(t);
+                    } finally {
+                        doneLatch.countDown();
+                    }
+                });
+            }
+            assertThat(readyLatch.await(15, TimeUnit.SECONDS)).isTrue();
+            startLatch.countDown();
+            assertThat(doneLatch.await(30, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+        }
+
+        assertThat(errors).isEmpty();
+        assertThat(statuses).containsExactlyInAnyOrder(200, 200);
+
+        // W1 & W2 both promoted to REGISTERED; W3 remains WAITING_LIST at position 1
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + waiters.get(0).token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.poolId").value(p1.toString()));
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + waiters.get(1).token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.poolId").value(p1.toString()));
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + waiters.get(2).token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"))
+                .andExpect(jsonPath("$.waitPosition").value(1));
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(2);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(2);
+        assertThat(queryRegistrationCountByStatusAndPool(event.getId(), "REGISTERED", p1)).isEqualTo(2);
+
+        List<Map<String, Object>> outboxRows = jdbcTemplate.queryForList("""
+                        SELECT payload->>'userId' AS user_id
+                        FROM outbox_events
+                        WHERE event_type = 'NOTIFY_WAITLIST_PROMOTED'
+                          AND payload->>'eventId' = :eventId
+                        """,
+                new MapSqlParameterSource("eventId", event.getId().toString())
+        );
+        assertThat(outboxRows)
+                .extracting(r -> String.valueOf(r.get("user_id")))
+                .containsExactlyInAnyOrder(waiters.get(0).userId().toString(), waiters.get(1).userId().toString());
+    }
+
+    @Test
+    @DisplayName("C2.2: FOR UPDATE SKIP LOCKED bỏ qua W1 đang bị khóa row lock bởi TX khác và đôn W2 ngay lập tức")
+    void cancelSkipsRowLockedWaitlistCandidateUsingSkipLocked() throws Exception {
+        Event event = createPublishedEvent("C2 Direct SKIP LOCKED", 1, Set.of(k49Class1Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 1, 1, false, true, null);
+
+        StudentIdentity holder = createStudentIdentity("skip_hold", k49Class1Id);
+        StudentIdentity w1 = createStudentIdentity("skip_w1", k49Class1Id);
+        StudentIdentity w2 = createStudentIdentity("skip_w2", k49Class1Id);
+
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + holder.token()))
+                .andExpect(status().isCreated());
+        MvcResult w1Res = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + w1.token()))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID w1RegId = UUID.fromString(objectMapper.readTree(w1Res.getResponse().getContentAsString()).get("id").asText());
+        mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                        .header("Authorization", "Bearer " + w2.token()))
+                .andExpect(status().isCreated());
+
+        try (Connection lockConn = dataSource.getConnection()) {
+            lockConn.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = lockConn.prepareStatement(
+                        "SELECT id FROM registrations WHERE id = ? FOR UPDATE"
+                )) {
+                    ps.setObject(1, w1RegId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        assertThat(rs.next()).isTrue();
+                    }
+                }
+
+                // While lockConn holds FOR UPDATE on w1RegId, cancel must NOT block/deadlock and must promote w2!
+                mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                                .header("Authorization", "Bearer " + holder.token()))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.status").value("CANCELLED"));
+            } finally {
+                lockConn.rollback();
+            }
+        }
+
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + w1.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING_LIST"));
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me")
+                        .header("Authorization", "Bearer " + w2.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.poolId").value(p1.toString()));
+
+        assertThat(queryPoolUsed(p1)).isEqualTo(1);
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("C2.3: Race hỗn hợp Cancel (REGISTERED + WAITING_LIST) và Register mới cùng lúc -> 0 deadlock, bất biến DB khớp")
+    void concurrentCancelsAndRegistrationsPreservePoolAndEventInvariants() throws Exception {
+        Event event = createPublishedEvent("C2 Mixed Cancel Register Race", 6, Set.of(k49Class1Id, k49Class2Id));
+        UUID p1 = insertPool(event.getId(), "LOP", "K49CNTT1", 4, 1, false, true, null);
+        UUID p2 = insertPool(event.getId(), "LOP", "K49CNTT2", 2, 2, false, true, null);
+
+        List<StudentIdentity> p1Holders = createStudents("mix_p1h", k49Class1Id, 4);
+        List<StudentIdentity> p2Holders = createStudents("mix_p2h", k49Class2Id, 2);
+        List<StudentIdentity> p1Waiters = createStudents("mix_p1w", k49Class1Id, 4);
+        List<StudentIdentity> p2Waiters = createStudents("mix_p2w", k49Class2Id, 2);
+
+        for (StudentIdentity s : p1Holders) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + s.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("REGISTERED"));
+        }
+        for (StudentIdentity s : p2Holders) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + s.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("REGISTERED"));
+        }
+        for (StudentIdentity s : p1Waiters) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + s.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("WAITING_LIST"));
+        }
+        for (StudentIdentity s : p2Waiters) {
+            mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                            .header("Authorization", "Bearer " + s.token()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("WAITING_LIST"));
+        }
+
+        List<StudentIdentity> freshP1 = createStudents("mix_new1", k49Class1Id, 2);
+        List<StudentIdentity> freshP2 = createStudents("mix_new2", k49Class2Id, 2);
+
+        List<Runnable> tasks = new ArrayList<>();
+        // 3 P1 REGISTERED cancels, 1 P2 REGISTERED cancel, 2 P1 WAITING_LIST cancels, 4 new POSTs
+        for (int i = 0; i < 3; i++) {
+            StudentIdentity s = p1Holders.get(i);
+            tasks.add(() -> {
+                try {
+                    int code = mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                                    .header("Authorization", "Bearer " + s.token()))
+                            .andReturn().getResponse().getStatus();
+                    assertThat(code).isEqualTo(200);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        }
+        tasks.add(() -> {
+            try {
+                int code = mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                                .header("Authorization", "Bearer " + p2Holders.get(0).token()))
+                        .andReturn().getResponse().getStatus();
+                assertThat(code).isEqualTo(200);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+        for (int i = 2; i < 4; i++) {
+            StudentIdentity s = p1Waiters.get(i);
+            tasks.add(() -> {
+                try {
+                    int code = mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                                    .header("Authorization", "Bearer " + s.token()))
+                            .andReturn().getResponse().getStatus();
+                    assertThat(code).isEqualTo(200);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        }
+        for (StudentIdentity s : freshP1) {
+            tasks.add(() -> {
+                try {
+                    int code = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                                    .header("Authorization", "Bearer " + s.token()))
+                            .andReturn().getResponse().getStatus();
+                    assertThat(code).isEqualTo(201);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        }
+        for (StudentIdentity s : freshP2) {
+            tasks.add(() -> {
+                try {
+                    int code = mockMvc.perform(post("/api/v1/events/" + event.getId() + "/registrations")
+                                    .header("Authorization", "Bearer " + s.token()))
+                            .andReturn().getResponse().getStatus();
+                    assertThat(code).isEqualTo(201);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        }
+
+        ExecutorService executor = Executors.newFixedThreadPool(tasks.size());
+        CountDownLatch readyLatch = new CountDownLatch(tasks.size());
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(tasks.size());
+        ConcurrentLinkedQueue<Throwable> errors = new ConcurrentLinkedQueue<>();
+
+        try {
+            for (Runnable task : tasks) {
+                executor.submit(() -> {
+                    try {
+                        readyLatch.countDown();
+                        startLatch.await();
+                        task.run();
+                    } catch (Throwable t) {
+                        errors.add(t);
+                    } finally {
+                        doneLatch.countDown();
+                    }
+                });
+            }
+            assertThat(readyLatch.await(15, TimeUnit.SECONDS)).isTrue();
+            startLatch.countDown();
+            assertThat(doneLatch.await(30, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+        }
+
+        assertThat(errors).isEmpty();
+
+        int p1Used = queryPoolUsed(p1);
+        int p2Used = queryPoolUsed(p2);
+        int regCount = queryEventRegisteredCount(event.getId());
+        int p1RegisteredRows = queryRegistrationCountByStatusAndPool(event.getId(), "REGISTERED", p1);
+        int p2RegisteredRows = queryRegistrationCountByStatusAndPool(event.getId(), "REGISTERED", p2);
+
+        assertThat(p1Used).isBetween(0, 4).isEqualTo(p1RegisteredRows);
+        assertThat(p2Used).isBetween(0, 2).isEqualTo(p2RegisteredRows);
+        assertThat(regCount).isBetween(0, 6).isEqualTo(p1Used + p2Used);
     }
 }
