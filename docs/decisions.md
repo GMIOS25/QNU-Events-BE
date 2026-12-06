@@ -198,6 +198,15 @@
 
 ---
 
+## Nhóm 10 · Ban Cán Sự Duyệt Minh chứng — `QE-43` (`A-QE43-01..03`)
+
+> **Nguồn:** Triển khai `QE-43` (`UC020`, Sprint 2) theo `R11`. Mọi chi tiết chưa đóng khung trong SRS được ghi nhận minh bạch dưới dạng **Assumption (chưa duyệt)**.
+
+| ID | Nội dung giả định | Lý do & Tác động | Liên quan | Trạng thái |
+|---|---|---|---|---|
+| **A-QE43-01** | **Cấu trúc `EvidenceReviewItem` & Tách ranh giới `/file` (`QE-24`):** Định nghĩa DTO `EvidenceReviewItem` tại `sprint2-contract.md` §5 gồm thông tin sinh viên, lớp, sự kiện, người nộp hộ (`submittedBy*`, `isProxy`), trạng thái, metadata ảnh (`mimeType`, `fileSizeBytes`) và kết quả duyệt (`reviewedBy*`, `reviewedAt`, `rejectionReason`); tuyệt đối không trả `storageKey`/đường dẫn file/email cá nhân. Endpoint `GET /api/v1/review/evidences/{id}/file` thuộc phạm vi `QE-24` (A4, `R8`); FE `QE-43` gọi `/file` qua `apiClientBlob` (Bearer + `cache: 'no-store'`) kèm fallback tải lại an toàn. | Hợp đồng §5 chỉ nêu tên kiểu `EvidenceReviewItem` mà chưa liệt kê trường; đồng thời tránh trùng phạm vi `R8` với `QE-24`. | `QE-43`, `QE-24`, `UC020`, `NFR-SEC-007` | **Assumption (chưa duyệt)** |
+| **A-QE43-02** | **Ghi chú `note` khi Approve & Không phát Outbox notification chưa có handler:** Bảng `attendance_evidences` ở `V2` không có cột `approve_note` (`R6`), nên `{ note?: string }` (tùy chọn, tối đa 500 ký tự sau trim) được lưu vào `audit_logs.details.after.note`. `NotificationOutboxHandler` (A0) hiện chưa đăng ký handler cho loại thông báo duyệt Evidence, nên `QE-43` chưa phát sự kiện outbox tránh rơi vào `DEAD_LETTER`. | Giữ nguyên schema `V2` (`R6`), không sửa `notification/` của A0 (`R8`) và bảo toàn `audit_logs` `before/after`. | `QE-43`, `R6`, `R8` | **Assumption (chưa duyệt)** |
+| **A-QE43-03** | **Khóa đồng thời & Mã lỗi khi duyệt (`409 VERSION_CONFLICT` vs `409 ALREADY_CHECKED_IN`):** `EvidenceReviewService` dùng `pg_advisory_xact_lock(eventId:studentId)` (cùng khóa chuẩn với `AttendanceService`), kiểm tra lại `bcs_class_assignment WHERE revoked_at IS NULL` dưới khóa, rồi cập nhật điều kiện `UPDATE attendances ... WHERE id = ? AND status = 'PENDING'` và `UPDATE attendance_evidences ... WHERE id = ? AND reviewed_at IS NULL`. Hồ sơ đã duyệt/từ chối hoặc thua tranh chấp trả `409 VERSION_CONFLICT`; trường hợp sinh viên đã có dòng `ACCEPTED` khác (hoặc chạm `uq_attendances_valid`) trả `409 ALREADY_CHECKED_IN`. | Ngăn tuyệt đối 2 BCS duyệt đè hoặc rò HTTP `500`, đồng bộ `sprint2-contract.md` §5 và `attendance-consistency-design.md` §3.1. | `QE-43`, `QE-151`, `REQ-REV-005`, `REQ-REV-006` | **Assumption (chưa duyệt)** |
 ## Nhóm 12 · Xem tệp minh chứng qua BE — `QE-24` / `QE-161` (`A-EVD-01..04`)
 
 > **Nguồn:** Triển khai `GET /api/v1/review/evidences/{id}/file` (`UC029`, `NFR-SEC-007`, `ARCH-A03`). AC `QE-24` nêu người được xem nhưng chưa chi tiết phạm vi; owner `QE-24` (A4) chốt các mục dưới đây, giữ nhãn **Assumption** theo `R11`.
