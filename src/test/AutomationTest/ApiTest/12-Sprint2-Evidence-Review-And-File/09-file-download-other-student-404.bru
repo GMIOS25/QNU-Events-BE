@@ -1,0 +1,29 @@
+meta {
+  name: S2-REV-09 (QE-24/QE-161) - Sinh viên khác xem ảnh minh chứng -> 404 NOT_FOUND (Anti-IDOR)
+  type: http
+  seq: 9
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/review/evidences/{{s2EvidApproveId}}/file
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv002}}
+}
+
+tests {
+  test("HTTP 404 NOT_FOUND khi sv002 xem ảnh của sv001", function() {
+    expect(res.getStatus()).to.equal(404);
+    expect(res.getBody().code).to.equal("NOT_FOUND");
+  });
+}
+
+docs {
+  QE-24 / A-EVD-02: Sinh viên khác ngoài phạm vi nhận 404 NOT_FOUND không lộ ID tồn tại.
+}

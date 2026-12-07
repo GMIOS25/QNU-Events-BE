@@ -1,0 +1,37 @@
+meta {
+  name: S2-APP-08 (QE-60) - CVHT lớp khác gọi POST /advisor/appeals/{id}/decide -> 404 NOT_FOUND
+  type: http
+  seq: 8
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/advisor/appeals/{{s2AppealR1Id}}/decide
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenCvhtOther}}
+}
+
+body:json {
+  {
+    "decision": "ACCEPTED",
+    "note": "Thử xử lý ngoài phạm vi lớp"
+  }
+}
+
+tests {
+  test("HTTP 404 NOT_FOUND cho CVHT ngoài lớp phụ trách (Anti-IDOR)", function() {
+    expect(res.getStatus()).to.equal(404);
+    expect(res.getBody().code).to.equal("NOT_FOUND");
+  });
+}
+
+docs {
+  QE-60: CVHT ngoài phạm vi lớp phụ trách nhận 404 NOT_FOUND.
+}

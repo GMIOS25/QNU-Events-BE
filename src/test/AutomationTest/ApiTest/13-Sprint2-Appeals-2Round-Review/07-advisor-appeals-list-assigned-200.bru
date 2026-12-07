@@ -1,0 +1,33 @@
+meta {
+  name: S2-APP-07 (QE-60) - CVHT K49CNTT1 xem hàng chờ GET /api/v1/advisor/appeals -> 200 (không lộ email)
+  type: http
+  seq: 7
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/advisor/appeals?status=PENDING&eventId={{brunoAppealPastEventId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenCvht01}}
+}
+
+tests {
+  test("HTTP 200 OK thấy đơn Vòng 1, có student.studentCode và không lộ email", function() {
+    expect(res.getStatus()).to.equal(200);
+    const item = res.getBody().content.find((a) => a.id === bru.getVar("s2AppealR1Id"));
+    expect(item).to.be.an("object");
+    expect(item.student.studentCode).to.equal("4901040001");
+    expect(Object.prototype.hasOwnProperty.call(item.student, "email")).to.equal(false);
+  });
+}
+
+docs {
+  QE-60: Hàng chờ CVHT lọc theo advisor_class_assignment và không lộ email cá nhân.
+}

@@ -1,0 +1,32 @@
+meta {
+  name: S2-APP-06 (QE-59) - SV xem danh sách đơn GET /api/v1/me/appeals -> 200
+  type: http
+  seq: 6
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/me/appeals?eventId={{brunoAppealPastEventId}}&page=0&size=20
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+tests {
+  test("HTTP 200 OK trả về đơn Vòng 1 vừa nộp của sv001", function() {
+    expect(res.getStatus()).to.equal(200);
+    const items = res.getBody().content;
+    expect(items).to.be.an("array");
+    expect(items.some((a) => a.id === bru.getVar("s2AppealR1Id"))).to.equal(true);
+  });
+}
+
+docs {
+  QE-59: GET /api/v1/me/appeals trả về danh sách đơn khiếu nại của chính sinh viên.
+}

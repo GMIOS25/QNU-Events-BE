@@ -1,0 +1,42 @@
+meta {
+  name: S2-ATT-09 (QE-55) - GPS lần thứ 4 (dù tọa độ hợp lệ) -> 409 ATTEMPT_LIMIT_REACHED
+  type: http
+  seq: 9
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2GpsEvtId}}/attendance/gps
+  body: json
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{freshIdemKey}}
+}
+
+auth:bearer {
+  token: {{tokenSv002}}
+}
+
+body:json {
+  {
+    "latitude": 13.75966,
+    "longitude": 109.21850,
+    "accuracyMeters": 10.0
+  }
+}
+
+tests {
+  test("HTTP 409 ATTEMPT_LIMIT_REACHED", function() {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody().code).to.equal("ATTEMPT_LIMIT_REACHED");
+    expect(res.getBody().details.canRetry).to.equal(false);
+  });
+}
+
+docs {
+  QE-55: Lần thử thứ 4 bị từ chối cứng 409 ATTEMPT_LIMIT_REACHED.
+}

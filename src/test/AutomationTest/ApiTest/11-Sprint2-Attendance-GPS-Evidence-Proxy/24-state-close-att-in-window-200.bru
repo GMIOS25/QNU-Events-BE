@@ -1,0 +1,36 @@
+meta {
+  name: S2-ATT-24 (QE-32) - PATCH /state CLOSE_ATT trong khung điểm danh -> 200 CLOSED
+  type: http
+  seq: 24
+  tags: [
+    sprint2
+  ]
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/events/{{s2GpsEvtId}}/state
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "action": "CLOSE_ATT"
+  }
+}
+
+tests {
+  test("HTTP 200 OK với attendanceManualState=CLOSED, attendanceOpen=false", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().attendanceManualState).to.equal("CLOSED");
+    expect(res.getBody().attendanceOpen).to.equal(false);
+  });
+}
+
+docs {
+  QE-32: Đóng điểm danh thủ công trong cửa sổ điểm danh đang mở.
+}

@@ -1,0 +1,44 @@
+meta {
+  name: S2-APP-16 (QE-59) - SV nộp NO_SHOW_WAIVER định tuyến thẳng EVENT_OWNER -> 201
+  type: http
+  seq: 16
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{brunoAppealNoShowEventId}}/appeals
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+body:json {
+  {
+    "category": "NO_SHOW_WAIVER",
+    "reason": "Em có lý do sức khỏe bất khả kháng nên xin miễn chế tài vắng mặt."
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201) bru.setVar("s2AppealWaiverId", res.getBody().id);
+}
+
+tests {
+  test("HTTP 201 Created với round=1, assignedRole=EVENT_OWNER (bỏ qua CVHT)", function() {
+    expect(res.getStatus()).to.equal(201);
+    const body = res.getBody();
+    expect(body.round).to.equal(1);
+    expect(body.category).to.equal("NO_SHOW_WAIVER");
+    expect(body.assignedRole).to.equal("EVENT_OWNER");
+  });
+}
+
+docs {
+  QE-59: Đơn NO_SHOW_WAIVER định tuyến thẳng sang EVENT_OWNER ở Vòng 1.
+}

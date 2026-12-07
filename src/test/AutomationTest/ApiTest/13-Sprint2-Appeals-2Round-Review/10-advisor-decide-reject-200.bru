@@ -1,0 +1,41 @@
+meta {
+  name: S2-APP-10 (QE-60) - CVHT từ chối đơn Vòng 1 kèm ghi chú -> 200 REJECTED (canEscalate=true)
+  type: http
+  seq: 10
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/advisor/appeals/{{s2AppealR1Id}}/decide
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenCvht01}}
+}
+
+body:json {
+  {
+    "decision": "REJECTED",
+    "note": "Chưa có xác nhận của ban tổ chức ở vòng 1."
+  }
+}
+
+tests {
+  test("HTTP 200 OK status=REJECTED, decidedRole=CVHT, canEscalate=true", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.status).to.equal("REJECTED");
+    expect(body.decidedRole).to.equal("CVHT");
+    expect(body.canEscalate).to.equal(true);
+    expect(body.escalateDeadlineAt).to.be.a("string").and.not.be.empty;
+  });
+}
+
+docs {
+  QE-60: CVHT từ chối đơn Vòng 1, mở cửa sổ phúc khảo Vòng 2 (3 ngày lịch).
+}

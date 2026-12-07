@@ -1,0 +1,33 @@
+meta {
+  name: S2-REV-06 (QE-24/QE-161) - Sinh viên chính chủ xem ảnh GET /review/evidences/{id}/file -> 200 (private, no-store)
+  type: http
+  seq: 6
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/review/evidences/{{s2EvidApproveId}}/file
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+tests {
+  test("HTTP 200 OK, Content-Type image/jpeg và Cache-Control private, no-store", function() {
+    expect(res.getStatus()).to.equal(200);
+    const ct = String(res.getHeader("content-type") || "").toLowerCase();
+    const cc = String(res.getHeader("cache-control") || "").toLowerCase();
+    expect(ct).to.include("image/jpeg");
+    expect(cc).to.include("no-store");
+    expect(cc).to.include("private");
+  });
+}
+
+docs {
+  QE-24 / QE-161: Sinh viên xem ảnh minh chứng của chính mình qua BE file proxy.
+}

@@ -1,0 +1,37 @@
+meta {
+  name: S2-APP-11 (QE-60) - CVHT gửi quyết định trái ngược sau khi đã xử lý -> 409 VERSION_CONFLICT
+  type: http
+  seq: 11
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/advisor/appeals/{{s2AppealR1Id}}/decide
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenCvht01}}
+}
+
+body:json {
+  {
+    "decision": "ACCEPTED",
+    "note": "Thử đảo quyết định"
+  }
+}
+
+tests {
+  test("HTTP 409 VERSION_CONFLICT khi gửi quyết định khác với kết quả đã chốt", function() {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody().code).to.equal("VERSION_CONFLICT");
+  });
+}
+
+docs {
+  QE-60: Đã có quyết định REJECTED mà gửi ACCEPTED trả 409 VERSION_CONFLICT.
+}

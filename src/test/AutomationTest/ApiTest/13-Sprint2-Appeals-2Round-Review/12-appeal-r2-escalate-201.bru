@@ -1,0 +1,44 @@
+meta {
+  name: S2-APP-12 (QE-59) - SV phúc khảo Vòng 2 POST /api/v1/appeals/{id}/escalate -> 201 (EVENT_OWNER)
+  type: http
+  seq: 12
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/appeals/{{s2AppealR1Id}}/escalate
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+body:json {
+  {
+    "reason": "Kính đề nghị Ban tổ chức đối chiếu lại danh sách ký tên tại bàn lễ tân hội trường."
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201) bru.setVar("s2AppealR2Id", res.getBody().id);
+}
+
+tests {
+  test("HTTP 201 Created với round=2, assignedRole=EVENT_OWNER, parentAppealId khớp R1", function() {
+    expect(res.getStatus()).to.equal(201);
+    const body = res.getBody();
+    expect(body.round).to.equal(2);
+    expect(body.assignedRole).to.equal("EVENT_OWNER");
+    expect(body.parentAppealId).to.equal(bru.getVar("s2AppealR1Id"));
+    expect(body.status).to.equal("PENDING");
+  });
+}
+
+docs {
+  QE-59: Phúc khảo Vòng 2 chuyển tuyến lên EVENT_OWNER.
+}

@@ -1,0 +1,45 @@
+meta {
+  name: S2-ATT-08 (QE-55) - GPS ngoài bán kính lần 3/3 -> 422 GPS_OUT_OF_RANGE (canRetry=false)
+  type: http
+  seq: 8
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2GpsEvtId}}/attendance/gps
+  body: json
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{freshIdemKey}}
+}
+
+auth:bearer {
+  token: {{tokenSv002}}
+}
+
+body:json {
+  {
+    "latitude": 13.77000,
+    "longitude": 109.21850,
+    "accuracyMeters": 15.0
+  }
+}
+
+tests {
+  test("HTTP 422 GPS_OUT_OF_RANGE, attemptCount=3, remainingAttempts=0, canRetry=false", function() {
+    expect(res.getStatus()).to.equal(422);
+    const body = res.getBody();
+    expect(body.code).to.equal("GPS_OUT_OF_RANGE");
+    expect(body.details.attemptCount).to.equal(3);
+    expect(body.details.remainingAttempts).to.equal(0);
+    expect(body.details.canRetry).to.equal(false);
+  });
+}
+
+docs {
+  QE-55: Lần thử thứ 3 thất bại khóa kênh tự động.
+}

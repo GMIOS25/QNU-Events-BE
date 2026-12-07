@@ -1,0 +1,49 @@
+meta {
+  name: S2-ATT-23 (QE-19) - sv001 nộp hộ minh chứng PNG hợp lệ cho sv002 -> 201 PENDING (isProxy=true)
+  type: http
+  seq: 23
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvidEvtId}}/attendance/proxy
+  body: multipartForm
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{freshIdemKey}}
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+body:multipart-form {
+  studentCode: 4901040002
+  file: @file(fixtures/valid-evidence.png)
+}
+
+script:post-response {
+  if (res.getStatus() === 201 || res.getStatus() === 200) {
+    const body = res.getBody();
+    bru.setVar("s2EvidRejectId", body.evidenceId);
+    bru.setVar("s2EvidRejectAttId", body.attendanceId);
+  }
+}
+
+tests {
+  test("HTTP 201 Created với status=PENDING, isProxy=true", function() {
+    expect(res.getStatus()).to.equal(201);
+    const body = res.getBody();
+    expect(body.status).to.equal("PENDING");
+    expect(body.isProxy).to.equal(true);
+    expect(body.evidenceId).to.be.a("string").and.not.be.empty;
+  });
+}
+
+docs {
+  QE-19: Nộp hộ minh chứng PNG hợp lệ tạo bản ghi PENDING với isProxy=true chờ BCS duyệt.
+}

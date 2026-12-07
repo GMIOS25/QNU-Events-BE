@@ -1,0 +1,36 @@
+meta {
+  name: S2-REV-11 (QE-43) - BCS ngoài lớp phân công gọi POST /approve -> 403 FORBIDDEN
+  type: http
+  seq: 11
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/review/evidences/{{s2EvidApproveId}}/approve
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenBcsOther}}
+}
+
+body:json {
+  {
+    "note": "Thử duyệt chéo lớp"
+  }
+}
+
+tests {
+  test("HTTP 403 FORBIDDEN khi BCS lớp khác duyệt minh chứng", function() {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().code).to.equal("FORBIDDEN");
+  });
+}
+
+docs {
+  QE-43: BCS không phụ trách lớp của sinh viên bị từ chối 403 FORBIDDEN.
+}

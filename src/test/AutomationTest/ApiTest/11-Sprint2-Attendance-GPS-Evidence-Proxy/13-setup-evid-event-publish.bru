@@ -1,0 +1,36 @@
+meta {
+  name: S2-ATT-13 - Publish sự kiện Evidence & Proxy -> 200
+  type: http
+  seq: 13
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvidEvtId}}/publish
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "confirm": true,
+    "previewVersion": 0
+  }
+}
+
+tests {
+  test("HTTP 200 PUBLISHED", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("PUBLISHED");
+  });
+}
+
+docs {
+  Công bố sự kiện s2EvidEvtId.
+}
