@@ -227,12 +227,54 @@ interface AppealDto {
 
 ## 7. Import CSV/Excel, Export & Audit Logs (`QE-104`, `QE-62`, `QE-63`, `QE-23`)
 
-| Method | Endpoint | Quyền hạn | Request | Response | Tham chiếu |
+| Method | Endpoint | Quyền hạn | Request / Query | Response | Tham chiếu |
 |---|---|---|---|---|---|
-| `POST` | `/api/v1/admin/imports/departments` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/department-import-contract.md` |
-| `POST` | `/api/v1/admin/imports/specializations` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/specialization-import-contract.md` |
-| `POST` | `/api/v1/admin/imports/intake-programs` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/intake-program-import-contract.md` |
-| `POST` | `/api/v1/admin/imports/classes` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/class-import-contract.md` |
-| `POST` | `/api/v1/admin/imports/students` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/student-import-contract.md` |
+| `POST` | `/api/v1/admin/imports/departments` | `SYSTEM_ADMIN` | `multipart/form-data`: `file`; Query: `importMode?` (`UPSERT`\|`CREATE_ONLY`\|`SKIP_EXISTING`), `dryRun?` (`boolean`) | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/department-import-contract.md` |
+| `POST` | `/api/v1/admin/imports/specializations` | `SYSTEM_ADMIN` | `multipart/form-data`: `file`; Query: `importMode?`, `dryRun?`, `allowHierarchyChange?` (`boolean`, mặc định `false`) | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/specialization-import-contract.md` |
+| `POST` | `/api/v1/admin/imports/intake-programs` | `SYSTEM_ADMIN` | `multipart/form-data`: `file`; Query: `importMode?`, `dryRun?` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/intake-program-import-contract.md` |
+| `POST` | `/api/v1/admin/imports/classes` | `SYSTEM_ADMIN` | `multipart/form-data`: `file`; Query: `importMode?`, `dryRun?`, `allowHierarchyChange?` (`boolean`, mặc định `false`) | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/class-import-contract.md` |
+| `GET` | `/api/v1/admin/imports/{departments\|specializations\|intake-programs\|classes}/template` | `SYSTEM_ADMIN` | Query: `format=csv\|xlsx` (mặc định `csv`) | File stream (`text/csv;charset=UTF-8` có BOM / `.xlsx` cột mã định dạng Text) | Trả `400 VALIDATION_FAILED` nếu `format` ngoài `csv\|xlsx`. |
+| `POST` | `/api/v1/admin/imports/students` | `SYSTEM_ADMIN` | `multipart/form-data`: `file`; Query: `importMode?`, `dryRun?`, `allowClassTransfer?` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/student-import-contract.md` |
+| `GET` | `/api/v1/admin/imports/students/template` | `SYSTEM_ADMIN` | Query: `format=csv\|xlsx` (mặc định `csv`) | File stream (`text/csv;charset=UTF-8` có BOM / `.xlsx` cột mã định dạng Text) | Trả `400 VALIDATION_FAILED` nếu `format` ngoài `csv\|xlsx`. |
 | `GET` | `/api/v1/events/{id}/export` | `EVENT_OWNER` / `SYSTEM_ADMIN` | Query: `format=csv\|xlsx` | File stream (`UTF-8 BOM` / `.xlsx`) | Chống Formula Injection (`'=`, `'+`, `'-`, `'@`), **không** xuất URL ảnh Evidence (`QE-63`). |
 | `GET` | `/api/v1/admin/audit-logs` | `SYSTEM_ADMIN` | Query: `actorId?`, `action?`, `targetType?`, `from?`, `to?`, `page`, `size` | `200 Page<AuditLogDto>` | Phân trang & lọc đa tiêu chí (`QE-23`). |
+
+### `ImportReport` & Mã lỗi Cấp Tệp (`QE-104`, `QE-62`)
+
+```typescript
+interface ImportReport {
+  entityType: "DEPARTMENT" | "SPECIALIZATION" | "INTAKE_PROGRAM" | "CLASS" | "STUDENT" | string;
+  fileName: string;
+  dryRun: boolean;
+  importMode: "UPSERT" | "CREATE_ONLY" | "SKIP_EXISTING";
+  processedAt: string;
+  durationMs: number;
+  summary: {
+    totalRows: number;
+    validRows: number;
+    createdCount: number;
+    updatedCount: number;
+    unchangedCount: number;
+    errorCount: number;
+    warningCount: number;
+  };
+  errors: Array<{
+    rowNumber: number;
+    identifier: string | null;
+    field: string | null;
+    errorCode: string;
+    rejectedValue: string | null;
+    message: string;
+  }>;
+  warnings: Array<{
+    rowNumber: number;
+    identifier: string | null;
+    field: string | null;
+    warningCode: string;
+    value: string | null;
+    message: string;
+  }>;
+}
+```
+
+- **Lỗi cấp tệp (`ApiError`, từ chối toàn bộ tệp):** `400 FILE_EMPTY`, `400 FILE_INVALID_ENCODING`, `400 FILE_MALFORMED_CSV`, `400 FILE_CORRUPTED`, `400 FILE_MISSING_REQUIRED_COLUMNS` (`details.missingColumns`), `400 VALIDATION_FAILED`, `413 FILE_TOO_LARGE` (`> 10 MB`), `415 FILE_UNSUPPORTED_MEDIA_TYPE`, `422 FILE_ROW_LIMIT_EXCEEDED` (`> 10.000` dòng), `401 UNAUTHENTICATED`, `403 FORBIDDEN`.

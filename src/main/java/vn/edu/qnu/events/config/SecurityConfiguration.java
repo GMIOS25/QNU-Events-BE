@@ -134,6 +134,20 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/admin/imports/students").hasRole("SYSTEM_ADMIN");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/imports/students/template").hasRole("SYSTEM_ADMIN");
 
+                    // Academic catalog CSV/XLSX import & template download: SYSTEM_ADMIN (UC026 / QE-104; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.POST,
+                            "/api/v1/admin/imports/departments",
+                            "/api/v1/admin/imports/specializations",
+                            "/api/v1/admin/imports/intake-programs",
+                            "/api/v1/admin/imports/classes"
+                    ).hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.GET,
+                            "/api/v1/admin/imports/departments/template",
+                            "/api/v1/admin/imports/specializations/template",
+                            "/api/v1/admin/imports/intake-programs/template",
+                            "/api/v1/admin/imports/classes/template"
+                    ).hasRole("SYSTEM_ADMIN");
+
                     // Student registration & attendance: STUDENT
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/registrations").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/registrations/me").hasRole("STUDENT");

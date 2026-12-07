@@ -148,6 +148,46 @@ class SecurityConfigurationTest {
         public String deleteMyRegistration() {
             return "cancel-reg-ok";
         }
+
+        @PostMapping("/api/v1/admin/imports/departments")
+        public String postImportDepartments() {
+            return "import-departments-ok";
+        }
+
+        @GetMapping("/api/v1/admin/imports/departments/template")
+        public String getImportDepartmentsTemplate() {
+            return "import-departments-template-ok";
+        }
+
+        @PostMapping("/api/v1/admin/imports/specializations")
+        public String postImportSpecializations() {
+            return "import-specializations-ok";
+        }
+
+        @GetMapping("/api/v1/admin/imports/specializations/template")
+        public String getImportSpecializationsTemplate() {
+            return "import-specializations-template-ok";
+        }
+
+        @PostMapping("/api/v1/admin/imports/intake-programs")
+        public String postImportIntakePrograms() {
+            return "import-intake-programs-ok";
+        }
+
+        @GetMapping("/api/v1/admin/imports/intake-programs/template")
+        public String getImportIntakeProgramsTemplate() {
+            return "import-intake-programs-template-ok";
+        }
+
+        @PostMapping("/api/v1/admin/imports/classes")
+        public String postImportClasses() {
+            return "import-classes-ok";
+        }
+
+        @GetMapping("/api/v1/admin/imports/classes/template")
+        public String getImportClassesTemplate() {
+            return "import-classes-template-ok";
+        }
     }
 
     private static final String APPEAL_ID = "00000000-0000-0000-0000-000000000002";
@@ -639,5 +679,60 @@ class SecurityConfigurationTest {
     void cancelRegistrationEndpointAllowsStudentRole() throws Exception {
         mockMvc.perform(delete("/api/v1/events/" + EVENT_ID + "/registrations/me"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void academicCatalogImportEndpointsRejectAnonymousWith401() throws Exception {
+        for (String path : java.util.List.of(
+                "/api/v1/admin/imports/departments",
+                "/api/v1/admin/imports/specializations",
+                "/api/v1/admin/imports/intake-programs",
+                "/api/v1/admin/imports/classes"
+        )) {
+            mockMvc.perform(post(path))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+            mockMvc.perform(get(path + "/template"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        }
+    }
+
+    @Test
+    @WithMockUser(roles = {"STUDENT", "CLASS_REPRESENTATIVE", "CVHT", "EVENT_OWNER"})
+    void academicCatalogImportEndpointsRejectNonAdminRolesWith403() throws Exception {
+        for (String path : java.util.List.of(
+                "/api/v1/admin/imports/departments",
+                "/api/v1/admin/imports/specializations",
+                "/api/v1/admin/imports/intake-programs",
+                "/api/v1/admin/imports/classes"
+        )) {
+            mockMvc.perform(post(path))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+            mockMvc.perform(get(path + "/template"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        }
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    void academicCatalogImportEndpointsAllowSystemAdminOnlyWithSupportedMethods() throws Exception {
+        for (String path : java.util.List.of(
+                "/api/v1/admin/imports/departments",
+                "/api/v1/admin/imports/specializations",
+                "/api/v1/admin/imports/intake-programs",
+                "/api/v1/admin/imports/classes"
+        )) {
+            mockMvc.perform(post(path)).andExpect(status().isOk());
+            mockMvc.perform(get(path + "/template")).andExpect(status().isOk());
+            mockMvc.perform(get(path))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+            mockMvc.perform(post(path + "/template"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        }
     }
 }

@@ -24,9 +24,9 @@ import java.util.Map;
 
 /**
  * Maps import file-level exceptions and multipart upload errors on {@link StudentImportController}
- * to standardized {@link ApiError} envelopes.
+ * and {@link AcademicCatalogImportController} to standardized {@link ApiError} envelopes.
  */
-@RestControllerAdvice(assignableTypes = StudentImportController.class)
+@RestControllerAdvice(assignableTypes = {StudentImportController.class, AcademicCatalogImportController.class})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class ImportExceptionHandler {
 
