@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
   <hashTree>
-    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="01 - QNU-Events Baseline Auth &amp; Read Load Test" enabled="true">
-      <stringProp name="TestPlan.comments">Kiểm thử tải nền (Baseline Load): Health, Login, Auth/Me, Danh sách/Tìm kiếm/Chi tiết Sự kiện, Lịch sử cá nhân và Phát mã QR. Ngưỡng NFR-PERF-002: p95 &lt;= 2000ms, p99 &lt;= 5000ms, lỗi kỹ thuật &lt;= 1%.</stringProp>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="01 - QNU-Events Baseline Auth &amp; Read Load Test (Sprint 2)" enabled="true">
+      <stringProp name="TestPlan.comments">Kiểm thử tải nền (Baseline Load, QE-85 / SRS §4.1): Health, Login (1 tài khoản riêng/VU từ perf_students.csv tránh giới hạn 5 phiên FIFO QE-30), Auth/Me, Activity Categories, Events List/Search/Detail, History, Notifications và Owner QR Poll. Không gắn DurationAssertion từng mẫu để không làm sai lệch Error%; p95 &lt;= 2000ms và p99 &lt;= 5000ms được chấm thống kê theo từng API tại run-jmeter.ps1.</stringProp>
       <boolProp name="TestPlan.functional_mode">false</boolProp>
       <boolProp name="TestPlan.tearDown_on_shutdown">true</boolProp>
       <boolProp name="TestPlan.serialize_threadgroups">false</boolProp>
@@ -28,16 +28,6 @@
             <stringProp name="Argument.value">${__P(demoPassword,Demo@12345)}</stringProp>
             <stringProp name="Argument.metadata">=</stringProp>
           </elementProp>
-          <elementProp name="CLASS_K49CNTT1" elementType="Argument">
-            <stringProp name="Argument.name">CLASS_K49CNTT1</stringProp>
-            <stringProp name="Argument.value">00000000-0000-0000-0000-000000000001</stringProp>
-            <stringProp name="Argument.metadata">=</stringProp>
-          </elementProp>
-          <elementProp name="CLASS_K49CNTT2" elementType="Argument">
-            <stringProp name="Argument.name">CLASS_K49CNTT2</stringProp>
-            <stringProp name="Argument.value">00000000-0000-0000-0000-000000000002</stringProp>
-            <stringProp name="Argument.metadata">=</stringProp>
-          </elementProp>
           <elementProp name="DATA_DIR" elementType="Argument">
             <stringProp name="Argument.name">DATA_DIR</stringProp>
             <stringProp name="Argument.value">${__P(dataDir,../data)}</stringProp>
@@ -54,7 +44,7 @@
         <stringProp name="HTTPSampler.protocol">${PROTOCOL}</stringProp>
         <stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp>
         <stringProp name="HTTPSampler.connect_timeout">5000</stringProp>
-        <stringProp name="HTTPSampler.response_timeout">10000</stringProp>
+        <stringProp name="HTTPSampler.response_timeout">15000</stringProp>
         <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="User Defined Variables" enabled="true">
           <collectionProp name="Arguments.arguments"/>
         </elementProp>
@@ -76,7 +66,7 @@
       <hashTree/>
 
       <!-- ================================================================== -->
-      <!-- setUp Thread Group: Login owner01 + Create & Publish baseline event -->
+      <!-- setUp: Login owner01 + Fetch ALL classes + Create & Publish event  -->
       <!-- ================================================================== -->
       <SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="setUp - Tạo &amp; Công bố Sự kiện Baseline" enabled="true">
         <stringProp name="ThreadGroup.on_sample_error">stoptest</stringProp>
@@ -87,14 +77,10 @@
         <stringProp name="ThreadGroup.num_threads">1</stringProp>
         <stringProp name="ThreadGroup.ramp_time">1</stringProp>
         <boolProp name="ThreadGroup.scheduler">false</boolProp>
-        <stringProp name="ThreadGroup.duration"></stringProp>
-        <stringProp name="ThreadGroup.delay"></stringProp>
       </SetupThreadGroup>
       <hashTree>
         <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="Compute Dynamic Event Timestamps" enabled="true">
           <stringProp name="scriptLanguage">groovy</stringProp>
-          <stringProp name="parameters"></stringProp>
-          <stringProp name="filename"></stringProp>
           <stringProp name="cacheKey">true</stringProp>
           <stringProp name="script">import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -139,6 +125,36 @@ vars.put("evtTitle", "[JMETER-BASELINE] Hội thảo Hiệu năng " + System.cur
           </JSR223PostProcessor>
           <hashTree/>
         </hashTree>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] GET /api/v1/classes (Resolve All Audience Classes)" enabled="true">
+          <stringProp name="HTTPSampler.path">/api/v1/classes</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Owner Bearer Header" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">Authorization</stringProp>
+                <stringProp name="Header.value">Bearer ${ownerToken}</stringProp>
+              </elementProp>
+            </collectionProp>
+          </HeaderManager>
+          <hashTree/>
+          <JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="Build allClassIdsJson" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import groovy.json.JsonSlurper
+import groovy.json.JsonOutput
+
+def classes = new JsonSlurper().parseText(prev.getResponseDataAsString())
+def ids = classes.collect { it.id }.findAll { it != null }
+if (ids.isEmpty()) {
+    ids = ["00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002"]
+}
+vars.put("allClassIdsJson", JsonOutput.toJson(ids))</stringProp>
+          </JSR223PostProcessor>
+          <hashTree/>
+        </hashTree>
         <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] POST /api/v1/events (Create Baseline Event)" enabled="true">
           <stringProp name="HTTPSampler.path">/api/v1/events</stringProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
@@ -150,7 +166,7 @@ vars.put("evtTitle", "[JMETER-BASELINE] Hội thảo Hiệu năng " + System.cur
                 <boolProp name="HTTPArgument.always_encode">false</boolProp>
                 <stringProp name="Argument.value">{
   "title": "${evtTitle}",
-  "description": "Sự kiện kiểm thử tải nền JMeter",
+  "description": "Sự kiện kiểm thử tải nền JMeter Sprint 2",
   "location": "Hội trường A - ĐH Quy Nhơn",
   "startAt": "${evtStartAt}",
   "endAt": "${evtEndAt}",
@@ -159,7 +175,7 @@ vars.put("evtTitle", "[JMETER-BASELINE] Hội thảo Hiệu năng " + System.cur
   "attendanceCloseAt": "${evtAttClose}",
   "attendanceMethod": "DYNAMIC_QR",
   "quotaTotal": 500,
-  "audienceClassIds": ["${CLASS_K49CNTT1}", "${CLASS_K49CNTT2}"],
+  "audienceClassIds": ${allClassIdsJson},
   "activityType": "Hội thảo khoa học",
   "activityPoints": 5
 }</stringProp>
@@ -242,7 +258,7 @@ vars.put("evtTitle", "[JMETER-BASELINE] Hội thảo Hiệu năng " + System.cur
       </hashTree>
 
       <!-- ================================================================== -->
-      <!-- Main Thread Group: Student Read & Browse Workload                  -->
+      <!-- Main Thread Group: Student Auth & Read Workload (Distinct Users)   -->
       <!-- ================================================================== -->
       <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="TG1 - Student Auth &amp; Read Workload" enabled="true">
         <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
@@ -257,10 +273,11 @@ vars.put("evtTitle", "[JMETER-BASELINE] Hội thảo Hiệu năng " + System.cur
         <stringProp name="ThreadGroup.delay">0</stringProp>
       </ThreadGroup>
       <hashTree>
-        <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="CSV Student Credentials" enabled="true">
+        <!-- Dùng perf_students.csv (3.000 QA SV) để mỗi VU giữ 1 tài khoản riêng, tránh QE-30 5-session FIFO eviction -->
+        <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="CSV Distinct Student Credentials" enabled="true">
           <stringProp name="delimiter">,</stringProp>
           <stringProp name="fileEncoding">UTF-8</stringProp>
-          <stringProp name="filename">${DATA_DIR}/${__P(csvFile,demo_users.csv)}</stringProp>
+          <stringProp name="filename">${DATA_DIR}/${__P(csvFile,perf_students.csv)}</stringProp>
           <boolProp name="ignoreFirstLine">true</boolProp>
           <boolProp name="quotedData">false</boolProp>
           <boolProp name="recycle">true</boolProp>
@@ -270,7 +287,7 @@ vars.put("evtTitle", "[JMETER-BASELINE] Hội thảo Hiệu năng " + System.cur
         </CSVDataSet>
         <hashTree/>
 
-        <!-- Login once per virtual user thread (realistic session reuse, avoids artificial BCrypt bottleneck) -->
+        <!-- Đăng nhập 1 lần/VU để mô phỏng tái sử dụng JWT thực tế -->
         <OnceOnlyController guiclass="OnceOnlyControllerGui" testclass="OnceOnlyController" testname="Once Only - Student Login" enabled="true"/>
         <hashTree>
           <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="01 - POST /api/v1/auth/login" enabled="true">
@@ -307,86 +324,137 @@ vars.put("evtTitle", "[JMETER-BASELINE] Hội thảo Hiệu năng " + System.cur
           </hashTree>
         </hashTree>
 
-        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Student Bearer Header" enabled="true">
-          <collectionProp name="HeaderManager.headers">
-            <elementProp name="" elementType="Header">
-              <stringProp name="Header.name">Authorization</stringProp>
-              <stringProp name="Header.value">Bearer ${studentToken}</stringProp>
-            </elementProp>
-          </collectionProp>
-        </HeaderManager>
-        <hashTree/>
-
         <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="02 - GET /actuator/health" enabled="true">
           <stringProp name="HTTPSampler.path">/actuator/health</stringProp>
           <stringProp name="HTTPSampler.method">GET</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
         </HTTPSamplerProxy>
         <hashTree>
-          <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="SLA &lt;= 500ms" enabled="true">
-            <stringProp name="DurationAssertion.duration">${__P(healthMaxMs,500)}</stringProp>
-          </DurationAssertion>
+          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert HTTP 200" enabled="true">
+            <collectionProp name="Asserion.test_strings">
+              <stringProp name="49586">200</stringProp>
+            </collectionProp>
+            <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+            <boolProp name="Assertion.assume_success">false</boolProp>
+            <intProp name="Assertion.test_type">8</intProp>
+          </ResponseAssertion>
           <hashTree/>
         </hashTree>
 
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="03 - GET /api/v1/auth/me" enabled="true">
-          <stringProp name="HTTPSampler.path">/api/v1/auth/me</stringProp>
-          <stringProp name="HTTPSampler.method">GET</stringProp>
-          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
-        </HTTPSamplerProxy>
+        <!-- Bọc các request cần Bearer token trong Simple Controller để không gắn Authorization vào /auth/login và /actuator/health -->
+        <GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="Authenticated Student Read Requests" enabled="true"/>
         <hashTree>
-          <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="SLA NFR-PERF-002 (&lt;= 2000ms)" enabled="true">
-            <stringProp name="DurationAssertion.duration">${__P(maxLatencyMs,2000)}</stringProp>
-          </DurationAssertion>
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Student Bearer Header" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">Authorization</stringProp>
+                <stringProp name="Header.value">Bearer ${studentToken}</stringProp>
+              </elementProp>
+            </collectionProp>
+          </HeaderManager>
           <hashTree/>
-        </hashTree>
 
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="04 - GET /api/v1/events (List + Pagination)" enabled="true">
-          <stringProp name="HTTPSampler.path">/api/v1/events?page=0&amp;size=12&amp;sort=startAt,desc</stringProp>
-          <stringProp name="HTTPSampler.method">GET</stringProp>
-          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
-        </HTTPSamplerProxy>
-        <hashTree>
-          <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="SLA NFR-PERF-002 (&lt;= 2000ms)" enabled="true">
-            <stringProp name="DurationAssertion.duration">${__P(maxLatencyMs,2000)}</stringProp>
-          </DurationAssertion>
-          <hashTree/>
-        </hashTree>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="03 - GET /api/v1/auth/me" enabled="true">
+            <stringProp name="HTTPSampler.path">/api/v1/auth/me</stringProp>
+            <stringProp name="HTTPSampler.method">GET</stringProp>
+            <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          </HTTPSamplerProxy>
+          <hashTree>
+            <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert HTTP 200" enabled="true">
+              <collectionProp name="Asserion.test_strings">
+                <stringProp name="49586">200</stringProp>
+              </collectionProp>
+              <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+              <boolProp name="Assertion.assume_success">false</boolProp>
+              <intProp name="Assertion.test_type">8</intProp>
+            </ResponseAssertion>
+            <hashTree/>
+          </hashTree>
 
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="05 - GET /api/v1/events?q=Hội thảo (Search)" enabled="true">
-          <stringProp name="HTTPSampler.path">/api/v1/events?q=H%E1%BB%99i%20th%E1%BA%A3o&amp;size=12</stringProp>
-          <stringProp name="HTTPSampler.method">GET</stringProp>
-          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
-        </HTTPSamplerProxy>
-        <hashTree>
-          <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="SLA NFR-PERF-002 (&lt;= 2000ms)" enabled="true">
-            <stringProp name="DurationAssertion.duration">${__P(maxLatencyMs,2000)}</stringProp>
-          </DurationAssertion>
-          <hashTree/>
-        </hashTree>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="04 - GET /api/v1/events (List + Pagination)" enabled="true">
+            <stringProp name="HTTPSampler.path">/api/v1/events?page=0&amp;size=12&amp;sort=startAt,desc</stringProp>
+            <stringProp name="HTTPSampler.method">GET</stringProp>
+            <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          </HTTPSamplerProxy>
+          <hashTree>
+            <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert HTTP 200" enabled="true">
+              <collectionProp name="Asserion.test_strings">
+                <stringProp name="49586">200</stringProp>
+              </collectionProp>
+              <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+              <boolProp name="Assertion.assume_success">false</boolProp>
+              <intProp name="Assertion.test_type">8</intProp>
+            </ResponseAssertion>
+            <hashTree/>
+          </hashTree>
 
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="06 - GET /api/v1/events/{id} (Detail)" enabled="true">
-          <stringProp name="HTTPSampler.path">/api/v1/events/${__P(baseline_event_id)}</stringProp>
-          <stringProp name="HTTPSampler.method">GET</stringProp>
-          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
-        </HTTPSamplerProxy>
-        <hashTree>
-          <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="SLA NFR-PERF-002 (&lt;= 2000ms)" enabled="true">
-            <stringProp name="DurationAssertion.duration">${__P(maxLatencyMs,2000)}</stringProp>
-          </DurationAssertion>
-          <hashTree/>
-        </hashTree>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="05 - GET /api/v1/events?q=Hội thảo (Search)" enabled="true">
+            <stringProp name="HTTPSampler.path">/api/v1/events?q=H%E1%BB%99i%20th%E1%BA%A3o&amp;size=12</stringProp>
+            <stringProp name="HTTPSampler.method">GET</stringProp>
+            <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          </HTTPSamplerProxy>
+          <hashTree>
+            <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert HTTP 200" enabled="true">
+              <collectionProp name="Asserion.test_strings">
+                <stringProp name="49586">200</stringProp>
+              </collectionProp>
+              <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+              <boolProp name="Assertion.assume_success">false</boolProp>
+              <intProp name="Assertion.test_type">8</intProp>
+            </ResponseAssertion>
+            <hashTree/>
+          </hashTree>
 
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="07 - GET /api/v1/me/history" enabled="true">
-          <stringProp name="HTTPSampler.path">/api/v1/me/history?page=0&amp;size=20</stringProp>
-          <stringProp name="HTTPSampler.method">GET</stringProp>
-          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
-        </HTTPSamplerProxy>
-        <hashTree>
-          <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="SLA NFR-PERF-002 (&lt;= 2000ms)" enabled="true">
-            <stringProp name="DurationAssertion.duration">${__P(maxLatencyMs,2000)}</stringProp>
-          </DurationAssertion>
-          <hashTree/>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="06 - GET /api/v1/events/{id} (Detail)" enabled="true">
+            <stringProp name="HTTPSampler.path">/api/v1/events/${__P(baseline_event_id)}</stringProp>
+            <stringProp name="HTTPSampler.method">GET</stringProp>
+            <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          </HTTPSamplerProxy>
+          <hashTree>
+            <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert HTTP 200" enabled="true">
+              <collectionProp name="Asserion.test_strings">
+                <stringProp name="49586">200</stringProp>
+              </collectionProp>
+              <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+              <boolProp name="Assertion.assume_success">false</boolProp>
+              <intProp name="Assertion.test_type">8</intProp>
+            </ResponseAssertion>
+            <hashTree/>
+          </hashTree>
+
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="07 - GET /api/v1/me/history" enabled="true">
+            <stringProp name="HTTPSampler.path">/api/v1/me/history?page=0&amp;size=20</stringProp>
+            <stringProp name="HTTPSampler.method">GET</stringProp>
+            <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          </HTTPSamplerProxy>
+          <hashTree>
+            <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert HTTP 200" enabled="true">
+              <collectionProp name="Asserion.test_strings">
+                <stringProp name="49586">200</stringProp>
+              </collectionProp>
+              <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+              <boolProp name="Assertion.assume_success">false</boolProp>
+              <intProp name="Assertion.test_type">8</intProp>
+            </ResponseAssertion>
+            <hashTree/>
+          </hashTree>
+
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="08 - GET /api/v1/me/notifications" enabled="true">
+            <stringProp name="HTTPSampler.path">/api/v1/me/notifications?page=0&amp;size=20</stringProp>
+            <stringProp name="HTTPSampler.method">GET</stringProp>
+            <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          </HTTPSamplerProxy>
+          <hashTree>
+            <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert HTTP 200" enabled="true">
+              <collectionProp name="Asserion.test_strings">
+                <stringProp name="49586">200</stringProp>
+              </collectionProp>
+              <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+              <boolProp name="Assertion.assume_success">false</boolProp>
+              <intProp name="Assertion.test_type">8</intProp>
+            </ResponseAssertion>
+            <hashTree/>
+          </hashTree>
         </hashTree>
 
         <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="Think Time (500ms)" enabled="true">
@@ -411,7 +479,7 @@ vars.put("evtTitle", "[JMETER-BASELINE] Hội thảo Hiệu năng " + System.cur
         <stringProp name="ThreadGroup.delay">0</stringProp>
       </ThreadGroup>
       <hashTree>
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="08 - GET /api/v1/events/{id}/qr (Owner Poll)" enabled="true">
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="09 - GET /api/v1/events/{id}/qr (Owner Poll)" enabled="true">
           <stringProp name="HTTPSampler.path">/api/v1/events/${__P(baseline_event_id)}/qr</stringProp>
           <stringProp name="HTTPSampler.method">GET</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
@@ -426,9 +494,14 @@ vars.put("evtTitle", "[JMETER-BASELINE] Hội thảo Hiệu năng " + System.cur
             </collectionProp>
           </HeaderManager>
           <hashTree/>
-          <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="SLA &lt;= 1000ms" enabled="true">
-            <stringProp name="DurationAssertion.duration">1000</stringProp>
-          </DurationAssertion>
+          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert HTTP 200" enabled="true">
+            <collectionProp name="Asserion.test_strings">
+              <stringProp name="49586">200</stringProp>
+            </collectionProp>
+            <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+            <boolProp name="Assertion.assume_success">false</boolProp>
+            <intProp name="Assertion.test_type">8</intProp>
+          </ResponseAssertion>
           <hashTree/>
         </hashTree>
         <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="Poll Interval (5s)" enabled="true">

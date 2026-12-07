@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
   <hashTree>
-    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="03 - QNU-Events P1 Dynamic QR Check-in &amp; Concurrent Read Load Test" enabled="true">
-      <stringProp name="TestPlan.comments">Mô phỏng Hồ sơ tải P1 theo QNU_Event_SRS.docx §4.1 (NFR-PERF-001, NFR-PERF-002, NFR-PERF-008, NFR-PERF-010, NFR-QUAL-001):
-- TG1 (Owner QR Poller): Lấy mã QR động mỗi 5 giây cập nhật property live_qr_token (xoay vòng 10s + grace 3s).
-- TG2 (Student QR Check-in + Idempotency Replay): N sinh viên đăng ký -&gt; gửi POST /attendance/qr với mã sống -&gt; gửi lặp cùng Idempotency-Key kiểm chứng Replay nhất quán.
-- TG3 (Concurrent Read Traffic): M phiên đọc song song (mặc định 20, cấu hình 100 cho P1 đầy đủ), mỗi phiên đọc mỗi 5 giây.</stringProp>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="03 - QNU-Events P1 Concentrated Check-in (QR/GPS) &amp; Concurrent Read Load Test (Sprint 2)" enabled="true">
+      <stringProp name="TestPlan.comments">Mô phỏng Hồ sơ tải P1 theo QNU_Event_SRS.docx v1.2 §4.1 (NFR-PERF-001/002/008/010, NFR-QUAL-001, QE-85):
+- Hỗ trợ 2 chế độ: -Jp1Mode=qr (mặc định, Dynamic QR 10s + grace 3s) hoặc -Jp1Mode=gps (Haversine trong bán kính 100m).
+- TG1 (Owner QR Poller, chỉ chạy khi p1Mode=qr): Lấy mã QR động mỗi 5s cập nhật live_qr_token.
+- TG2 (Student Check-in + Idempotency Replay): N sinh viên đăng ký -&gt; gửi điểm danh (lưu usedQrToken trước P1-03 để P1-04 gửi lại chính xác cùng payload, tránh 400 IDEMPOTENCY_PAYLOAD_MISMATCH theo A-QE8-02).
+- TG3 (Concurrent Read Traffic): M phiên đọc song song (1 req / 5s) lấy tài khoản riêng từ cuối perf_students.csv (không đụng TG2 và không vi phạm giới hạn 5 phiên FIFO QE-30).
+- tearDown: Kiểm chứng bất biến INV-ATT-01 (0 điểm danh ACCEPTED trùng) và 0 overbooking.</stringProp>
       <boolProp name="TestPlan.functional_mode">false</boolProp>
       <boolProp name="TestPlan.tearDown_on_shutdown">true</boolProp>
       <boolProp name="TestPlan.serialize_threadgroups">false</boolProp>
@@ -31,6 +33,11 @@
             <stringProp name="Argument.value">${__P(demoPassword,Demo@12345)}</stringProp>
             <stringProp name="Argument.metadata">=</stringProp>
           </elementProp>
+          <elementProp name="P1_MODE" elementType="Argument">
+            <stringProp name="Argument.name">P1_MODE</stringProp>
+            <stringProp name="Argument.value">${__P(p1Mode,qr)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
           <elementProp name="P1_QUOTA" elementType="Argument">
             <stringProp name="Argument.name">P1_QUOTA</stringProp>
             <stringProp name="Argument.value">${__P(p1Quota,3000)}</stringProp>
@@ -49,11 +56,6 @@
           <elementProp name="P1_DURATION" elementType="Argument">
             <stringProp name="Argument.name">P1_DURATION</stringProp>
             <stringProp name="Argument.value">${__P(duration,60)}</stringProp>
-            <stringProp name="Argument.metadata">=</stringProp>
-          </elementProp>
-          <elementProp name="CLASS_K49CNTT1" elementType="Argument">
-            <stringProp name="Argument.name">CLASS_K49CNTT1</stringProp>
-            <stringProp name="Argument.value">00000000-0000-0000-0000-000000000001</stringProp>
             <stringProp name="Argument.metadata">=</stringProp>
           </elementProp>
           <elementProp name="DATA_DIR" elementType="Argument">
@@ -94,9 +96,9 @@
       <hashTree/>
 
       <!-- ================================================================== -->
-      <!-- setUp: Create & Publish active QR event + Fetch initial live QR    -->
+      <!-- setUp: Create & Publish active QR/GPS event + Fetch initial QR     -->
       <!-- ================================================================== -->
-      <SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="setUp - Tạo Sự kiện P1 đang mở Điểm danh QR &amp; Lấy mã đầu tiên" enabled="true">
+      <SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="setUp - Tạo Sự kiện P1 (${P1_MODE}) đang mở Điểm danh" enabled="true">
         <stringProp name="ThreadGroup.on_sample_error">stoptest</stringProp>
         <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true">
           <stringProp name="LoopController.loops">1</stringProp>
@@ -107,11 +109,13 @@
         <boolProp name="ThreadGroup.scheduler">false</boolProp>
       </SetupThreadGroup>
       <hashTree>
-        <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="Compute Active Attendance Window" enabled="true">
+        <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="Compute Active Window &amp; Init P1 Invariant Counters" enabled="true">
           <stringProp name="scriptLanguage">groovy</stringProp>
           <stringProp name="cacheKey">true</stringProp>
           <stringProp name="script">import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 def now = Instant.now().truncatedTo(ChronoUnit.SECONDS)
 vars.put("startAt", now.minus(10, ChronoUnit.MINUTES).toString())
@@ -119,10 +123,18 @@ vars.put("endAt", now.plus(2, ChronoUnit.HOURS).toString())
 vars.put("regDeadline", now.plus(1, ChronoUnit.HOURS).toString())
 vars.put("attOpen", now.minus(10, ChronoUnit.MINUTES).toString())
 vars.put("attClose", now.plus(2, ChronoUnit.HOURS).toString())
-vars.put("p1Title", "[JMETER-P1] Điểm danh QR Tập trung " + System.currentTimeMillis())</stringProp>
+def mode = (vars.get("P1_MODE") ?: "qr").toLowerCase()
+vars.put("p1ModeNorm", mode)
+vars.put("p1Title", "[JMETER-P1-" + mode.toUpperCase() + "] Điểm danh Tập trung " + System.currentTimeMillis())
+
+props.put("p1_first_ok", new AtomicInteger(0))
+props.put("p1_replay_ok", new AtomicInteger(0))
+props.put("p1_replay_mismatch", new AtomicInteger(0))
+props.put("p1_checked_students", ConcurrentHashMap.newKeySet())
+props.remove("p1_read_csv_rows")</stringProp>
         </JSR223PreProcessor>
         <hashTree/>
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] Login owner01" enabled="true">
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] POST /api/v1/auth/login (owner01)" enabled="true">
           <stringProp name="HTTPSampler.path">/api/v1/auth/login</stringProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
@@ -151,7 +163,59 @@ vars.put("p1Title", "[JMETER-P1] Điểm danh QR Tập trung " + System.currentT
           </JSR223PostProcessor>
           <hashTree/>
         </hashTree>
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] Create P1 Active QR Event" enabled="true">
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] GET /api/v1/classes (Resolve All Audience Classes)" enabled="true">
+          <stringProp name="HTTPSampler.path">/api/v1/classes</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Owner Bearer Header" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">Authorization</stringProp>
+                <stringProp name="Header.value">Bearer ${ownerToken}</stringProp>
+              </elementProp>
+            </collectionProp>
+          </HeaderManager>
+          <hashTree/>
+          <JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="Build P1 Event Create Payload (QR or GPS)" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import groovy.json.JsonSlurper
+import groovy.json.JsonOutput
+
+def classes = new JsonSlurper().parseText(prev.getResponseDataAsString())
+def ids = classes.collect { it.id }.findAll { it != null }
+if (ids.isEmpty()) {
+    ids = ["00000000-0000-0000-0000-000000000001"]
+}
+
+def mode = (vars.get("p1ModeNorm") ?: "qr")
+def payload = [
+    title: vars.get("p1Title"),
+    description: "Sự kiện kiểm thử hiệu năng P1 (" + mode.toUpperCase() + ")",
+    location: "Hội trường lớn - Trường ĐH Quy Nhơn",
+    startAt: vars.get("startAt"),
+    endAt: vars.get("endAt"),
+    registrationDeadline: vars.get("regDeadline"),
+    attendanceOpenAt: vars.get("attOpen"),
+    attendanceCloseAt: vars.get("attClose"),
+    attendanceMethod: mode == "gps" ? "GPS" : "DYNAMIC_QR",
+    quotaTotal: Integer.parseInt(vars.get("P1_QUOTA")),
+    audienceClassIds: ids,
+    activityType: "Hội thảo khoa học",
+    activityPoints: 10
+]
+if (mode == "gps") {
+    payload.gpsLat = 13.7590d
+    payload.gpsLng = 109.2190d
+    payload.allowedRadiusMeters = 100
+}
+vars.put("p1EventPayload", JsonOutput.toJson(payload))</stringProp>
+          </JSR223PostProcessor>
+          <hashTree/>
+        </hashTree>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] POST /api/v1/events (Create P1 Event)" enabled="true">
           <stringProp name="HTTPSampler.path">/api/v1/events</stringProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
@@ -160,21 +224,7 @@ vars.put("p1Title", "[JMETER-P1] Điểm danh QR Tập trung " + System.currentT
             <collectionProp name="Arguments.arguments">
               <elementProp name="" elementType="HTTPArgument">
                 <boolProp name="HTTPArgument.always_encode">false</boolProp>
-                <stringProp name="Argument.value">{
-  "title": "${p1Title}",
-  "description": "Sự kiện kiểm thử hiệu năng P1 Dynamic QR",
-  "location": "Hội trường lớn - Trường ĐH Quy Nhơn",
-  "startAt": "${startAt}",
-  "endAt": "${endAt}",
-  "registrationDeadline": "${regDeadline}",
-  "attendanceOpenAt": "${attOpen}",
-  "attendanceCloseAt": "${attClose}",
-  "attendanceMethod": "DYNAMIC_QR",
-  "quotaTotal": ${P1_QUOTA},
-  "audienceClassIds": ["${CLASS_K49CNTT1}"],
-  "activityType": "Hội thảo khoa học",
-  "activityPoints": 10
-}</stringProp>
+                <stringProp name="Argument.value">${p1EventPayload}</stringProp>
                 <stringProp name="Argument.metadata">=</stringProp>
               </elementProp>
             </collectionProp>
@@ -203,7 +253,7 @@ vars.put("p1Title", "[JMETER-P1] Điểm danh QR Tập trung " + System.currentT
           </JSR223PostProcessor>
           <hashTree/>
         </hashTree>
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] Preview P1 Event" enabled="true">
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] GET /api/v1/events/{id}/preview" enabled="true">
           <stringProp name="HTTPSampler.path">/api/v1/events/${p1EventId}/preview</stringProp>
           <stringProp name="HTTPSampler.method">GET</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
@@ -225,7 +275,7 @@ vars.put("p1Title", "[JMETER-P1] Điểm danh QR Tập trung " + System.currentT
           </JSONPostProcessor>
           <hashTree/>
         </hashTree>
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] Publish P1 Event" enabled="true">
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] POST /api/v1/events/{id}/publish" enabled="true">
           <stringProp name="HTTPSampler.path">/api/v1/events/${p1EventId}/publish</stringProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
@@ -251,38 +301,45 @@ vars.put("p1Title", "[JMETER-P1] Điểm danh QR Tập trung " + System.currentT
           </HeaderManager>
           <hashTree/>
         </hashTree>
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] Fetch Initial Live QR Token" enabled="true">
-          <stringProp name="HTTPSampler.path">/api/v1/events/${p1EventId}/qr</stringProp>
-          <stringProp name="HTTPSampler.method">GET</stringProp>
-          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
-        </HTTPSamplerProxy>
+        <IfController guiclass="IfControllerPanel" testclass="IfController" testname="If QR Mode - Fetch Initial Live QR Token" enabled="true">
+          <stringProp name="IfController.condition">${__jexl3("${p1ModeNorm}" == "qr")}</stringProp>
+          <boolProp name="IfController.evaluateAll">false</boolProp>
+          <boolProp name="IfController.useExpression">true</boolProp>
+        </IfController>
         <hashTree>
-          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Owner Bearer Header" enabled="true">
-            <collectionProp name="HeaderManager.headers">
-              <elementProp name="" elementType="Header">
-                <stringProp name="Header.name">Authorization</stringProp>
-                <stringProp name="Header.value">Bearer ${ownerToken}</stringProp>
-              </elementProp>
-            </collectionProp>
-          </HeaderManager>
-          <hashTree/>
-          <JSONPostProcessor guiclass="JSONPostProcessorGui" testclass="JSONPostProcessor" testname="Extract initialQrToken" enabled="true">
-            <stringProp name="JSONPostProcessor.referenceNames">initialQrToken</stringProp>
-            <stringProp name="JSONPostProcessor.jsonPathExprs">$.token</stringProp>
-            <stringProp name="JSONPostProcessor.match_numbers">1</stringProp>
-          </JSONPostProcessor>
-          <hashTree/>
-          <JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="Save live_qr_token prop" enabled="true">
-            <stringProp name="scriptLanguage">groovy</stringProp>
-            <stringProp name="cacheKey">true</stringProp>
-            <stringProp name="script">props.put("live_qr_token", vars.get("initialQrToken"))</stringProp>
-          </JSR223PostProcessor>
-          <hashTree/>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] GET /api/v1/events/{id}/qr (Initial Live Token)" enabled="true">
+            <stringProp name="HTTPSampler.path">/api/v1/events/${p1EventId}/qr</stringProp>
+            <stringProp name="HTTPSampler.method">GET</stringProp>
+            <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          </HTTPSamplerProxy>
+          <hashTree>
+            <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Owner Bearer Header" enabled="true">
+              <collectionProp name="HeaderManager.headers">
+                <elementProp name="" elementType="Header">
+                  <stringProp name="Header.name">Authorization</stringProp>
+                  <stringProp name="Header.value">Bearer ${ownerToken}</stringProp>
+                </elementProp>
+              </collectionProp>
+            </HeaderManager>
+            <hashTree/>
+            <JSONPostProcessor guiclass="JSONPostProcessorGui" testclass="JSONPostProcessor" testname="Extract initialQrToken" enabled="true">
+              <stringProp name="JSONPostProcessor.referenceNames">initialQrToken</stringProp>
+              <stringProp name="JSONPostProcessor.jsonPathExprs">$.token</stringProp>
+              <stringProp name="JSONPostProcessor.match_numbers">1</stringProp>
+            </JSONPostProcessor>
+            <hashTree/>
+            <JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="Save live_qr_token prop" enabled="true">
+              <stringProp name="scriptLanguage">groovy</stringProp>
+              <stringProp name="cacheKey">true</stringProp>
+              <stringProp name="script">props.put("live_qr_token", vars.get("initialQrToken"))</stringProp>
+            </JSR223PostProcessor>
+            <hashTree/>
+          </hashTree>
         </hashTree>
       </hashTree>
 
       <!-- ================================================================== -->
-      <!-- TG1: Owner QR Poller refreshes live_qr_token every 5 seconds       -->
+      <!-- TG1: Owner QR Poller (1 thread in QR mode, 0 threads in GPS mode)  -->
       <!-- ================================================================== -->
       <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="TG1 - Owner QR Screen Poller (5s Refresh)" enabled="true">
         <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
@@ -290,7 +347,7 @@ vars.put("p1Title", "[JMETER-P1] Điểm danh QR Tập trung " + System.currentT
           <intProp name="LoopController.loops">-1</intProp>
           <boolProp name="LoopController.continue_forever">false</boolProp>
         </elementProp>
-        <stringProp name="ThreadGroup.num_threads">1</stringProp>
+        <stringProp name="ThreadGroup.num_threads">${__jexl3("${__P(p1Mode,qr)}".toLowerCase() == "qr" ? 1 : 0)}</stringProp>
         <stringProp name="ThreadGroup.ramp_time">1</stringProp>
         <boolProp name="ThreadGroup.scheduler">true</boolProp>
         <stringProp name="ThreadGroup.duration">${P1_DURATION}</stringProp>
@@ -311,6 +368,15 @@ vars.put("p1Title", "[JMETER-P1] Điểm danh QR Tập trung " + System.currentT
               </elementProp>
             </collectionProp>
           </HeaderManager>
+          <hashTree/>
+          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert HTTP 200" enabled="true">
+            <collectionProp name="Asserion.test_strings">
+              <stringProp name="49586">200</stringProp>
+            </collectionProp>
+            <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+            <boolProp name="Assertion.assume_success">false</boolProp>
+            <intProp name="Assertion.test_type">8</intProp>
+          </ResponseAssertion>
           <hashTree/>
           <JSONPostProcessor guiclass="JSONPostProcessorGui" testclass="JSONPostProcessor" testname="Extract rotatedQrToken" enabled="true">
             <stringProp name="JSONPostProcessor.referenceNames">rotatedQrToken</stringProp>
@@ -335,9 +401,9 @@ if (tok != null &amp;&amp; tok.startsWith("qr1.")) {
       </hashTree>
 
       <!-- ================================================================== -->
-      <!-- TG2: Student Dynamic QR Check-in Burst + Idempotency Replay        -->
+      <!-- TG2: Student Check-in (QR or GPS) + Payload-Safe Idempotency Replay -->
       <!-- ================================================================== -->
-      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="TG2 - P1 Student Dynamic QR Check-in &amp; Idempotency" enabled="true">
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="TG2 - P1 Student Check-in &amp; Idempotency Replay" enabled="true">
         <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
         <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true">
           <stringProp name="LoopController.loops">1</stringProp>
@@ -348,14 +414,14 @@ if (tok != null &amp;&amp; tok.startsWith("qr1.")) {
         <boolProp name="ThreadGroup.scheduler">false</boolProp>
       </ThreadGroup>
       <hashTree>
-        <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="CSV P1 Students" enabled="true">
+        <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="CSV P1 Check-in Students (Head Slice)" enabled="true">
           <stringProp name="delimiter">,</stringProp>
           <stringProp name="fileEncoding">UTF-8</stringProp>
           <stringProp name="filename">${DATA_DIR}/${__P(csvFile,perf_students.csv)}</stringProp>
           <boolProp name="ignoreFirstLine">true</boolProp>
           <boolProp name="quotedData">false</boolProp>
           <boolProp name="recycle">false</boolProp>
-          <stringProp name="shareMode">shareMode.all</stringProp>
+          <stringProp name="shareMode">shareMode.group</stringProp>
           <boolProp name="stopThread">true</boolProp>
           <stringProp name="variableNames">loginId,password,classId</stringProp>
         </CSVDataSet>
@@ -366,11 +432,12 @@ if (tok != null &amp;&amp; tok.startsWith("qr1.")) {
           <stringProp name="cacheKey">true</stringProp>
           <stringProp name="script">if (vars.get("checkInKey") == null) {
     vars.put("checkInKey", "p1-" + UUID.randomUUID().toString())
-}</stringProp>
+}
+vars.put("p1ModeNorm", (vars.get("P1_MODE") ?: "qr").toLowerCase())</stringProp>
         </JSR223PreProcessor>
         <hashTree/>
 
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P1-01 - Student Login" enabled="true">
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P1-01 - POST /api/v1/auth/login" enabled="true">
           <stringProp name="HTTPSampler.path">/api/v1/auth/login</stringProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
@@ -386,6 +453,15 @@ if (tok != null &amp;&amp; tok.startsWith("qr1.")) {
           </elementProp>
         </HTTPSamplerProxy>
         <hashTree>
+          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert HTTP 200" enabled="true">
+            <collectionProp name="Asserion.test_strings">
+              <stringProp name="49586">200</stringProp>
+            </collectionProp>
+            <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+            <boolProp name="Assertion.assume_success">false</boolProp>
+            <intProp name="Assertion.test_type">8</intProp>
+          </ResponseAssertion>
+          <hashTree/>
           <JSONPostProcessor guiclass="JSONPostProcessorGui" testclass="JSONPostProcessor" testname="Extract studentToken" enabled="true">
             <stringProp name="JSONPostProcessor.referenceNames">studentToken</stringProp>
             <stringProp name="JSONPostProcessor.jsonPathExprs">$.accessToken</stringProp>
@@ -394,23 +470,35 @@ if (tok != null &amp;&amp; tok.startsWith("qr1.")) {
           <hashTree/>
         </hashTree>
 
-        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Student Bearer Header" enabled="true">
-          <collectionProp name="HeaderManager.headers">
-            <elementProp name="" elementType="Header">
-              <stringProp name="Header.name">Authorization</stringProp>
-              <stringProp name="Header.value">Bearer ${studentToken}</stringProp>
-            </elementProp>
-          </collectionProp>
-        </HeaderManager>
-        <hashTree/>
+        <!-- Bọc các request cần Bearer token trong Simple Controller để không gửi Authorization lên /auth/login -->
+        <GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="Authenticated P1 Student Requests" enabled="true"/>
+        <hashTree>
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Student Bearer Header" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">Authorization</stringProp>
+                <stringProp name="Header.value">Bearer ${studentToken}</stringProp>
+              </elementProp>
+            </collectionProp>
+          </HeaderManager>
+          <hashTree/>
 
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P1-02 - POST /api/v1/events/{id}/registrations" enabled="true">
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P1-02 - POST /api/v1/events/{id}/registrations" enabled="true">
           <stringProp name="HTTPSampler.path">/api/v1/events/${__P(p1_event_id)}/registrations</stringProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
         </HTTPSamplerProxy>
         <hashTree>
-          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert 201 or 200" enabled="true">
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Registration Idempotency Header" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">Idempotency-Key</stringProp>
+                <stringProp name="Header.value">reg-${checkInKey}</stringProp>
+              </elementProp>
+            </collectionProp>
+          </HeaderManager>
+          <hashTree/>
+          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert 201 or 200 REGISTERED" enabled="true">
             <collectionProp name="Asserion.test_strings">
               <stringProp name="49587">201</stringProp>
               <stringProp name="49586">200</stringProp>
@@ -420,96 +508,236 @@ if (tok != null &amp;&amp; tok.startsWith("qr1.")) {
             <intProp name="Assertion.test_type">40</intProp>
           </ResponseAssertion>
           <hashTree/>
-          <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="SLA NFR-PERF-002 (&lt;= 2000ms)" enabled="true">
-            <stringProp name="DurationAssertion.duration">${__P(maxLatencyMs,2000)}</stringProp>
-          </DurationAssertion>
-          <hashTree/>
         </hashTree>
 
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P1-03 - POST /api/v1/events/{id}/attendance/qr (First Check-in)" enabled="true">
-          <stringProp name="HTTPSampler.path">/api/v1/events/${__P(p1_event_id)}/attendance/qr</stringProp>
-          <stringProp name="HTTPSampler.method">POST</stringProp>
-          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
-          <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
-          <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
-            <collectionProp name="Arguments.arguments">
-              <elementProp name="" elementType="HTTPArgument">
-                <boolProp name="HTTPArgument.always_encode">false</boolProp>
-                <stringProp name="Argument.value">{"token":"${__P(live_qr_token)}"}</stringProp>
-                <stringProp name="Argument.metadata">=</stringProp>
-              </elementProp>
-            </collectionProp>
-          </elementProp>
-        </HTTPSamplerProxy>
+        <!-- Branch A: QR Check-in + Same-Token Idempotency Replay (A-QE8-02 safe) -->
+        <IfController guiclass="IfControllerPanel" testclass="IfController" testname="If QR Mode - Execute Dynamic QR Check-in &amp; Replay" enabled="true">
+          <stringProp name="IfController.condition">${__jexl3("${p1ModeNorm}" == "qr")}</stringProp>
+          <boolProp name="IfController.evaluateAll">false</boolProp>
+          <boolProp name="IfController.useExpression">true</boolProp>
+        </IfController>
         <hashTree>
-          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Idempotency-Key Header" enabled="true">
-            <collectionProp name="HeaderManager.headers">
-              <elementProp name="" elementType="Header">
-                <stringProp name="Header.name">Idempotency-Key</stringProp>
-                <stringProp name="Header.value">${checkInKey}</stringProp>
-              </elementProp>
-            </collectionProp>
-          </HeaderManager>
-          <hashTree/>
-          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert 200 ACCEPTED" enabled="true">
-            <collectionProp name="Asserion.test_strings">
-              <stringProp name="1246223879">"status":"ACCEPTED"</stringProp>
-            </collectionProp>
-            <stringProp name="Assertion.test_field">Assertion.response_data</stringProp>
-            <boolProp name="Assertion.assume_success">false</boolProp>
-            <intProp name="Assertion.test_type">2</intProp>
-          </ResponseAssertion>
-          <hashTree/>
-          <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="SLA NFR-PERF-002 (&lt;= 2000ms)" enabled="true">
-            <stringProp name="DurationAssertion.duration">${__P(maxLatencyMs,2000)}</stringProp>
-          </DurationAssertion>
-          <hashTree/>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P1-03 - POST /api/v1/events/{id}/attendance/qr (First Check-in)" enabled="true">
+            <stringProp name="HTTPSampler.path">/api/v1/events/${__P(p1_event_id)}/attendance/qr</stringProp>
+            <stringProp name="HTTPSampler.method">POST</stringProp>
+            <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+            <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
+            <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+              <collectionProp name="Arguments.arguments">
+                <elementProp name="" elementType="HTTPArgument">
+                  <boolProp name="HTTPArgument.always_encode">false</boolProp>
+                  <stringProp name="Argument.value">{"token":"${usedQrToken}"}</stringProp>
+                  <stringProp name="Argument.metadata">=</stringProp>
+                </elementProp>
+              </collectionProp>
+            </elementProp>
+          </HTTPSamplerProxy>
+          <hashTree>
+            <!-- Chốt mã QR dùng ở P1-03 vào biến thread usedQrToken để P1-04 replay đúng nguyên payload -->
+            <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="Snapshot usedQrToken from live_qr_token" enabled="true">
+              <stringProp name="scriptLanguage">groovy</stringProp>
+              <stringProp name="cacheKey">true</stringProp>
+              <stringProp name="script">vars.put("usedQrToken", props.get("live_qr_token"))</stringProp>
+            </JSR223PreProcessor>
+            <hashTree/>
+            <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Idempotency-Key Header" enabled="true">
+              <collectionProp name="HeaderManager.headers">
+                <elementProp name="" elementType="Header">
+                  <stringProp name="Header.name">Idempotency-Key</stringProp>
+                  <stringProp name="Header.value">${checkInKey}</stringProp>
+                </elementProp>
+              </collectionProp>
+            </HeaderManager>
+            <hashTree/>
+            <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Assert 200 ACCEPTED &amp; Capture acceptedAt" enabled="true">
+              <stringProp name="scriptLanguage">groovy</stringProp>
+              <stringProp name="cacheKey">true</stringProp>
+              <stringProp name="script">import groovy.json.JsonSlurper
+
+if (prev.getResponseCode() != "200") {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected HTTP 200 on QR check-in, got " + prev.getResponseCode() + " body=" + prev.getResponseDataAsString())
+    return
+}
+def json = new JsonSlurper().parseText(prev.getResponseDataAsString())
+if (json.status != "ACCEPTED" || json.acceptedAt == null) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected status=ACCEPTED with acceptedAt, got " + prev.getResponseDataAsString())
+    return
+}
+vars.put("firstAcceptedAt", String.valueOf(json.acceptedAt))
+props.get("p1_first_ok").incrementAndGet()
+props.get("p1_checked_students").add(vars.get("loginId"))</stringProp>
+            </JSR223Assertion>
+            <hashTree/>
+          </hashTree>
+
+          <!-- Replay với ĐÚNG usedQrToken và checkInKey -> luôn trả 200 ACCEPTED đồng nhất ngay cả khi QR đã xoay -->
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P1-04 - POST /api/v1/events/{id}/attendance/qr (Idempotency Replay)" enabled="true">
+            <stringProp name="HTTPSampler.path">/api/v1/events/${__P(p1_event_id)}/attendance/qr</stringProp>
+            <stringProp name="HTTPSampler.method">POST</stringProp>
+            <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+            <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
+            <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+              <collectionProp name="Arguments.arguments">
+                <elementProp name="" elementType="HTTPArgument">
+                  <boolProp name="HTTPArgument.always_encode">false</boolProp>
+                  <stringProp name="Argument.value">{"token":"${usedQrToken}"}</stringProp>
+                  <stringProp name="Argument.metadata">=</stringProp>
+                </elementProp>
+              </collectionProp>
+            </elementProp>
+          </HTTPSamplerProxy>
+          <hashTree>
+            <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Same Idempotency-Key Header" enabled="true">
+              <collectionProp name="HeaderManager.headers">
+                <elementProp name="" elementType="Header">
+                  <stringProp name="Header.name">Idempotency-Key</stringProp>
+                  <stringProp name="Header.value">${checkInKey}</stringProp>
+                </elementProp>
+              </collectionProp>
+            </HeaderManager>
+            <hashTree/>
+            <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Assert Replay 200 ACCEPTED &amp; Identical acceptedAt (INV-ATT-01)" enabled="true">
+              <stringProp name="scriptLanguage">groovy</stringProp>
+              <stringProp name="cacheKey">true</stringProp>
+              <stringProp name="script">import groovy.json.JsonSlurper
+
+if (prev.getResponseCode() != "200") {
+    props.get("p1_replay_mismatch").incrementAndGet()
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected HTTP 200 on QR replay, got " + prev.getResponseCode() + " body=" + prev.getResponseDataAsString())
+    return
+}
+def json = new JsonSlurper().parseText(prev.getResponseDataAsString())
+def expectedAt = vars.get("firstAcceptedAt")
+if (json.status != "ACCEPTED" || (expectedAt != null &amp;&amp; String.valueOf(json.acceptedAt) != expectedAt)) {
+    props.get("p1_replay_mismatch").incrementAndGet()
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Idempotency replay mismatch! firstAcceptedAt=" + expectedAt + " replay=" + prev.getResponseDataAsString())
+    return
+}
+props.get("p1_replay_ok").incrementAndGet()</stringProp>
+            </JSR223Assertion>
+            <hashTree/>
+          </hashTree>
         </hashTree>
 
-        <!-- Verify NFR-PERF-010: Network retry with SAME Idempotency-Key replays 200 ACCEPTED without duplicate attendance -->
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P1-04 - POST /api/v1/events/{id}/attendance/qr (Idempotency Replay)" enabled="true">
-          <stringProp name="HTTPSampler.path">/api/v1/events/${__P(p1_event_id)}/attendance/qr</stringProp>
-          <stringProp name="HTTPSampler.method">POST</stringProp>
-          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
-          <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
-          <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
-            <collectionProp name="Arguments.arguments">
-              <elementProp name="" elementType="HTTPArgument">
-                <boolProp name="HTTPArgument.always_encode">false</boolProp>
-                <stringProp name="Argument.value">{"token":"${__P(live_qr_token)}"}</stringProp>
-                <stringProp name="Argument.metadata">=</stringProp>
-              </elementProp>
-            </collectionProp>
-          </elementProp>
-        </HTTPSamplerProxy>
+        <!-- Branch B: GPS Check-in + Idempotency Replay (-Jp1Mode=gps) -->
+        <IfController guiclass="IfControllerPanel" testclass="IfController" testname="If GPS Mode - Execute GPS Check-in &amp; Replay" enabled="true">
+          <stringProp name="IfController.condition">${__jexl3("${p1ModeNorm}" == "gps")}</stringProp>
+          <boolProp name="IfController.evaluateAll">false</boolProp>
+          <boolProp name="IfController.useExpression">true</boolProp>
+        </IfController>
         <hashTree>
-          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Same Idempotency-Key Header" enabled="true">
-            <collectionProp name="HeaderManager.headers">
-              <elementProp name="" elementType="Header">
-                <stringProp name="Header.name">Idempotency-Key</stringProp>
-                <stringProp name="Header.value">${checkInKey}</stringProp>
-              </elementProp>
-            </collectionProp>
-          </HeaderManager>
-          <hashTree/>
-          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert Replay 200 ACCEPTED" enabled="true">
-            <collectionProp name="Asserion.test_strings">
-              <stringProp name="1246223879">"status":"ACCEPTED"</stringProp>
-            </collectionProp>
-            <stringProp name="Assertion.test_field">Assertion.response_data</stringProp>
-            <boolProp name="Assertion.assume_success">false</boolProp>
-            <intProp name="Assertion.test_type">2</intProp>
-          </ResponseAssertion>
-          <hashTree/>
-          <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="SLA NFR-PERF-002 (&lt;= 2000ms)" enabled="true">
-            <stringProp name="DurationAssertion.duration">${__P(maxLatencyMs,2000)}</stringProp>
-          </DurationAssertion>
-          <hashTree/>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P1-03-GPS - POST /api/v1/events/{id}/attendance/gps (First Check-in)" enabled="true">
+            <stringProp name="HTTPSampler.path">/api/v1/events/${__P(p1_event_id)}/attendance/gps</stringProp>
+            <stringProp name="HTTPSampler.method">POST</stringProp>
+            <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+            <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
+            <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+              <collectionProp name="Arguments.arguments">
+                <elementProp name="" elementType="HTTPArgument">
+                  <boolProp name="HTTPArgument.always_encode">false</boolProp>
+                  <stringProp name="Argument.value">{"latitude":13.75905,"longitude":109.21905,"accuracyMeters":15.0}</stringProp>
+                  <stringProp name="Argument.metadata">=</stringProp>
+                </elementProp>
+              </collectionProp>
+            </elementProp>
+          </HTTPSamplerProxy>
+          <hashTree>
+            <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Idempotency-Key Header" enabled="true">
+              <collectionProp name="HeaderManager.headers">
+                <elementProp name="" elementType="Header">
+                  <stringProp name="Header.name">Idempotency-Key</stringProp>
+                  <stringProp name="Header.value">${checkInKey}</stringProp>
+                </elementProp>
+              </collectionProp>
+            </HeaderManager>
+            <hashTree/>
+            <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Assert GPS 200 ACCEPTED &amp; No suspiciousFlag Leak" enabled="true">
+              <stringProp name="scriptLanguage">groovy</stringProp>
+              <stringProp name="cacheKey">true</stringProp>
+              <stringProp name="script">import groovy.json.JsonSlurper
+
+def body = prev.getResponseDataAsString()
+if (prev.getResponseCode() != "200") {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected HTTP 200 on GPS check-in, got " + prev.getResponseCode() + " body=" + body)
+    return
+}
+if (body.contains("suspiciousFlag") || body.contains("suspicious_flag")) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("SECURITY LEAK: GPS response exposed suspiciousFlag: " + body)
+    return
+}
+def json = new JsonSlurper().parseText(body)
+if (json.status != "ACCEPTED" || json.acceptedAt == null) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected GPS status=ACCEPTED with acceptedAt, got " + body)
+    return
+}
+vars.put("firstAcceptedAt", String.valueOf(json.acceptedAt))
+props.get("p1_first_ok").incrementAndGet()
+props.get("p1_checked_students").add(vars.get("loginId"))</stringProp>
+            </JSR223Assertion>
+            <hashTree/>
+          </hashTree>
+
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P1-04-GPS - POST /api/v1/events/{id}/attendance/gps (Idempotency Replay)" enabled="true">
+            <stringProp name="HTTPSampler.path">/api/v1/events/${__P(p1_event_id)}/attendance/gps</stringProp>
+            <stringProp name="HTTPSampler.method">POST</stringProp>
+            <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+            <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
+            <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+              <collectionProp name="Arguments.arguments">
+                <elementProp name="" elementType="HTTPArgument">
+                  <boolProp name="HTTPArgument.always_encode">false</boolProp>
+                  <stringProp name="Argument.value">{"latitude":13.75905,"longitude":109.21905,"accuracyMeters":15.0}</stringProp>
+                  <stringProp name="Argument.metadata">=</stringProp>
+                </elementProp>
+              </collectionProp>
+            </elementProp>
+          </HTTPSamplerProxy>
+          <hashTree>
+            <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Same Idempotency-Key Header" enabled="true">
+              <collectionProp name="HeaderManager.headers">
+                <elementProp name="" elementType="Header">
+                  <stringProp name="Header.name">Idempotency-Key</stringProp>
+                  <stringProp name="Header.value">${checkInKey}</stringProp>
+                </elementProp>
+              </collectionProp>
+            </HeaderManager>
+            <hashTree/>
+            <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Assert GPS Replay 200 ACCEPTED &amp; Identical acceptedAt" enabled="true">
+              <stringProp name="scriptLanguage">groovy</stringProp>
+              <stringProp name="cacheKey">true</stringProp>
+              <stringProp name="script">import groovy.json.JsonSlurper
+
+if (prev.getResponseCode() != "200") {
+    props.get("p1_replay_mismatch").incrementAndGet()
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected HTTP 200 on GPS replay, got " + prev.getResponseCode() + " body=" + prev.getResponseDataAsString())
+    return
+}
+def json = new JsonSlurper().parseText(prev.getResponseDataAsString())
+def expectedAt = vars.get("firstAcceptedAt")
+if (json.status != "ACCEPTED" || (expectedAt != null &amp;&amp; String.valueOf(json.acceptedAt) != expectedAt)) {
+    props.get("p1_replay_mismatch").incrementAndGet()
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("GPS replay mismatch! firstAcceptedAt=" + expectedAt + " replay=" + prev.getResponseDataAsString())
+    return
+}
+props.get("p1_replay_ok").incrementAndGet()</stringProp>
+            </JSR223Assertion>
+            <hashTree/>
+          </hashTree>
+        </hashTree>
         </hashTree>
       </hashTree>
 
       <!-- ================================================================== -->
-      <!-- TG3: P1 Concurrent Read Sessions (1 read per 5 seconds per SRS P1) -->
+      <!-- TG3: P1 Concurrent Read Sessions (Tail Slice of perf_students.csv) -->
       <!-- ================================================================== -->
       <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="TG3 - P1 Concurrent Read Sessions (1 req / 5s)" enabled="true">
         <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
@@ -518,27 +746,55 @@ if (tok != null &amp;&amp; tok.startsWith("qr1.")) {
           <boolProp name="LoopController.continue_forever">false</boolProp>
         </elementProp>
         <stringProp name="ThreadGroup.num_threads">${P1_READ_USERS}</stringProp>
-        <stringProp name="ThreadGroup.ramp_time">10</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">${__P(readRampUp,10)}</stringProp>
         <boolProp name="ThreadGroup.scheduler">true</boolProp>
         <stringProp name="ThreadGroup.duration">${P1_DURATION}</stringProp>
         <stringProp name="ThreadGroup.delay">0</stringProp>
       </ThreadGroup>
       <hashTree>
-        <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="CSV Read Users" enabled="true">
-          <stringProp name="delimiter">,</stringProp>
-          <stringProp name="fileEncoding">UTF-8</stringProp>
-          <stringProp name="filename">${DATA_DIR}/demo_users.csv</stringProp>
-          <boolProp name="ignoreFirstLine">true</boolProp>
-          <boolProp name="quotedData">false</boolProp>
-          <boolProp name="recycle">true</boolProp>
-          <stringProp name="shareMode">shareMode.all</stringProp>
-          <boolProp name="stopThread">false</boolProp>
-          <stringProp name="variableNames">readLoginId,readPassword,readClassId</stringProp>
-        </CSVDataSet>
-        <hashTree/>
-        <OnceOnlyController guiclass="OnceOnlyControllerGui" testclass="OnceOnlyController" testname="Once Only - Reader Login" enabled="true"/>
+        <OnceOnlyController guiclass="OnceOnlyControllerGui" testclass="OnceOnlyController" testname="Once Only - Reader Distinct Login (Tail Slice)" enabled="true"/>
         <hashTree>
-          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P1-Read-00 - Login" enabled="true">
+          <!-- Chọn tài khoản từ cuối perf_students.csv để không trùng TG2 và không đụng giới hạn 5 phiên QE-30 -->
+          <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="Assign Distinct Reader Student From Tail of CSV" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import java.nio.file.Files
+import java.nio.file.Paths
+import java.nio.charset.StandardCharsets
+
+def rows = props.get("p1_read_csv_rows")
+if (rows == null) {
+    synchronized (props) {
+        rows = props.get("p1_read_csv_rows")
+        if (rows == null) {
+            def csvPath = Paths.get(vars.get("DATA_DIR"), props.getProperty("csvFile", "perf_students.csv"))
+            def allLines = Files.readAllLines(csvPath, StandardCharsets.UTF_8)
+            def parsed = []
+            for (int i = 1; i &lt; allLines.size(); i++) {
+                def line = allLines.get(i).trim()
+                if (!line.isEmpty()) {
+                    def parts = line.split(",")
+                    if (parts.length &gt;= 2) {
+                        parsed.add([parts[0].trim(), parts[1].trim()])
+                    }
+                }
+            }
+            if (parsed.isEmpty()) {
+                parsed.add(["sv001", vars.get("DEMO_PASSWORD")])
+            }
+            rows = parsed
+            props.put("p1_read_csv_rows", rows)
+        }
+    }
+}
+int threadIdx = ctx.getThreadNum()
+int idx = (rows.size() - 1) - (threadIdx % rows.size())
+if (idx &lt; 0) idx = 0
+vars.put("readLoginId", rows[idx][0])
+vars.put("readPassword", rows[idx][1])</stringProp>
+          </JSR223PreProcessor>
+          <hashTree/>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P1-Read-00 - POST /api/v1/auth/login" enabled="true">
             <stringProp name="HTTPSampler.path">/api/v1/auth/login</stringProp>
             <stringProp name="HTTPSampler.method">POST</stringProp>
             <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
@@ -554,6 +810,15 @@ if (tok != null &amp;&amp; tok.startsWith("qr1.")) {
             </elementProp>
           </HTTPSamplerProxy>
           <hashTree>
+            <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert HTTP 200" enabled="true">
+              <collectionProp name="Asserion.test_strings">
+                <stringProp name="49586">200</stringProp>
+              </collectionProp>
+              <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+              <boolProp name="Assertion.assume_success">false</boolProp>
+              <intProp name="Assertion.test_type">8</intProp>
+            </ResponseAssertion>
+            <hashTree/>
             <JSONPostProcessor guiclass="JSONPostProcessorGui" testclass="JSONPostProcessor" testname="Extract readToken" enabled="true">
               <stringProp name="JSONPostProcessor.referenceNames">readToken</stringProp>
               <stringProp name="JSONPostProcessor.jsonPathExprs">$.accessToken</stringProp>
@@ -562,41 +827,117 @@ if (tok != null &amp;&amp; tok.startsWith("qr1.")) {
             <hashTree/>
           </hashTree>
         </hashTree>
-        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Reader Bearer Header" enabled="true">
-          <collectionProp name="HeaderManager.headers">
-            <elementProp name="" elementType="Header">
-              <stringProp name="Header.name">Authorization</stringProp>
-              <stringProp name="Header.value">Bearer ${readToken}</stringProp>
-            </elementProp>
-          </collectionProp>
-        </HeaderManager>
-        <hashTree/>
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P1-Read-01 - GET /api/v1/events" enabled="true">
-          <stringProp name="HTTPSampler.path">/api/v1/events?page=0&amp;size=12</stringProp>
-          <stringProp name="HTTPSampler.method">GET</stringProp>
-          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
-        </HTTPSamplerProxy>
+        <GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="Authenticated P1 Reader Requests" enabled="true"/>
         <hashTree>
-          <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="SLA NFR-PERF-002 (&lt;= 2000ms)" enabled="true">
-            <stringProp name="DurationAssertion.duration">${__P(maxLatencyMs,2000)}</stringProp>
-          </DurationAssertion>
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Reader Bearer Header" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">Authorization</stringProp>
+                <stringProp name="Header.value">Bearer ${readToken}</stringProp>
+              </elementProp>
+            </collectionProp>
+          </HeaderManager>
           <hashTree/>
-        </hashTree>
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P1-Read-02 - GET /api/v1/me/history" enabled="true">
-          <stringProp name="HTTPSampler.path">/api/v1/me/history?page=0&amp;size=20</stringProp>
-          <stringProp name="HTTPSampler.method">GET</stringProp>
-          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
-        </HTTPSamplerProxy>
-        <hashTree>
-          <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="SLA NFR-PERF-002 (&lt;= 2000ms)" enabled="true">
-            <stringProp name="DurationAssertion.duration">${__P(maxLatencyMs,2000)}</stringProp>
-          </DurationAssertion>
-          <hashTree/>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P1-Read-01 - GET /api/v1/events" enabled="true">
+            <stringProp name="HTTPSampler.path">/api/v1/events?page=0&amp;size=12</stringProp>
+            <stringProp name="HTTPSampler.method">GET</stringProp>
+            <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          </HTTPSamplerProxy>
+          <hashTree>
+            <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert HTTP 200" enabled="true">
+              <collectionProp name="Asserion.test_strings">
+                <stringProp name="49586">200</stringProp>
+              </collectionProp>
+              <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+              <boolProp name="Assertion.assume_success">false</boolProp>
+              <intProp name="Assertion.test_type">8</intProp>
+            </ResponseAssertion>
+            <hashTree/>
+          </hashTree>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P1-Read-02 - GET /api/v1/me/history" enabled="true">
+            <stringProp name="HTTPSampler.path">/api/v1/me/history?page=0&amp;size=20</stringProp>
+            <stringProp name="HTTPSampler.method">GET</stringProp>
+            <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          </HTTPSamplerProxy>
+          <hashTree>
+            <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert HTTP 200" enabled="true">
+              <collectionProp name="Asserion.test_strings">
+                <stringProp name="49586">200</stringProp>
+              </collectionProp>
+              <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+              <boolProp name="Assertion.assume_success">false</boolProp>
+              <intProp name="Assertion.test_type">8</intProp>
+            </ResponseAssertion>
+            <hashTree/>
+          </hashTree>
         </hashTree>
         <ConstantTimer guiclass="ConstantTimerGui" testclass="ConstantTimer" testname="SRS P1 Read Interval (5000ms)" enabled="true">
           <stringProp name="ConstantTimer.delay">5000</stringProp>
         </ConstantTimer>
         <hashTree/>
+      </hashTree>
+
+      <!-- ================================================================== -->
+      <!-- tearDown: Verify INV-ATT-01 (0 duplicate ACCEPTED) & 0 overbooking -->
+      <!-- ================================================================== -->
+      <PostThreadGroup guiclass="PostThreadGroupGui" testclass="PostThreadGroup" testname="tearDown - Kiểm chứng Bất biến P1 (INV-ATT-01 &amp; INV-REG-01)" enabled="true">
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true">
+          <stringProp name="LoopController.loops">1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+        <stringProp name="ThreadGroup.num_threads">1</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">1</stringProp>
+        <boolProp name="ThreadGroup.scheduler">false</boolProp>
+      </PostThreadGroup>
+      <hashTree>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Verify] GET /api/v1/events/{id} (Verify P1 Invariants)" enabled="true">
+          <stringProp name="HTTPSampler.path">/api/v1/events/${__P(p1_event_id)}</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Owner Bearer Header" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">Authorization</stringProp>
+                <stringProp name="Header.value">Bearer ${__P(p1_owner_token)}</stringProp>
+              </elementProp>
+            </collectionProp>
+          </HeaderManager>
+          <hashTree/>
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Assert INV-ATT-01 &amp; INV-REG-01 (0 Duplicate ACCEPTED, 0 Overbooking)" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import groovy.json.JsonSlurper
+
+def json = new JsonSlurper().parseText(prev.getResponseDataAsString())
+int regCount = json.registeredCount as int
+int quota = json.quotaTotal as int
+int firstOk = props.get("p1_first_ok").get()
+int replayOk = props.get("p1_replay_ok").get()
+int replayMismatch = props.get("p1_replay_mismatch").get()
+int uniqueStudents = props.get("p1_checked_students").size()
+
+log.info("P1 Invariant Check -> regCount=" + regCount + ", quota=" + quota + ", firstOk=" + firstOk + ", replayOk=" + replayOk + ", uniqueStudents=" + uniqueStudents + ", replayMismatch=" + replayMismatch)
+
+if (regCount &gt; quota) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("OVERBOOKING DETECTED! regCount=" + regCount + " &gt; quota=" + quota)
+    return
+}
+if (firstOk == 0 || firstOk != uniqueStudents) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("INV-ATT-01 VIOLATION! firstOk=" + firstOk + " != uniqueStudents=" + uniqueStudents)
+    return
+}
+if (replayMismatch &gt; 0 || replayOk != firstOk) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("IDEMPOTENCY REPLAY VIOLATION! firstOk=" + firstOk + ", replayOk=" + replayOk + ", replayMismatch=" + replayMismatch)
+}</stringProp>
+          </JSR223Assertion>
+          <hashTree/>
+        </hashTree>
       </hashTree>
     </hashTree>
   </hashTree>
