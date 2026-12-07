@@ -222,7 +222,7 @@ public class GlobalExceptionHandler {
             return ResponseEntity.status(ErrorCode.INVALID_EVIDENCE_FILE.getHttpStatus()).body(error);
         }
 
-        if (isStudentImportPath(requestUri)) {
+        if (isAdminImportPath(requestUri)) {
             ApiError error = new ApiError(
                     "FILE_TOO_LARGE",
                     "Kích thước tệp vượt quá giới hạn 10MB.",
@@ -248,9 +248,9 @@ public class GlobalExceptionHandler {
                 && requestUri.matches("^/api/v1/events/[^/]+/attendance/(evidence|proxy)/?$");
     }
 
-    private static boolean isStudentImportPath(String requestUri) {
+    private static boolean isAdminImportPath(String requestUri) {
         return requestUri != null
-                && requestUri.matches("^/api/v1/admin/imports/students/?$");
+                && requestUri.matches("^/api/v1/admin/imports/(students|departments|specializations|intake-programs|classes)/?$");
     }
 
     @ExceptionHandler({MissingServletRequestPartException.class, MultipartException.class})

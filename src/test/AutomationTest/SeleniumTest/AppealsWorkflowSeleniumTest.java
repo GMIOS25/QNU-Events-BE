@@ -78,7 +78,7 @@ class AppealsWorkflowSeleniumTest extends BaseSeleniumTest {
         // Step 2: CVHT reviews on /advisor/appeals and rejects Round 1 with mandatory note
         clearBrowserStorage();
         loginPage.loginAs(cvhtLogin, SeleniumConfig.demoPassword());
-        waitForPath("/events");
+        waitForPath("/advisor/appeals");
 
         appealsPage.openAdvisorQueue();
         assertEquals("Khiếu nại vòng 1", appealsPage.getQueueHeading());
