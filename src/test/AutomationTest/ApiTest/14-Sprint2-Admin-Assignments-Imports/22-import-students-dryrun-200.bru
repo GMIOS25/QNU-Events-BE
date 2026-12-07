@@ -1,0 +1,38 @@
+meta {
+  name: S2-IMP-12 (QE-62) - Import sinh viên synthetic dryRun=true (leading-zero IDCard) -> 200
+  type: http
+  seq: 22
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/admin/imports/students?importMode=UPSERT&dryRun=true
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+body:multipart-form {
+  file: @file(fixtures/bruno-students-valid.csv)
+}
+
+tests {
+  test("HTTP 200 OK dryRun=true, totalRows=2, validRows=2, errorCount=0", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.entityType).to.equal("STUDENT");
+    expect(body.dryRun).to.equal(true);
+    expect(body.summary.totalRows).to.equal(2);
+    expect(body.summary.validRows).to.equal(2);
+    expect(body.summary.errorCount).to.equal(0);
+  });
+}
+
+docs {
+  QE-62: Xem trước import 2 sinh viên synthetic (0 PII thật, CCCD giữ số 0 đầu).
+}

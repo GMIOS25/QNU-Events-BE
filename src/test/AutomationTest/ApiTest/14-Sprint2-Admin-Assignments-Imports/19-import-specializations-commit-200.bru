@@ -1,0 +1,35 @@
+meta {
+  name: S2-IMP-09 (QE-104) - Import ngành đào tạo commit (dryRun=false) -> 200
+  type: http
+  seq: 19
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/admin/imports/specializations?importMode=UPSERT&dryRun=false
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+body:multipart-form {
+  file: @file(fixtures/bruno-specializations.csv)
+}
+
+tests {
+  test("HTTP 200 OK commit ngành 9901 thuộc khoa BRU901", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().entityType).to.equal("SPECIALIZATION");
+    expect(res.getBody().summary.validRows).to.equal(1);
+    expect(res.getBody().summary.errorCount).to.equal(0);
+  });
+}
+
+docs {
+  QE-104: Ghi ngành synthetic 9901 liên kết với khoa BRU901.
+}

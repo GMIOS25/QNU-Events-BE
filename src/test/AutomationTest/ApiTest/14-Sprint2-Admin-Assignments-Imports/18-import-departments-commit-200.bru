@@ -1,0 +1,35 @@
+meta {
+  name: S2-IMP-08 (QE-104) - Import đơn vị/khoa commit (dryRun=false) -> 200
+  type: http
+  seq: 18
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/admin/imports/departments?importMode=UPSERT&dryRun=false
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+body:multipart-form {
+  file: @file(fixtures/bruno-departments.csv)
+}
+
+tests {
+  test("HTTP 200 OK commit thành công đơn vị BRU901", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().dryRun).to.equal(false);
+    expect(res.getBody().summary.validRows).to.equal(1);
+    expect(res.getBody().summary.errorCount).to.equal(0);
+  });
+}
+
+docs {
+  QE-104: Ghi đơn vị synthetic BRU901 (idempotent UPSERT).
+}

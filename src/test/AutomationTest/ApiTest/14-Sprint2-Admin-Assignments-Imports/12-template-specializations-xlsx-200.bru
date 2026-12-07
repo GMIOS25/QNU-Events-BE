@@ -1,0 +1,29 @@
+meta {
+  name: S2-IMP-02 (QE-104) - Tải mẫu XLSX ngành GET /admin/imports/specializations/template -> 200
+  type: http
+  seq: 12
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/admin/imports/specializations/template?format=xlsx
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+tests {
+  test("HTTP 200 OK application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(String(res.getHeader("content-type") || "").toLowerCase()).to.include("spreadsheetml");
+  });
+}
+
+docs {
+  QE-104: Tải tệp mẫu XLSX danh mục ngành đào tạo.
+}

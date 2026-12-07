@@ -1,0 +1,44 @@
+meta {
+  name: S2-ADM-03 (QE-103) - Phân công BCS POST /admin/class-assignments/bcs -> 201 Created
+  type: http
+  seq: 3
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/admin/class-assignments/bcs
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+body:json {
+  {
+    "userId": "{{brunoBcsAssignUserId}}",
+    "classId": "{{classK49Cntt1}}"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201) bru.setVar("s2AssignBcsId", res.getBody().id);
+}
+
+tests {
+  test("HTTP 201 Created trả về id, userId, classId, assignedAt", function() {
+    expect(res.getStatus()).to.equal(201);
+    const body = res.getBody();
+    expect(body.id).to.be.a("string").and.not.be.empty;
+    expect(body.userId).to.equal(bru.getEnvVar("brunoBcsAssignUserId"));
+    expect(body.classId).to.equal(bru.getEnvVar("classK49Cntt1"));
+  });
+}
+
+docs {
+  QE-103: SYSTEM_ADMIN phân công bruno_bcs_assign phụ trách lớp K49CNTT1.
+}

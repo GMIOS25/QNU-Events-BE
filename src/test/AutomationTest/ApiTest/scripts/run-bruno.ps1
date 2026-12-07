@@ -1,15 +1,16 @@
 ﻿<#
 .SYNOPSIS
-    Chạy bộ Bruno API Automation Test cho QNU-Events (ánh xạ đầy đủ 4.1 -> 4.6).
+    Chạy bộ Bruno API Automation Test cho QNU-Events (Sprint 1 + Sprint 2 — 14 thư mục, phủ 55/55 endpoint thật).
 .EXAMPLE
-    .\run-bruno.ps1                          # Chạy core (01 -> 06, không cần chuẩn bị DB thêm)
-    .\run-bruno.ps1 -Mode full               # Chuẩn bị DB fixture + chạy đủ 01 -> 07 + dọn dẹp
-    .\run-bruno.ps1 -Mode fast               # Bỏ qua 2 ca chờ đồng hồ thật (TC-QR-11/12)
-    .\run-bruno.ps1 -Folder 04-Registration  # Chạy 01-Auth + riêng 1 thư mục cụ thể
+    .\run-bruno.ps1                          # Chạy core (không cần chuẩn bị DB fixture)
+    .\run-bruno.ps1 -Mode full -CleanupDb    # Chuẩn bị DB fixture V2 + chạy đủ 01 -> 14 (55/55 endpoints) + dọn dẹp
+    .\run-bruno.ps1 -Mode fast               # Bỏ qua db-fixture và 2 ca chờ đồng hồ thật (TC-QR-11/12)
+    .\run-bruno.ps1 -Mode sprint2 -CleanupDb # Chạy 01-Auth + riêng các thư mục Sprint 2 (08 -> 14) với DB fixture
+    .\run-bruno.ps1 -Folder 09-Sprint2-Event-Lifecycle-Pools
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet("core", "full", "fast")]
+    [ValidateSet("core", "full", "fast", "sprint2")]
     [string]$Mode = "core",
     [string]$Folder = "",
     [string]$BaseUrl = "http://localhost:8080",
@@ -38,7 +39,7 @@ function Read-DotEnvValue {
     return $DefaultValue
 }
 
-if ($Mode -eq "full") {
+if ($Mode -eq "full" -or $Mode -eq "sprint2") {
     $PrepareDb = $true
 }
 
@@ -55,11 +56,11 @@ try {
     exit 1
 }
 
-# 2. Chuẩn bị DB fixture nếu yêu cầu (-Mode full hoặc -PrepareDb)
+# 2. Chuẩn bị DB fixture V1+V2 nếu yêu cầu (-Mode full / -Mode sprint2 / -PrepareDb)
 if ($PrepareDb) {
-    Write-Host ">>> Nạp DB fixture (prepare-bruno-data.sql) cho thư mục 07-DB-Fixture-Cases ..." -ForegroundColor Cyan
+    Write-Host ">>> Nạp DB fixture V1+V2 (prepare-bruno-data.sql) ..." -ForegroundColor Cyan
     $sqlFile = Join-Path $scriptDir "prepare-bruno-data.sql"
-    Get-Content $sqlFile -Raw | docker compose -f (Join-Path $beRoot "compose.yaml") exec -T postgres psql -U qnu_events -d qnu_events
+    Get-Content $sqlFile -Raw -Encoding UTF8 | docker compose -f (Join-Path $beRoot "compose.yaml") exec -T postgres psql -v ON_ERROR_STOP=1 -U qnu_events -d qnu_events
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Nạp prepare-bruno-data.sql thất bại!"
         exit 1
@@ -78,6 +79,18 @@ if ($Folder) {
     }
     $bruArgs += $Folder
     $bruArgs += "-r"
+} elseif ($Mode -eq "sprint2") {
+    $bruArgs += @(
+        "01-Auth",
+        "08-Sprint2-Auth-Notifications-Categories",
+        "09-Sprint2-Event-Lifecycle-Pools",
+        "10-Sprint2-Registration-Waitlist-Cancel",
+        "11-Sprint2-Attendance-GPS-Evidence-Proxy",
+        "12-Sprint2-Evidence-Review-And-File",
+        "13-Sprint2-Appeals-2Round-Review",
+        "14-Sprint2-Admin-Assignments-Imports",
+        "-r"
+    )
 } else {
     $bruArgs += "-r"
 }
@@ -90,8 +103,8 @@ if ($qrSecret) {
     $bruArgs += @("--env-var", "qrSigningSecret=$qrSecret")
 }
 
-# Bảo mật R7: ẩn header Authorization trong báo cáo kết quả
-$bruArgs += @("--reporter-skip-headers", "Authorization")
+# Bảo mật R7: ẩn header Authorization & Cookie trong báo cáo kết quả
+$bruArgs += @("--reporter-skip-headers", "Authorization", "--reporter-skip-headers", "Cookie")
 
 if ($Mode -eq "core" -and -not $Folder) {
     $bruArgs += @("--exclude-tags", "db-fixture")
@@ -117,11 +130,11 @@ try {
     Pop-Location
 }
 
-# 4. Dọn dẹp DB nếu bật -CleanupDb
+# 4. Dọn dẹp DB V1+V2 nếu bật -CleanupDb (không đụng audit_logs, DemoDataSeeder hay qa_* seed)
 if ($CleanupDb) {
-    Write-Host ">>> Dọn dẹp dữ liệu [BRU-*] (cleanup-bruno-data.sql) ..." -ForegroundColor Cyan
+    Write-Host ">>> Dọn dẹp dữ liệu [BRU-*] và bruno_* (cleanup-bruno-data.sql) ..." -ForegroundColor Cyan
     $cleanSql = Join-Path $scriptDir "cleanup-bruno-data.sql"
-    Get-Content $cleanSql -Raw | docker compose -f (Join-Path $beRoot "compose.yaml") exec -T postgres psql -U qnu_events -d qnu_events
+    Get-Content $cleanSql -Raw -Encoding UTF8 | docker compose -f (Join-Path $beRoot "compose.yaml") exec -T postgres psql -v ON_ERROR_STOP=1 -U qnu_events -d qnu_events
 }
 
 if (-not $SkipReports) {

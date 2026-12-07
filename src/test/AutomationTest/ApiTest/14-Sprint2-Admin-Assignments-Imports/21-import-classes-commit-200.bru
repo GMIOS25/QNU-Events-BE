@@ -1,0 +1,35 @@
+meta {
+  name: S2-IMP-11 (QE-104) - Import lớp sinh hoạt commit (dryRun=false) -> 200
+  type: http
+  seq: 21
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/admin/imports/classes?importMode=UPSERT&dryRun=false
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+body:multipart-form {
+  file: @file(fixtures/bruno-classes.csv)
+}
+
+tests {
+  test("HTTP 200 OK commit lớp K49_9901_BRU", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().entityType).to.equal("CLASS");
+    expect(res.getBody().summary.validRows).to.equal(1);
+    expect(res.getBody().summary.errorCount).to.equal(0);
+  });
+}
+
+docs {
+  QE-104: Ghi lớp synthetic K49_9901_BRU làm lớp đích cho bước import sinh viên.
+}

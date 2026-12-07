@@ -1,0 +1,3 @@
+StudentID,StudentName,ClassId,ClassStudentName,DepartmentCode,DepartmentName,SpecializationCode,IntakeNo,Email,BirthDay,Genders,StudyStatusID,IDCard
+4999010099,=CMD|' /C calc'!A0,,Kiểm thử Tự động Bruno K49A,BRU901,Khoa Kiểm thử Tự động Bruno,9901,49,bruno.formula@example.test,15/06/2006,Nam,1,009906000099
+INVALID_ID,Lê Thử Nghiệm Lỗi,,Kiểm thử Tự động Bruno K49A,BRU901,Khoa Kiểm thử Tự động Bruno,9901,49,bruno.bad@example.test,15/06/2006,Nam,1,009906000098
