@@ -26,10 +26,14 @@ script:post-response {
 }
 
 tests {
-  test("HTTP 200 OK, đúng cấu trúc 4 phần qr1.<uuid>.<epoch>.<base64url-no-pad>, rotation=10s", function() {
+  test("HTTP 200 OK, đúng cấu trúc 4 phần qr1.<uuid>.<epoch>.<base64url-no-pad>, rotation hợp lệ", function() {
     expect(res.getStatus()).to.equal(200);
     const b = res.getBody();
-    expect(b.rotationSeconds).to.equal(10);
+    expect(b.rotationSeconds).to.be.within(5, 120);
+    const configuredRot = bru.getVar("configuredQrRotationSeconds");
+    if (configuredRot) {
+      expect(b.rotationSeconds).to.equal(Number(configuredRot));
+    }
     expect(b.epoch).to.be.a("number");
     expect(b.validUntil).to.match(/Z$/);
     expect(b.serverTime).to.match(/Z$/);

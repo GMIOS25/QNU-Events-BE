@@ -51,16 +51,20 @@ tests {
     expect(zero.attendanceStatus).to.equal("ACCEPTED");
     expect(zero.activityPoints).to.equal(0);
   });
-  test("TC-4.6-09 & TC-4.6-14 - Thứ tự sắp xếp e.start_at DESC và tie-breaker r.created_at DESC", function() {
+  test("TC-4.6-09 & TC-4.6-14 (QE-72) - Thứ tự sắp xếp e.start_at DESC và tie-breaker ổn định e.id ASC", function() {
     const ids = res.getBody().content.map((i) => i.eventId);
+    const idTieA = bru.getVar("evtHistTieA");
+    const idTieB = bru.getVar("evtHistTieB");
     const idxLater = ids.indexOf(bru.getVar("evtHistNotChecked"));
-    const idxTieB = ids.indexOf(bru.getVar("evtHistTieB"));
-    const idxTieA = ids.indexOf(bru.getVar("evtHistTieA"));
+    const idxTieB = ids.indexOf(idTieB);
+    const idxTieA = ids.indexOf(idTieA);
     const idxAcc = ids.indexOf(bru.getVar("evtHistAccepted"));
     const idxZero = ids.indexOf(bru.getVar("evtHistZero"));
-    expect(idxLater).to.be.below(idxTieB);
-    expect(idxTieB).to.be.below(idxTieA);
-    expect(idxTieA).to.be.below(idxAcc);
+    const firstTieIdx = idTieA < idTieB ? idxTieA : idxTieB;
+    const secondTieIdx = idTieA < idTieB ? idxTieB : idxTieA;
+    expect(idxLater).to.be.below(firstTieIdx);
+    expect(firstTieIdx).to.be.below(secondTieIdx);
+    expect(secondTieIdx).to.be.below(idxAcc);
     expect(idxAcc).to.be.below(idxZero);
   });
 }

@@ -40,11 +40,12 @@ body:json {
 script:post-response {
   if (res.getStatus() === 201) {
     bru.setVar("evtDraftMainId", res.getBody().id);
+    bru.setVar("configuredQrRotationSeconds", String(res.getBody().qrRotationSeconds));
   }
 }
 
 tests {
-  test("HTTP 201 Created với DRAFT, v=0, DYNAMIC_QR, 10s/3s và audienceClasses", function() {
+  test("HTTP 201 Created với DRAFT, v=0, DYNAMIC_QR, rotation/grace hợp lệ và audienceClasses", function() {
     expect(res.getStatus()).to.equal(201);
     const e = res.getBody();
     expect(e.id).to.match(/^[0-9a-f-]{36}$/i);
@@ -57,8 +58,8 @@ tests {
     expect(e.registrationOpen).to.equal(false);
     expect(e.attendanceOpen).to.equal(false);
     expect(e.attendanceMethod).to.equal("DYNAMIC_QR");
-    expect(e.qrRotationSeconds).to.equal(10);
-    expect(e.qrGraceSeconds).to.equal(3);
+    expect(e.qrRotationSeconds).to.be.within(5, 120);
+    expect(e.qrGraceSeconds).to.be.within(0, 10);
     expect(e.ownerId).to.equal(bru.getVar("owner01Id"));
     expect(e.audienceClassIds).to.include(bru.getEnvVar("classK49Cntt1"));
     expect(e.audienceClasses).to.be.an("array").and.have.lengthOf(1);

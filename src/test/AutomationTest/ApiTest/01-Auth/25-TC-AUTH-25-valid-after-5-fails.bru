@@ -1,9 +1,10 @@
 meta {
-  name: TC-AUTH-25 - Lần 6 mật khẩu đúng vẫn 200 OK (phạm vi Sprint 1)
+  name: TC-AUTH-25 - Lần 6 nhập đúng mật khẩu sau 5 lần sai bị tạm khóa 15p -> 403 FORBIDDEN (QE-30)
   type: http
   seq: 25
   tags: [
     auth
+    db-fixture
   ]
 }
 
@@ -15,18 +16,24 @@ post {
 
 body:json {
   {
-    "loginId": "{{owner02}}",
+    "loginId": "{{brunoLockoutUser}}",
     "password": "{{demoPassword}}"
   }
 }
 
 tests {
-  test("Lần thứ 6 nhập đúng mật khẩu vẫn trả 200 OK (chưa tự khóa ở Sprint 1)", function() {
-    expect(res.getStatus()).to.equal(200);
-    expect(res.getBody().user.loginId).to.equal("owner02");
+  test("Sprint 2 QE-30: lần 6 nhập đúng mật khẩu bị chặn 403 FORBIDDEN do khóa brute-force 15 phút", function() {
+    expect(res.getStatus()).to.equal(403);
+    const body = res.getBody();
+    expect(body).to.be.an("object");
+    expect(body.code).to.equal("FORBIDDEN");
+    expect(body.message).to.be.a("string").and.not.be.empty;
+    expect(body.traceId).to.be.a("string").and.not.be.empty;
+    expect(body.timestamp).to.be.a("string").and.not.be.empty;
+    expect(body.details).to.be.an("object");
   });
 }
 
 docs {
-  TC-AUTH-25 (BVA-08): Xác minh sau 5 lần sai liên tiếp tài khoản ACTIVE vẫn đăng nhập được ở lần 6 theo phạm vi Sprint 1.
+  TC-AUTH-25 (Sprint 2 QE-30 / A-AUTH-03): Sau 5 lần sai liên tiếp trong 15 phút, tài khoản bị tạm khóa 15 phút (403 FORBIDDEN khi nhập đúng mật khẩu). Gắn tag db-fixture và dùng tài khoản cô lập bruno_lockout01.
 }

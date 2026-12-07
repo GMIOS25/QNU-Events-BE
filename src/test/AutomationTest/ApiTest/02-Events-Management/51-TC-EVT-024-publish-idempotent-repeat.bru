@@ -25,10 +25,13 @@ body:json {
 }
 
 tests {
-  test("HTTP 200 OK, giữ nguyên publishedAt (idempotent)", function() {
+  test("HTTP 200 OK, giữ nguyên publishedAt (idempotent, chấp nhận làm tròn microsecond của PG)", function() {
     expect(res.getStatus()).to.equal(200);
     expect(res.getBody().status).to.equal("PUBLISHED");
-    expect(res.getBody().publishedAt).to.equal(bru.getVar("evtMainPublishedAt"));
+    const t1 = Date.parse(bru.getVar("evtMainPublishedAt"));
+    const t2 = Date.parse(res.getBody().publishedAt);
+    expect(Number.isFinite(t1) && Number.isFinite(t2)).to.equal(true);
+    expect(Math.abs(t2 - t1)).to.be.at.most(1);
   });
 }
 

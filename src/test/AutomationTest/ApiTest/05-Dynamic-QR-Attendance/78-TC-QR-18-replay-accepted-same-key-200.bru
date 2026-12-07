@@ -1,5 +1,5 @@
 meta {
-  name: TC-QR-18 - Replay cùng Idempotency-Key ("k") với token sai -> vẫn trả 200 ACCEPTED cũ
+  name: TC-QR-18 - Replay cùng Idempotency-Key ("k") với cùng payload -> trả nguyên 200 ACCEPTED cũ
   type: http
   seq: 78
   tags: [
@@ -23,7 +23,7 @@ auth:bearer {
 
 body:json {
   {
-    "token": "invalid.token.after.accept"
+    "token": "{{qrToken01Fresh}}"
   }
 }
 

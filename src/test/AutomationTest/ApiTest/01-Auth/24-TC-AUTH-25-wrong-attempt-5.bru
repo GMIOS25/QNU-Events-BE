@@ -1,9 +1,10 @@
 meta {
-  name: TC-AUTH-25 - Đăng nhập sai lần 5/5 (owner02) -> 401
+  name: TC-AUTH-25 - Đăng nhập sai lần 5/5 kích hoạt khóa 15p (bruno_lockout01) -> 401
   type: http
   seq: 24
   tags: [
     auth
+    db-fixture
   ]
 }
 
@@ -15,13 +16,13 @@ post {
 
 body:json {
   {
-    "loginId": "{{owner02}}",
+    "loginId": "{{brunoLockoutUser}}",
     "password": "WrongAttempt@5"
   }
 }
 
 tests {
-  test("HTTP 401 và mã lỗi INVALID_CREDENTIALS", function() {
+  test("HTTP 401 và mã lỗi INVALID_CREDENTIALS (kích hoạt locked_until = now + 15m)", function() {
     expect(res.getStatus()).to.equal(401);
     const body = res.getBody();
     expect(body).to.be.an("object");
@@ -34,5 +35,5 @@ tests {
 }
 
 docs {
-  TC-AUTH-25 (BVA-08): Lần sai 5/5 trong phạm vi Sprint 1 (chưa tự khóa REQ-AUTH-015).
+  TC-AUTH-25 (Sprint 2 QE-30): Lần sai 5/5 kích hoạt khóa tạm 15 phút trên bruno_lockout01.
 }

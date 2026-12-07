@@ -1,5 +1,5 @@
 meta {
-  name: TC-QR-18 - Replay cùng Idempotency-Key (lỗi) với token hợp lệ -> vẫn trả nguyên 422 cũ
+  name: TC-QR-18 - Replay cùng Idempotency-Key (lỗi) với cùng payload -> trả nguyên 422 cũ
   type: http
   seq: 72
   tags: [
@@ -24,7 +24,7 @@ auth:bearer {
 
 body:json {
   {
-    "token": "{{qrToken01}}"
+    "token": "{{qrToken02Fresh}}"
   }
 }
 

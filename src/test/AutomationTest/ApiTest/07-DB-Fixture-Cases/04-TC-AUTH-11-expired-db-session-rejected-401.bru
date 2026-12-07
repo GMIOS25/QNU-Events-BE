@@ -48,11 +48,11 @@ script:pre-request {
 }
 
 tests {
-  test("HTTP 401 và mã lỗi UNAUTHENTICATED", function() {
+  test("Sprint 2 QE-30: HTTP 401 và mã lỗi SESSION_EXPIRED", function() {
     expect(res.getStatus()).to.equal(401);
     const body = res.getBody();
     expect(body).to.be.an("object");
-    expect(body.code).to.equal("UNAUTHENTICATED");
+    expect(body.code).to.equal("SESSION_EXPIRED");
     expect(body.message).to.be.a("string").and.not.be.empty;
     expect(body.traceId).to.be.a("string").and.not.be.empty;
     expect(body.timestamp).to.be.a("string").and.not.be.empty;
