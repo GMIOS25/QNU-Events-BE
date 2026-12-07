@@ -119,6 +119,7 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/publish").hasRole("EVENT_OWNER");
                     requests.requestMatchers(HttpMethod.PATCH, "/api/v1/events/{id}/state").hasRole("EVENT_OWNER");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/cancel").hasRole("EVENT_OWNER");
+                    requests.requestMatchers(HttpMethod.DELETE, "/api/v1/events/{id}").hasRole("EVENT_OWNER");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/qr").hasRole("EVENT_OWNER");
                     // SYSTEM_ADMIN cũng cần danh sách lớp cho màn phân công BCS/CVHT
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/classes").hasAnyRole("EVENT_OWNER", "SYSTEM_ADMIN");
@@ -133,6 +134,20 @@ public class SecurityConfiguration {
                     // Student CSV/XLSX import & template download: SYSTEM_ADMIN (UC025 / QE-62)
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/admin/imports/students").hasRole("SYSTEM_ADMIN");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/imports/students/template").hasRole("SYSTEM_ADMIN");
+
+                    // Academic catalog CSV/XLSX import & template download: SYSTEM_ADMIN (UC026 / QE-104; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.POST,
+                            "/api/v1/admin/imports/departments",
+                            "/api/v1/admin/imports/specializations",
+                            "/api/v1/admin/imports/intake-programs",
+                            "/api/v1/admin/imports/classes"
+                    ).hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.GET,
+                            "/api/v1/admin/imports/departments/template",
+                            "/api/v1/admin/imports/specializations/template",
+                            "/api/v1/admin/imports/intake-programs/template",
+                            "/api/v1/admin/imports/classes/template"
+                    ).hasRole("SYSTEM_ADMIN");
 
                     // Student registration & attendance: STUDENT
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/registrations").hasRole("STUDENT");

@@ -54,7 +54,18 @@ public class StudentFileParser {
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT);
     private static final double MAX_PLAIN_INTEGER_DOUBLE = 999_999_999_999.0;
 
+    private static final List<String> DEFAULT_STUDENT_SHEET_NAMES = List.of("Students", "SinhVien");
+
     public ParsedTable parse(MultipartFile file) {
+        return parse(file, DEFAULT_STUDENT_SHEET_NAMES);
+    }
+
+    /**
+     * Parses an uploaded {@code .csv} or {@code .xlsx} file, selecting the first matching sheet from
+     * {@code preferredSheetNames} (case-insensitive) when reading {@code .xlsx} workbooks, or falling
+     * back to sheet index {@code 0}.
+     */
+    public ParsedTable parse(MultipartFile file, List<String> preferredSheetNames) {
         if (file == null) {
             throw new ImportFileException(ImportErrorCode.FILE_EMPTY);
         }
@@ -81,7 +92,7 @@ public class StudentFileParser {
 
         return switch (lowerExt) {
             case ".csv" -> parseCsv(fileName, bytes);
-            case ".xlsx" -> parseXlsx(fileName, bytes);
+            case ".xlsx" -> parseXlsx(fileName, bytes, preferredSheetNames);
             default -> throw new ImportFileException(ImportErrorCode.FILE_UNSUPPORTED_MEDIA_TYPE);
         };
     }
@@ -146,7 +157,7 @@ public class StudentFileParser {
         return new ParsedTable(fileName, headers, rows);
     }
 
-    private ParsedTable parseXlsx(String fileName, byte[] bytes) {
+    private ParsedTable parseXlsx(String fileName, byte[] bytes, List<String> preferredSheetNames) {
         if (startsWith(bytes, OLE2_MAGIC)) {
             throw new ImportFileException(ImportErrorCode.FILE_UNSUPPORTED_MEDIA_TYPE);
         }
@@ -156,7 +167,7 @@ public class StudentFileParser {
 
         ZipSecureFile.setMaxEntrySize(MAX_XLSX_UNCOMPRESSED_ENTRY_SIZE_BYTES);
         try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
-            Sheet sheet = selectSheet(workbook);
+            Sheet sheet = selectSheet(workbook, preferredSheetNames);
             if (sheet == null || sheet.getPhysicalNumberOfRows() == 0) {
                 throw new ImportFileException(ImportErrorCode.FILE_EMPTY);
             }
@@ -202,14 +213,17 @@ public class StudentFileParser {
         }
     }
 
-    private static Sheet selectSheet(XSSFWorkbook workbook) {
-        Sheet studentsSheet = findSheetIgnoreCase(workbook, "Students");
-        if (studentsSheet != null) {
-            return studentsSheet;
-        }
-        Sheet sinhVienSheet = findSheetIgnoreCase(workbook, "SinhVien");
-        if (sinhVienSheet != null) {
-            return sinhVienSheet;
+    private static Sheet selectSheet(XSSFWorkbook workbook, List<String> preferredSheetNames) {
+        if (preferredSheetNames != null) {
+            for (String preferred : preferredSheetNames) {
+                if (preferred == null || preferred.isBlank()) {
+                    continue;
+                }
+                Sheet match = findSheetIgnoreCase(workbook, preferred.trim());
+                if (match != null) {
+                    return match;
+                }
+            }
         }
         return workbook.getNumberOfSheets() > 0 ? workbook.getSheetAt(0) : null;
     }

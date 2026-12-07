@@ -16,4 +16,9 @@ public interface EventPoolRepository extends JpaRepository<EventPool, UUID> {
     @Modifying(flushAutomatically = true)
     @Query("delete from EventPool p where p.eventId = :eventId")
     void deleteByEventId(@Param("eventId") UUID eventId);
+
+    // Sự kiện đã có đăng ký chỉ đổi được capacity của pool sẵn có (QE-102); EventPool không có setter.
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE EventPool p SET p.capacity = :capacity WHERE p.id = :id")
+    int updateCapacity(@Param("id") UUID id, @Param("capacity") int capacity);
 }

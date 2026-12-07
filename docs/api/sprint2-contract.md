@@ -41,8 +41,15 @@
   - Trường tùy chọn `REQ-EVT-003`: `bannerUrl?`, `organizerUnit?`, `participationConditions?`, `participationFee?`.
   - Trường GPS & Offline & Evidence: `gpsLat?`, `gpsLng?`, `allowedRadiusMeters?` (`10..500`, mặc định `50`), `allowOfflineSync?: boolean` (mặc định `true`), `evidenceDeadline?: string` (ISO-8601 `>= attendanceCloseAt`).
   - `pools?: EventPoolUpsert[]` (`scopeType: 'LOP'|'KHOA'|'KHOI'|'CLB'|'ALL'`, `scopeRef`, `capacity >= 1`, `priority`, `allowOverflow`, `isMandatory`, `reservedUntil?`; ràng buộc `!(isMandatory && allowOverflow)` và $\sum \text{capacity} \le \text{quotaTotal}$).
-  - Quy tắc lưu pool & trường tùy chọn (`QE-12`): `PUT /api/v1/events/{id}` mang `pools` (kể cả `[]`) trả `409 VERSION_CONFLICT` khi sự kiện đã có pool với `used > 0`; mỗi lần thay pool đều làm tăng `version` (preview cũ trả `409 PREVIEW_OUTDATED`). `bannerUrl`, `organizerUnit`, `participationFee` được `trim` trước khi kiểm tra độ dài và lưu; sau `trim` còn rỗng thì lưu `NULL`.
+  - Quy tắc lưu pool & trường tùy chọn (`QE-12`): `PUT /api/v1/events/{id}` mang `pools` (kể cả `[]`) trả `409 VERSION_CONFLICT` khi sự kiện đã có pool với `used > 0` (áp dụng cho lần sửa toàn bộ của bản nháp; sự kiện đã công bố có đăng ký chỉ đổi được `pools[].capacity`, xem quy tắc `QE-102` bên dưới); mỗi lần thay pool đều làm tăng `version` (preview cũ trả `409 PREVIEW_OUTDATED`). `bannerUrl`, `organizerUnit`, `participationFee` được `trim` trước khi kiểm tra độ dài và lưu; sau `trim` còn rỗng thì lưu `NULL`.
   - `EventSummary` / `EventDetail` bổ sung `attendanceManualState: "AUTO" | "OPEN" | "CLOSED"`, `registrationClosedEarly: boolean`, `attendanceOpen = status === "PUBLISHED" && attendanceManualState !== "CLOSED" && attendanceOpenAt <= now <= attendanceCloseAt`.
+  - `EventDetail` bổ sung `hasRegistrations: boolean` (`QE-102`, chỉ có trong phản hồi): `true` khi sự kiện đã có dòng đăng ký. Giao diện dùng cờ này để chọn hình thức sửa sự kiện đã công bố (sửa toàn bộ hay chỉ sửa trường an toàn).
+  - Quy tắc sửa sự kiện theo trạng thái của `PUT /api/v1/events/{id}` (`QE-102`, theo `A-EVT-01`, `A-EVT-02`; các điểm triển khai chưa có trong SRS ghi tại `A-QE102-01..A-QE102-08` trong [`decisions.md`](../decisions.md)):
+    - `DRAFT`: sửa toàn bộ theo quy tắc `QE-12` ở trên.
+    - `PUBLISHED` **chưa có registration** (`hasRegistrations = false`): sửa toàn bộ; sau khi lưu, sự kiện **trở về `DRAFT`** (`status: "DRAFT"`, `previewedVersion` và `publishedAt` là `null`). Sinh viên không thấy bản sửa cho tới khi chủ sự kiện xem trước và công bố lại.
+    - `PUBLISHED` **đã có registration** (`hasRegistrations = true`): chỉ sửa được `title`, `description`, `quotaTotal` và `pools[].capacity`. Trường khác phải gửi đúng giá trị đang lưu; đổi trường nào thì trả `409 VERSION_CONFLICT` kèm `details.fields` liệt kê trường bị khóa (ví dụ `["location"]`, `["pools[0].priority"]`; thêm hoặc bớt pool trả `["pools"]`). Không gửi `pools` thì giữ nguyên danh sách pool; pool được ghép theo `scopeType` + `scopeRef`, không theo vị trí. `capacity < used` hoặc `quotaTotal < registeredCount` trả `400 VALIDATION_FAILED` kèm `details.fields`. Tăng sức chứa thì tự động đôn `WAITING_LIST` FIFO trong cùng giao dịch và gửi `NOTIFY_WAITLIST_PROMOTED` (quy ước như `QE-40`); không đôn sau `startAt − 12h`.
+    - `CANCELLED`: `409 VERSION_CONFLICT` kèm `details.status: "CANCELLED"`.
+    - Mọi trạng thái: `version` bắt buộc (thiếu trả `400 VALIDATION_FAILED`), lệch `version` trả `409 VERSION_CONFLICT`.
   - Quy tắc chi tiết vòng đời (`QE-32`): hai endpoint chỉ nhận sự kiện `PUBLISHED` và do chủ sự kiện gọi (khác `PUBLISHED` trả `409 EVENT_NOT_PUBLISHED`); lặp lại thao tác đã đạt trạng thái hoặc hủy lần hai trả trạng thái hiện tại (trừ `CLOSE_ATT`/`OPEN_ATT`/`AUTO_ATT` gọi ngoài khung). `OPEN_REG` sau `registrationDeadline` trả `409 REGISTRATION_CLOSED`. `CLOSE_ATT`, `OPEN_ATT`, `AUTO_ATT` chỉ hợp lệ trong `attendanceOpenAt <= now <= attendanceCloseAt` (ngoài khung trả `409 ATTENDANCE_NOT_OPEN`). Khi `attendanceManualState === "CLOSED"`: lấy mã QR, điểm danh QR và GPS trả `409 ATTENDANCE_NOT_OPEN`; nộp minh chứng và nộp hộ cũng trả `409 ATTENDANCE_NOT_OPEN` nhưng chỉ tới hết `attendanceCloseAt`, sau đó hai phương thức này chạy theo hạn minh chứng (`evidenceDeadline`, mặc định `attendanceCloseAt + 24h`). Thông báo hủy gửi cho sinh viên đang `REGISTERED`/`WAITING_LIST`, nội dung gồm tên sự kiện và lý do; `reason` tính 10–500 ký tự sau khi `trim`. `EventDetail` bổ sung `cancelReason?: string | null`, `cancelledAt?: string | null`.
 
 ### Vòng đời Trạng thái, Hủy, Xóa & Theo dõi
@@ -50,7 +57,9 @@
 |---|---|---|---|---|---|
 | `PATCH` | `/api/v1/events/{id}/state` | `EVENT_OWNER` | `{ action: "OPEN_REG" \| "CLOSE_REG" \| "OPEN_ATT" \| "CLOSE_ATT" \| "AUTO_ATT" }` | `200 EventDetail` | `OPEN_ATT`/`AUTO_ATT` **bắt buộc** `attendanceOpenAt <= now <= attendanceCloseAt` (ngoài khung trả `409 ATTENDANCE_NOT_OPEN`). Idempotent khi trạng thái mục tiêu đã đạt. |
 | `POST` | `/api/v1/events/{id}/cancel` | `EVENT_OWNER` | `{ reason: string }` (`10–500` ký tự) | `200 EventDetail` (`status: "CANCELLED"`) | Đẩy `NOTIFY_EVENT_CANCELLED` vào `outbox_events`. |
-| `DELETE` | `/api/v1/events/{id}` | `EVENT_OWNER` | — | `204 No Content` | Chỉ xóa cứng `DRAFT` chưa có registration (`QE-102`); ngoài ra `409 VERSION_CONFLICT`. |
+| `DELETE` | `/api/v1/events/{id}` | `EVENT_OWNER` (chủ sự kiện) | — | `204 No Content` | Chỉ xóa cứng `DRAFT` chưa có registration (`QE-102`, `A-EVT-02`). Khác `DRAFT` hoặc đã có registration trả `409 VERSION_CONFLICT` kèm `details.status`; gọi lại sau khi đã xóa trả `404 NOT_FOUND`. |
+| `GET` | `/api/v1/events` | `EVENT_OWNER` / `STUDENT` | Query: `q?`, `activityType?`, `as?` (`OWNER` \| `STUDENT`), `page?`, `size?` | `200 Page<EventSummary>` | `as` chọn góc nhìn cho người có cả hai vai trò (`QE-102`). Bỏ qua `as`: giữ hành vi cũ, `EVENT_OWNER` nhận sự kiện của mình. `as=STUDENT`: nhận sự kiện `PUBLISHED` cho lớp mình kèm `myRegistrationStatus`. Thiếu vai trò tương ứng trả `403 FORBIDDEN`; giá trị khác trả `400 VALIDATION_FAILED`. |
+| `GET` | `/api/v1/events/{id}` | `EVENT_OWNER` (chủ sự kiện) / `STUDENT` | Query: `as?` (`OWNER` \| `STUDENT`) | `200 EventDetail` | Bỏ qua `as`: chủ sự kiện xem sự kiện của mình theo góc nhìn chủ sự kiện; người có thêm `STUDENT` xem sự kiện của người khác theo góc nhìn sinh viên. `as=STUDENT` luôn theo góc nhìn sinh viên (ẩn tọa độ GPS, không thấy `DRAFT`); `as=OWNER` chỉ thấy sự kiện của mình (sự kiện của người khác trả `404 NOT_FOUND`). |
 | `GET` | `/api/v1/events/calendar` | `STUDENT` / `EVENT_OWNER` / `CVHT` | Query: `view=WEEK\|MONTH`, `from`, `to` | `200 CalendarEventItem[]` | Lọc phạm vi theo vai trò (`QE-105`), bao gồm sự kiện `CANCELLED` để hiển thị trạng thái. |
 | `GET` | `/api/v1/events/{id}/participants` | `EVENT_OWNER` | Query: `status?`, `q?`, `page`, `size` | `200 EventParticipantsPage` | Danh sách SV + live counter điểm danh (`QE-75`). |
 
@@ -227,12 +236,54 @@ interface AppealDto {
 
 ## 7. Import CSV/Excel, Export & Audit Logs (`QE-104`, `QE-62`, `QE-63`, `QE-23`)
 
-| Method | Endpoint | Quyền hạn | Request | Response | Tham chiếu |
+| Method | Endpoint | Quyền hạn | Request / Query | Response | Tham chiếu |
 |---|---|---|---|---|---|
-| `POST` | `/api/v1/admin/imports/departments` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/department-import-contract.md` |
-| `POST` | `/api/v1/admin/imports/specializations` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/specialization-import-contract.md` |
-| `POST` | `/api/v1/admin/imports/intake-programs` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/intake-program-import-contract.md` |
-| `POST` | `/api/v1/admin/imports/classes` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/class-import-contract.md` |
-| `POST` | `/api/v1/admin/imports/students` | `SYSTEM_ADMIN` | `multipart/form-data`: `file` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/student-import-contract.md` |
+| `POST` | `/api/v1/admin/imports/departments` | `SYSTEM_ADMIN` | `multipart/form-data`: `file`; Query: `importMode?` (`UPSERT`\|`CREATE_ONLY`\|`SKIP_EXISTING`), `dryRun?` (`boolean`) | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/department-import-contract.md` |
+| `POST` | `/api/v1/admin/imports/specializations` | `SYSTEM_ADMIN` | `multipart/form-data`: `file`; Query: `importMode?`, `dryRun?`, `allowHierarchyChange?` (`boolean`, mặc định `false`) | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/specialization-import-contract.md` |
+| `POST` | `/api/v1/admin/imports/intake-programs` | `SYSTEM_ADMIN` | `multipart/form-data`: `file`; Query: `importMode?`, `dryRun?` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/intake-program-import-contract.md` |
+| `POST` | `/api/v1/admin/imports/classes` | `SYSTEM_ADMIN` | `multipart/form-data`: `file`; Query: `importMode?`, `dryRun?`, `allowHierarchyChange?` (`boolean`, mặc định `false`) | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/class-import-contract.md` |
+| `GET` | `/api/v1/admin/imports/{departments\|specializations\|intake-programs\|classes}/template` | `SYSTEM_ADMIN` | Query: `format=csv\|xlsx` (mặc định `csv`) | File stream (`text/csv;charset=UTF-8` có BOM / `.xlsx` cột mã định dạng Text) | Trả `400 VALIDATION_FAILED` nếu `format` ngoài `csv\|xlsx`. |
+| `POST` | `/api/v1/admin/imports/students` | `SYSTEM_ADMIN` | `multipart/form-data`: `file`; Query: `importMode?`, `dryRun?`, `allowClassTransfer?` | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/student-import-contract.md` |
+| `GET` | `/api/v1/admin/imports/students/template` | `SYSTEM_ADMIN` | Query: `format=csv\|xlsx` (mặc định `csv`) | File stream (`text/csv;charset=UTF-8` có BOM / `.xlsx` cột mã định dạng Text) | Trả `400 VALIDATION_FAILED` nếu `format` ngoài `csv\|xlsx`. |
 | `GET` | `/api/v1/events/{id}/export` | `EVENT_OWNER` / `SYSTEM_ADMIN` | Query: `format=csv\|xlsx` | File stream (`UTF-8 BOM` / `.xlsx`) | Chống Formula Injection (`'=`, `'+`, `'-`, `'@`), **không** xuất URL ảnh Evidence (`QE-63`). |
 | `GET` | `/api/v1/admin/audit-logs` | `SYSTEM_ADMIN` | Query: `actorId?`, `action?`, `targetType?`, `from?`, `to?`, `page`, `size` | `200 Page<AuditLogDto>` | Phân trang & lọc đa tiêu chí (`QE-23`). |
+
+### `ImportReport` & Mã lỗi Cấp Tệp (`QE-104`, `QE-62`)
+
+```typescript
+interface ImportReport {
+  entityType: "DEPARTMENT" | "SPECIALIZATION" | "INTAKE_PROGRAM" | "CLASS" | "STUDENT" | string;
+  fileName: string;
+  dryRun: boolean;
+  importMode: "UPSERT" | "CREATE_ONLY" | "SKIP_EXISTING";
+  processedAt: string;
+  durationMs: number;
+  summary: {
+    totalRows: number;
+    validRows: number;
+    createdCount: number;
+    updatedCount: number;
+    unchangedCount: number;
+    errorCount: number;
+    warningCount: number;
+  };
+  errors: Array<{
+    rowNumber: number;
+    identifier: string | null;
+    field: string | null;
+    errorCode: string;
+    rejectedValue: string | null;
+    message: string;
+  }>;
+  warnings: Array<{
+    rowNumber: number;
+    identifier: string | null;
+    field: string | null;
+    warningCode: string;
+    value: string | null;
+    message: string;
+  }>;
+}
+```
+
+- **Lỗi cấp tệp (`ApiError`, từ chối toàn bộ tệp):** `400 FILE_EMPTY`, `400 FILE_INVALID_ENCODING`, `400 FILE_MALFORMED_CSV`, `400 FILE_CORRUPTED`, `400 FILE_MISSING_REQUIRED_COLUMNS` (`details.missingColumns`), `400 VALIDATION_FAILED`, `413 FILE_TOO_LARGE` (`> 10 MB`), `415 FILE_UNSUPPORTED_MEDIA_TYPE`, `422 FILE_ROW_LIMIT_EXCEEDED` (`> 10.000` dòng), `401 UNAUTHENTICATED`, `403 FORBIDDEN`.
