@@ -241,6 +241,7 @@ class EventIT {
 
         JsonNode createdJson = objectMapper.readTree(createRes.getResponse().getContentAsString());
         String eventId = createdJson.get("id").asText();
+        int createdVersion = createdJson.get("version").asInt();
 
         // 2. Publish khi chưa preview -> 409 PREVIEW_REQUIRED
         String publishBeforePreview = """
@@ -284,13 +285,17 @@ class EventIT {
                     "previewVersion": 0
                 }
                 """;
-        mockMvc.perform(post("/api/v1/events/" + eventId + "/publish")
+        MvcResult publishRes = mockMvc.perform(post("/api/v1/events/" + eventId + "/publish")
                         .header("Authorization", "Bearer " + ownerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(validPublish))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PUBLISHED"))
-                .andExpect(jsonPath("$.publishedAt", not(emptyOrNullString())));
+                .andExpect(jsonPath("$.publishedAt", not(emptyOrNullString())))
+                .andExpect(jsonPath("$.version").value(createdVersion + 1))
+                .andReturn();
+        int publishedVersion = objectMapper.readTree(publishRes.getResponse().getContentAsString())
+                .get("version").asInt();
 
         // 6. Publish lần 2 -> 200 trả hiện trạng mà không sinh thêm lỗi hoặc audit trùng
         mockMvc.perform(post("/api/v1/events/" + eventId + "/publish")
@@ -298,15 +303,19 @@ class EventIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(validPublish))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("PUBLISHED"));
+                .andExpect(jsonPath("$.status").value("PUBLISHED"))
+                .andExpect(jsonPath("$.version").value(createdVersion + 1));
 
-        // 7. Sửa sự kiện sau khi đã PUBLISHED -> 409 CONFLICT
-        String updatePayload = buildValidEventUpsert("Cố sửa sự kiện đã công bố");
+        // 7. Sửa sự kiện đã PUBLISHED nhưng chưa có đăng ký -> 200 và trở về DRAFT, phải xem trước và công bố lại (A-EVT-01, QE-102)
+        String updatePayload = buildValidEventUpsert("Sửa sự kiện đã công bố chưa có đăng ký", publishedVersion);
         mockMvc.perform(put("/api/v1/events/" + eventId)
                         .header("Authorization", "Bearer " + ownerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updatePayload))
-                .andExpect(status().isConflict());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andExpect(jsonPath("$.version").value(createdVersion + 2))
+                .andExpect(jsonPath("$.title").value("Sửa sự kiện đã công bố chưa có đăng ký"));
     }
 
     @Test

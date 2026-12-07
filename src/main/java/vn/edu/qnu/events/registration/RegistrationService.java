@@ -684,7 +684,7 @@ public class RegistrationService {
         }
     }
 
-    private String evaluatePromotionIneligibilityReason(
+    public String evaluatePromotionIneligibilityReason(
             UUID eventId,
             EventPoolRow lockedPool,
             RegistrationRow candidate,

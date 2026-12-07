@@ -178,7 +178,12 @@ public class EventService {
         if (!upsert.version().equals(event.getVersion())) {
             throw new ApiException(ErrorCode.VERSION_CONFLICT);
         }
+        return applyFullUpdate(event, upsert, currentUser);
+    }
 
+    // Lưu một lần sửa toàn bộ: bản nháp, hoặc sự kiện đã công bố chưa có đăng ký vừa trở về nháp (A-EVT-01).
+    EventDetail applyFullUpdate(Event event, EventUpsert upsert, CurrentUser currentUser) {
+        UUID id = event.getId();
         AttendanceMethod effectiveMethod = upsert.attendanceMethod() != null
                 ? upsert.attendanceMethod()
                 : event.getAttendanceMethod();
@@ -325,7 +330,8 @@ public class EventService {
         event.setPublishedAt(Instant.now(clock));
         event.setPublishedBy(currentUser.userId());
         event.setUpdatedAt(Instant.now(clock));
-        eventRepository.save(event);
+        // Flush để phản hồi trả version mới: client dùng version này cho lần sửa kế tiếp (A-EVT-01).
+        eventRepository.saveAndFlush(event);
 
         auditService.record(
                 currentUser.userId(),
@@ -344,11 +350,17 @@ public class EventService {
 
     @Transactional(readOnly = true)
     public EventDetail getEventDetail(UUID id) {
+        return getEventDetail(id, null);
+    }
+
+    @Transactional(readOnly = true)
+    public EventDetail getEventDetail(UUID id, EventPerspective perspective) {
         CurrentUser currentUser = CurrentUserProvider.require();
         Event event;
         String myRegistrationStatus = null;
+        boolean ownerView = viewsAsOwner(currentUser, perspective, id);
 
-        if (currentUser.isEventOwner()) {
+        if (ownerView) {
             event = eventRepository.findById(id)
                     .filter(e -> e.getOwnerId().equals(currentUser.userId()))
                     .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
@@ -367,15 +379,20 @@ public class EventService {
             throw new ApiException(ErrorCode.NOT_FOUND);
         }
 
-        return toDetail(event, myRegistrationStatus, currentUser);
+        return toDetail(event, myRegistrationStatus, currentUser, ownerView);
     }
 
     @Transactional(readOnly = true)
     public Page<EventSummary> listEvents(String q, String activityType, Pageable pageable) {
+        return listEvents(q, activityType, null, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<EventSummary> listEvents(String q, String activityType, EventPerspective perspective, Pageable pageable) {
         CurrentUser currentUser = CurrentUserProvider.require();
         String escapedQuery = escapeLikePattern(q);
 
-        if (currentUser.isEventOwner()) {
+        if (viewsAsOwner(currentUser, perspective, null)) {
             return eventRepository.findByOwnerId(currentUser.userId(), escapedQuery, activityType, pageable)
                     .map(this::toSummary);
         } else if (currentUser.isStudent()) {
@@ -412,6 +429,30 @@ public class EventService {
                 .replace("_", "!_");
     }
 
+    // Không gửi `as`: chủ sự kiện xem sự kiện của mình theo góc nhìn chủ sự kiện; sự kiện của người khác
+    // thì xem theo góc nhìn sinh viên nếu có vai trò đó, để người hai vai trò không mất góc nhìn sinh viên (QE-102).
+    private boolean viewsAsOwner(CurrentUser currentUser, EventPerspective perspective, UUID eventId) {
+        if (perspective == EventPerspective.OWNER) {
+            requireRole(currentUser, "EVENT_OWNER");
+            return true;
+        }
+        if (perspective == EventPerspective.STUDENT) {
+            requireRole(currentUser, "STUDENT");
+            return false;
+        }
+        if (!currentUser.isEventOwner()) {
+            return false;
+        }
+        return eventId == null
+                || eventRepository.findById(eventId).map(e -> e.getOwnerId().equals(currentUser.userId())).orElse(false);
+    }
+
+    private static void requireRole(CurrentUser currentUser, String role) {
+        if (!currentUser.hasRole(role)) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+    }
+
     @Transactional(readOnly = true)
     public Page<EventSummary> listEvents(String q, Pageable pageable) {
         return listEvents(q, null, pageable);
@@ -426,6 +467,11 @@ public class EventService {
     }
 
     public EventDetail toDetail(Event e, String myRegistrationStatus, CurrentUser currentUser) {
+        return toDetail(e, myRegistrationStatus, currentUser, currentUser != null && currentUser.isEventOwner());
+    }
+
+    // ownerPerspective: người xem đang đứng ở góc nhìn chủ sự kiện; người hai vai trò chọn as=STUDENT thì được đối xử như sinh viên (QE-102).
+    public EventDetail toDetail(Event e, String myRegistrationStatus, CurrentUser currentUser, boolean ownerPerspective) {
         Instant now = Instant.now(clock);
         int remainingQuota = Math.max(0, e.getQuotaTotal() - e.getRegisteredCount());
         boolean registrationOpen = e.isRegistrationOpenAt(now) && remainingQuota > 0;
@@ -433,7 +479,7 @@ public class EventService {
 
         // QE-37: eligibility do server tính (R9) — sinh viên thuộc audience mới được đăng ký
         boolean eligible = true;
-        if (currentUser != null && currentUser.isStudent()) {
+        if (currentUser != null && currentUser.isStudent() && !ownerPerspective) {
             eligible = currentUser.classId() != null && e.getAudienceClassIds().contains(currentUser.classId());
         }
 
@@ -450,7 +496,7 @@ public class EventService {
 
         boolean exposeExactGpsCoordinates = currentUser != null
                 && (currentUser.isSystemAdmin()
-                    || (currentUser.isEventOwner() && currentUser.userId() != null
+                    || (ownerPerspective && currentUser.userId() != null
                         && currentUser.userId().equals(e.getOwnerId())));
 
         return new EventDetail(
@@ -495,7 +541,9 @@ public class EventService {
                 e.isAllowOfflineSync(),
                 pools,
                 e.getCancelReason(),
-                e.getCancelledAt()
+                e.getCancelledAt(),
+                // Cờ cho giao diện biết sự kiện đã công bố chỉ còn sửa được trường an toàn (A-EVT-01)
+                registrationRepository.countByEventId(e.getId()) > 0
         );
     }
 

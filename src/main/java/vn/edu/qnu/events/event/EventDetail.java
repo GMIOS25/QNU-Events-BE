@@ -47,7 +47,8 @@ public record EventDetail(
         boolean allowOfflineSync,
         List<EventPoolResponse> pools,
         String cancelReason,
-        Instant cancelledAt
+        Instant cancelledAt,
+        boolean hasRegistrations
 ) {
     public EventDetail(
             UUID id,
@@ -90,7 +91,7 @@ public record EventDetail(
                 activityType, activityPoints, ownerId, audienceClassIds, version,
                 previewedVersion, publishedAt, audienceClasses, eligible,
                 gpsLat, gpsLng, allowedRadiusMeters,
-                null, null, null, null, null, true, List.of(), null, null
+                null, null, null, null, null, true, List.of(), null, null, false
         );
     }
 
@@ -131,7 +132,7 @@ public record EventDetail(
                 registrationOpen, attendanceOpen, AttendanceManualState.AUTO, false, myRegistrationStatus, status,
                 activityType, activityPoints, ownerId, audienceClassIds, version,
                 previewedVersion, publishedAt, audienceClasses, eligible,
-                null, null, null, null, null, null, null, null, true, List.of(), null, null
+                null, null, null, null, null, null, null, null, true, List.of(), null, null, false
         );
     }
 
