@@ -71,9 +71,16 @@ public class LoginPage {
     }
 
     public void loginAs(String loginId, String password) {
+        loginAs(loginId, password, false);
+    }
+
+    public void loginAs(String loginId, String password, boolean rememberMe) {
         open();
         enterLoginId(loginId);
         enterPassword(password);
+        if (rememberMe) {
+            setRememberMe(true);
+        }
         clickSubmit();
     }
 

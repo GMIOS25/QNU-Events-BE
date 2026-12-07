@@ -138,12 +138,12 @@ class HistorySeleniumTest extends BaseSeleniumTest {
     @Test
     @DisplayName("TC-4.6-12, 13 & 16: Owner bị chặn khỏi /history, Deep-link /history sau login, StatusBadge A11y & Responsive 320px")
     void tc46_12_13_16_rbacDeepLinkAccessibilityAndResponsive320() {
-        // TC-4.6-12: Owner does not see History link and direct /history redirects to /events
+        // TC-4.6-12: Owner does not see History link and direct /history redirects to /unauthorized (Sprint 2 RequireRole)
         new LoginPage(driver, wait).loginAs(SeleniumConfig.OWNER_01, SeleniumConfig.demoPassword());
         waitForPath("/events");
         assertFalse(new LayoutComponent(driver, wait).hasSidebarLink("Lịch sử điểm danh"));
         openPath("/history");
-        waitForPath("/events");
+        waitForPath("/unauthorized");
 
         // TC-4.6-16: Deep-link /history while unauthenticated -> login sv001 -> lands on /history
         clearBrowserStorage();

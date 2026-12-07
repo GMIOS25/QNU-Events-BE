@@ -58,13 +58,13 @@ class RegistrationSeleniumTest extends BaseSeleniumTest {
     }
 
     @Test
-    @DisplayName("TC-REG-04: Hiển thị hết suất sau F5 và xử lý lỗi CAPACITY_FULL khi tab cũ bấm đăng ký")
+    @DisplayName("TC-REG-04: Sprint 2 QE-39 — Khi hết suất chính thức, tab cũ bấm đăng ký chuyển sang WAITING_LIST (#1) và giữ nguyên sau F5")
     void tcReg04_capacityFullStaleTabAndReloadedUi() {
         String ownerToken = apiLogin(SeleniumConfig.OWNER_01);
         String sv2Token = apiLogin(SeleniumConfig.STUDENT_02);
 
         String eventId = apiCreateAndPublishEvent(ownerToken, SeleniumTestDataFactory.validFutureEventPayload(
-                SeleniumTestDataFactory.uniqueTitle("UI Capacity Full"), 1, List.of(SeleniumConfig.CLASS_K49CNTT1_ID)));
+                SeleniumTestDataFactory.uniqueTitle("UI Capacity Full Waitlist"), 1, List.of(SeleniumConfig.CLASS_K49CNTT1_ID)));
 
         // sv001 opens detail page while seat is still available (stale tab with register button visible)
         new LoginPage(driver, wait).loginAs(SeleniumConfig.STUDENT_01, SeleniumConfig.demoPassword());
@@ -72,19 +72,22 @@ class RegistrationSeleniumTest extends BaseSeleniumTest {
         EventDetailPage detail = new EventDetailPage(driver, wait).open(eventId);
         assertTrue(detail.isRegisterButtonVisible());
 
-        // Meanwhile, sv002 claims the last seat via API
+        // Meanwhile, sv002 claims the last official seat via API
         apiRegisterStudent(sv2Token, eventId);
 
-        // sv001 clicks the stale register button -> 409 CAPACITY_FULL ErrorBanner
+        // Sprint 2 (QE-39): sv001 clicks the stale register button -> enqueued into WAITING_LIST FIFO (#1)
         detail.clickRegisterButton();
-        assertTrue(detail.getErrorBannerText().contains("Sự kiện đã hết suất tham gia."));
-        assertFalse(detail.getMainText().contains("Bạn đã giữ chỗ thành công!"));
+        detail.waitForWaitlistPanel();
+        assertTrue(detail.getMainText().contains("Bạn đang ở trong danh sách chờ"));
+        assertTrue(detail.getWaitlistPositionText().contains("#1"));
+        assertFalse(detail.isRegisterButtonVisible());
 
-        // After F5 reload -> button hidden, full quota notice displayed
+        // After F5 reload -> WAITING_LIST status and position #1 persist cleanly
         driver.navigate().refresh();
         detail.waitUntilReady();
+        detail.waitForWaitlistPanel();
         assertFalse(detail.isRegisterButtonVisible());
-        assertTrue(detail.getMainText().contains("Sự kiện đã hết suất tham gia."));
+        assertTrue(detail.getWaitlistPositionText().contains("#1"));
     }
 
     @Test
@@ -111,7 +114,7 @@ class RegistrationSeleniumTest extends BaseSeleniumTest {
 
             DB.updateEventRegistrationDeadline(UUID.fromString(soonExpiredId), Instant.now().minusSeconds(5));
             staleDetail.clickRegisterButton();
-            assertTrue(staleDetail.getErrorBannerText().contains("Đã hết thời hạn đăng ký tham gia sự kiện."));
+            assertTrue(staleDetail.getErrorBannerText().contains("Đã hết thời hạn đăng ký"));
         }
     }
 

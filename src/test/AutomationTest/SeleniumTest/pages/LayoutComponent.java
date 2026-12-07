@@ -1,6 +1,7 @@
 package SeleniumTest.pages;
 
 import org.openqa.selenium.By;
+import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.support.ui.ExpectedConditions;
@@ -15,10 +16,12 @@ public class LayoutComponent {
 
     private static final By HEADER = By.tagName("header");
     private static final By LOGOUT_HEADER_BTN = By.cssSelector("header button[title='Đăng xuất']");
+    private static final By LOGOUT_ALL_SIDEBAR_BTN = By.xpath("//aside//button[contains(normalize-space(.), 'Đăng xuất tất cả thiết bị')]");
     private static final By CONFIRM_DIALOG = By.cssSelector("div[role='dialog']");
-    private static final By CONFIRM_DIALOG_TITLE = By.id("dialog-title");
+    private static final By CONFIRM_DIALOG_TITLE = By.cssSelector("div[role='dialog'] h3");
     private static final By DIALOG_CANCEL_BTN = By.xpath("//div[@role='dialog']//button[normalize-space(.)='Hủy']");
     private static final By DIALOG_CONFIRM_LOGOUT_BTN = By.xpath("//div[@role='dialog']//button[normalize-space(.)='Đăng xuất']");
+    private static final By DIALOG_CONFIRM_LOGOUT_ALL_BTN = By.xpath("//div[@role='dialog']//button[normalize-space(.)='Đăng xuất tất cả']");
     private static final By SIDEBAR = By.cssSelector("aside");
     private static final By MOBILE_BOTTOM_NAV = By.cssSelector("nav[aria-label='Điều hướng di động']");
 
@@ -44,9 +47,18 @@ public class LayoutComponent {
         return links.stream().anyMatch(WebElement::isDisplayed);
     }
 
+    public boolean hasSidebarHref(String href) {
+        List<WebElement> links = driver.findElements(By.cssSelector("aside a[href='" + href + "']"));
+        return links.stream().anyMatch(WebElement::isDisplayed);
+    }
+
     public void clickSidebarLink(String linkText) {
         wait.until(ExpectedConditions.elementToBeClickable(
                 By.xpath("//aside//a[contains(normalize-space(.), '" + linkText + "')]"))).click();
+    }
+
+    public void clickSidebarHref(String href) {
+        wait.until(ExpectedConditions.elementToBeClickable(By.cssSelector("aside a[href='" + href + "']"))).click();
     }
 
     public boolean isMobileBottomNavDisplayed() {
@@ -60,6 +72,13 @@ public class LayoutComponent {
 
     public void clickLogoutButton() {
         wait.until(ExpectedConditions.elementToBeClickable(LOGOUT_HEADER_BTN)).click();
+        wait.until(ExpectedConditions.visibilityOfElementLocated(CONFIRM_DIALOG));
+    }
+
+    public void clickLogoutAllButton() {
+        WebElement btn = wait.until(ExpectedConditions.elementToBeClickable(LOGOUT_ALL_SIDEBAR_BTN));
+        ((JavascriptExecutor) driver).executeScript("arguments[0].scrollIntoView({block:'center'});", btn);
+        btn.click();
         wait.until(ExpectedConditions.visibilityOfElementLocated(CONFIRM_DIALOG));
     }
 
@@ -79,5 +98,9 @@ public class LayoutComponent {
 
     public void confirmLogoutDialog() {
         wait.until(ExpectedConditions.elementToBeClickable(DIALOG_CONFIRM_LOGOUT_BTN)).click();
+    }
+
+    public void confirmLogoutAllDialog() {
+        wait.until(ExpectedConditions.elementToBeClickable(DIALOG_CONFIRM_LOGOUT_ALL_BTN)).click();
     }
 }

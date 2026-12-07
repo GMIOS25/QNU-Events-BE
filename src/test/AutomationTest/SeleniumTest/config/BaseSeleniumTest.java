@@ -18,6 +18,7 @@ import org.openqa.selenium.edge.EdgeDriver;
 import org.openqa.selenium.edge.EdgeOptions;
 import org.openqa.selenium.support.ui.WebDriverWait;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -28,6 +29,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -35,7 +37,7 @@ import java.util.UUID;
 /**
  * Shared base class for all Java Selenium 4 + JUnit 5 UI/E2E automation tests.
  * Uses Java 21 built-in HttpClient for fast fixture seeding (zero REST Assured dependency)
- * and Selenium 4 Selenium Manager + CDP emulation for responsive 320px/375px & offline testing.
+ * and Selenium 4 Selenium Manager + CDP emulation for responsive viewports, geolocation & offline testing.
  */
 @Tag("selenium")
 public abstract class BaseSeleniumTest {
@@ -50,6 +52,10 @@ public abstract class BaseSeleniumTest {
     protected WebDriverWait wait;
     private final List<UUID> createdEventIds = new ArrayList<>();
     private final List<UUID> createdUserIds = new ArrayList<>();
+    private final List<Map.Entry<String, UUID>> createdAssignments = new ArrayList<>();
+    private final List<String> createdDeptCodes = new ArrayList<>();
+    private final List<String> createdStudentCodes = new ArrayList<>();
+    private final List<Path> createdFiles = new ArrayList<>();
 
     @BeforeEach
     void startBrowser() {
@@ -61,6 +67,7 @@ public abstract class BaseSeleniumTest {
     void stopBrowserAndCleanup(TestInfo testInfo) {
         try {
             if (driver != null) {
+                clearGeolocation();
                 setNetworkOffline(false);
                 driver.quit();
             }
@@ -74,10 +81,33 @@ public abstract class BaseSeleniumTest {
         }
         createdEventIds.clear();
 
+        for (Map.Entry<String, UUID> entry : createdAssignments) {
+            DB.deleteClassAssignment(entry.getKey(), entry.getValue());
+        }
+        createdAssignments.clear();
+
+        for (String studentCode : createdStudentCodes) {
+            DB.deleteImportedStudentByStudentCode(studentCode);
+        }
+        createdStudentCodes.clear();
+
         for (UUID userId : createdUserIds) {
             DB.deleteTemporaryUser(userId);
         }
         createdUserIds.clear();
+
+        for (String deptCode : createdDeptCodes) {
+            DB.deleteImportedDepartmentByCode(deptCode);
+        }
+        createdDeptCodes.clear();
+
+        for (Path path : createdFiles) {
+            try {
+                Files.deleteIfExists(path);
+            } catch (Exception ignored) {
+            }
+        }
+        createdFiles.clear();
     }
 
     protected WebDriver createWebDriver() {
@@ -95,6 +125,10 @@ public abstract class BaseSeleniumTest {
                     "--disable-dev-shm-usage",
                     "--lang=vi-VN"
             );
+            Map<String, Object> edgePrefs = new HashMap<>();
+            edgePrefs.put("profile.default_content_setting_values.media_stream_camera", 2);
+            edgePrefs.put("profile.default_content_setting_values.geolocation", 1);
+            options.setExperimentalOption("prefs", edgePrefs);
             return new EdgeDriver(options);
         }
 
@@ -111,6 +145,7 @@ public abstract class BaseSeleniumTest {
         );
         Map<String, Object> prefs = new HashMap<>();
         prefs.put("profile.default_content_setting_values.media_stream_camera", 2);
+        prefs.put("profile.default_content_setting_values.geolocation", 1);
         options.setExperimentalOption("prefs", prefs);
         return new ChromeDriver(options);
     }
@@ -141,10 +176,19 @@ public abstract class BaseSeleniumTest {
                 .executeScript("return window.sessionStorage.getItem(arguments[0]);", key);
     }
 
+    protected String getLocalStorage(String key) {
+        return (String) ((JavascriptExecutor) driver)
+                .executeScript("return window.localStorage.getItem(arguments[0]);", key);
+    }
+
     protected void clearBrowserStorage() {
         ((JavascriptExecutor) driver).executeScript(
                 "window.sessionStorage.clear(); window.localStorage.clear();"
         );
+        try {
+            driver.manage().deleteAllCookies();
+        } catch (Exception ignored) {
+        }
     }
 
     protected void setViewport(int width, int height, boolean mobile) {
@@ -178,15 +222,64 @@ public abstract class BaseSeleniumTest {
         if (driver instanceof ChromiumDriver chromiumDriver) {
             try {
                 chromiumDriver.executeCdpCommand("Network.enable", Map.of());
-                Map<String, Object> params = new HashMap<>();
-                params.put("offline", offline);
-                params.put("latency", 0);
-                params.put("downloadThroughput", offline ? 0 : -1);
-                params.put("uploadThroughput", offline ? 0 : -1);
-                chromiumDriver.executeCdpCommand("Network.emulateNetworkConditions", params);
+                chromiumDriver.executeCdpCommand("Network.setBlockedURLs", Map.of(
+                        "urls", offline ? List.of("*/api/*") : List.of()
+                ));
             } catch (Exception ignored) {
             }
         }
+    }
+
+    /**
+     * Grants geolocation permission for FE origin and overrides browser coordinates via Chrome DevTools Protocol.
+     */
+    protected void setGeolocation(double latitude, double longitude, double accuracyMeters) {
+        if (driver instanceof ChromiumDriver chromiumDriver) {
+            try {
+                chromiumDriver.executeCdpCommand("Browser.grantPermissions", Map.of(
+                        "origin", SeleniumConfig.feBaseUrl(),
+                        "permissions", List.of("geolocation")
+                ));
+            } catch (Exception ignored) {
+            }
+            Map<String, Object> params = new HashMap<>();
+            params.put("latitude", latitude);
+            params.put("longitude", longitude);
+            params.put("accuracy", accuracyMeters);
+            chromiumDriver.executeCdpCommand("Emulation.setGeolocationOverride", params);
+        }
+    }
+
+    protected void clearGeolocation() {
+        if (driver instanceof ChromiumDriver chromiumDriver) {
+            try {
+                chromiumDriver.executeCdpCommand("Emulation.clearGeolocationOverride", Map.of());
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /**
+     * Writes a valid JPEG stub image into APP_STORAGE_EVIDENCE_DIR and tracks it for @AfterEach deletion.
+     */
+    protected int provisionEvidenceStubFile(String storageKey) {
+        try {
+            byte[] jpeg = SeleniumTestDataFactory.createValidJpegBytes(48, 48);
+            Path dir = SeleniumConfig.evidenceDir();
+            Files.createDirectories(dir);
+            Path target = dir.resolve(storageKey);
+            Files.write(target, jpeg);
+            trackFileForCleanup(target);
+            return jpeg.length;
+        } catch (IOException ex) {
+            throw new RuntimeException("Failed to provision evidence stub file: " + storageKey, ex);
+        }
+    }
+
+    protected Path createTempUploadFile(String prefix, String suffix, byte[] content) {
+        Path file = SeleniumTestDataFactory.writeTempFile(prefix, suffix, content);
+        trackFileForCleanup(file);
+        return file;
     }
 
     protected Path captureScreenshot(String filePrefix) {
@@ -211,6 +304,30 @@ public abstract class BaseSeleniumTest {
     protected void trackUserForCleanup(UUID userId) {
         if (userId != null) {
             createdUserIds.add(userId);
+        }
+    }
+
+    protected void trackClassAssignmentForCleanup(String type, UUID assignmentId) {
+        if (assignmentId != null) {
+            createdAssignments.add(Map.entry(type, assignmentId));
+        }
+    }
+
+    protected void trackDeptCodeForCleanup(String deptCode) {
+        if (deptCode != null && !deptCode.isBlank()) {
+            createdDeptCodes.add(deptCode);
+        }
+    }
+
+    protected void trackStudentCodeForCleanup(String studentCode) {
+        if (studentCode != null && !studentCode.isBlank()) {
+            createdStudentCodes.add(studentCode);
+        }
+    }
+
+    protected void trackFileForCleanup(Path file) {
+        if (file != null) {
+            createdFiles.add(file);
         }
     }
 
@@ -245,7 +362,27 @@ public abstract class BaseSeleniumTest {
     }
 
     protected void apiRegisterStudent(String studentToken, String eventId) {
-        sendJson("POST", "/api/v1/events/" + eventId + "/registrations", studentToken, null, null, 201);
+        apiRegisterStudentResponse(studentToken, eventId);
+    }
+
+    protected JsonNode apiRegisterStudentResponse(String studentToken, String eventId) {
+        return sendJson("POST", "/api/v1/events/" + eventId + "/registrations",
+                studentToken, UUID.randomUUID().toString(), null, 201);
+    }
+
+    protected JsonNode apiCancelRegistration(String studentToken, String eventId) {
+        return sendJson("DELETE", "/api/v1/events/" + eventId + "/registrations/me",
+                studentToken, UUID.randomUUID().toString(), null, 200);
+    }
+
+    protected JsonNode apiUpdateEventState(String ownerToken, String eventId, String action) {
+        return sendJson("PATCH", "/api/v1/events/" + eventId + "/state",
+                ownerToken, null, Map.of("action", action), 200);
+    }
+
+    protected JsonNode apiCancelEvent(String ownerToken, String eventId, String reason) {
+        return sendJson("POST", "/api/v1/events/" + eventId + "/cancel",
+                ownerToken, null, Map.of("reason", reason), 200);
     }
 
     protected String apiFetchQrToken(String ownerToken, String eventId) {
@@ -258,7 +395,39 @@ public abstract class BaseSeleniumTest {
                 UUID.randomUUID().toString(), Map.of("token", qrToken), 200);
     }
 
-    private JsonNode sendJson(
+    protected JsonNode apiSubmitAppeal(
+            String studentToken,
+            String eventId,
+            String category,
+            String reason,
+            String attendanceId
+    ) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("category", category);
+        body.put("reason", reason);
+        if (attendanceId != null && !attendanceId.isBlank()) {
+            body.put("attendanceId", attendanceId);
+        }
+        return sendJson("POST", "/api/v1/events/" + eventId + "/appeals", studentToken, null, body, 201);
+    }
+
+    protected JsonNode apiDecideAppeal(
+            String reviewerToken,
+            String roleSegment,
+            String appealId,
+            String decision,
+            String note
+    ) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("decision", decision);
+        if (note != null && !note.isBlank()) {
+            body.put("note", note);
+        }
+        return sendJson("POST", "/api/v1/" + roleSegment + "/appeals/" + appealId + "/decide",
+                reviewerToken, null, body, 200);
+    }
+
+    protected JsonNode sendJson(
             String method,
             String path,
             String bearerToken,
@@ -281,7 +450,7 @@ public abstract class BaseSeleniumTest {
                 String json = JSON.writeValueAsString(payload);
                 builder.header("Content-Type", "application/json; charset=UTF-8");
                 builder.method(method, HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));
-            } else if ("POST".equals(method) || "PUT".equals(method)) {
+            } else if ("POST".equals(method) || "PUT".equals(method) || "PATCH".equals(method) || "DELETE".equals(method)) {
                 builder.method(method, HttpRequest.BodyPublishers.noBody());
             } else {
                 builder.GET();

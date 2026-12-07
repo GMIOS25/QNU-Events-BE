@@ -38,10 +38,12 @@ class DynamicQrAttendanceSeleniumTest extends BaseSeleniumTest {
         detail.clickOpenQrScreen();
         waitForPath("/events/" + eventId + "/qr");
 
+        int epochSeconds = SeleniumConfig.qrEpochSeconds();
         EventQrPage qrPage = new EventQrPage(driver, wait);
         qrPage.waitForQrRendered();
         assertTrue(qrPage.isQrSvgVisible(), "Phải hiển thị mã QR dạng SVG");
-        assertTrue(qrPage.getEpochBadgeText().contains("Chu kỳ 10s"));
+        assertTrue(qrPage.getEpochBadgeText().contains("Chu kỳ " + epochSeconds + "s"),
+                "Epoch badge phải hiển thị đúng chu kỳ " + epochSeconds + "s, nhận được: " + qrPage.getEpochBadgeText());
         assertTrue(qrPage.getCountdownText().contains("Đổi mã sau:"));
 
         String firstToken = qrPage.getDisplayedToken();
@@ -54,8 +56,8 @@ class DynamicQrAttendanceSeleniumTest extends BaseSeleniumTest {
         qrPage.clickCopyToken();
         wait.until(d -> qrPage.getCopyButtonText().contains("Đã chép"));
 
-        // TC-QR-01: Wait ~11s across epoch boundary & verify token rotates automatically
-        Thread.sleep(11_000L);
+        // TC-QR-01: Wait across configured epoch boundary & verify token rotates automatically
+        Thread.sleep((epochSeconds + 1L) * 1000L);
         qrPage.clickRefreshNow();
         wait.until(d -> !firstToken.equals(qrPage.getDisplayedToken()));
         assertNotEquals(firstToken, qrPage.getDisplayedToken(), "Token QR phải tự động xoay vòng sang epoch mới");
@@ -68,19 +70,22 @@ class DynamicQrAttendanceSeleniumTest extends BaseSeleniumTest {
         String closedEventId = apiCreateAndPublishEvent(ownerToken, SeleniumTestDataFactory.validFutureEventPayload(
                 SeleniumTestDataFactory.uniqueTitle("UI QR Closed"), 20, List.of(SeleniumConfig.CLASS_K49CNTT1_ID)));
 
-        // TC-QR-03: Owner opens /qr outside attendance window
+        // TC-QR-03: Owner opens /qr outside attendance window -> stops auto-refresh & shows BE ATTENDANCE_NOT_OPEN banner
         new LoginPage(driver, wait).loginAs(SeleniumConfig.OWNER_01, SeleniumConfig.demoPassword());
         waitForPath("/events");
         EventQrPage qrPage = new EventQrPage(driver, wait).open(closedEventId);
         assertTrue(qrPage.getBodyText().contains("Cửa sổ điểm danh:"));
-        assertTrue(qrPage.getErrorBannerText().contains("Không thể tạo mã QR điểm danh."));
+        String qrBanner = qrPage.getErrorBannerText();
+        assertTrue(qrBanner.contains("Chưa đến hoặc đã hết thời gian điểm danh") || qrBanner.contains("ATTENDANCE_NOT_OPEN"),
+                "Phải hiển thị ErrorBanner ATTENDANCE_NOT_OPEN khi ngoài cửa sổ điểm danh");
+        assertTrue(qrPage.isQrStatusStoppedVisible(), "Phải dừng xoay vòng tự động khi /qr trả 409");
 
-        // TC-QR-04: Student trying to open /events/:id/qr is redirected away to /events
+        // TC-QR-04: Student trying to open /events/:id/qr is redirected to /unauthorized (Sprint 2 RequireRole)
         clearBrowserStorage();
         new LoginPage(driver, wait).loginAs(SeleniumConfig.STUDENT_01, SeleniumConfig.demoPassword());
         waitForPath("/events");
         openPath("/events/" + closedEventId + "/qr");
-        waitForPath("/events");
+        waitForPath("/unauthorized");
     }
 
     @Test
@@ -164,10 +169,13 @@ class DynamicQrAttendanceSeleniumTest extends BaseSeleniumTest {
         EventDetailPage detail = new EventDetailPage(driver, wait).open(eventId);
         assertFalse(hasHorizontalOverflow(), "AttendanceSlot ở 320px không được tràn ngang");
 
-        // TC-QR-21: Offline error banner & dismiss
+        // TC-QR-21: Offline error banner & dismiss (Sprint 2 QE-42/QE-144 retry prompt)
         setNetworkOffline(true);
         detail.submitManualQrToken("qr1.offline.test.sig");
-        assertTrue(detail.getErrorBannerText().contains("Điểm danh không thành công."));
+        String offlineBanner = detail.getErrorBannerText();
+        assertTrue(offlineBanner.contains("Mất kết nối mạng khi gửi mã QR điểm danh")
+                        || offlineBanner.contains("Điểm danh không thành công"),
+                "Phải hiển thị thông báo mất kết nối mạng khi gửi QR offline");
         detail.dismissErrorBanner();
         assertFalse(detail.isErrorBannerVisible());
         setNetworkOffline(false);
@@ -189,6 +197,7 @@ class DynamicQrAttendanceSeleniumTest extends BaseSeleniumTest {
         resetViewport();
         clearBrowserStorage();
         new LoginPage(driver, wait).loginAs(SeleniumConfig.OWNER_01, SeleniumConfig.demoPassword());
+        waitForPath("/events");
         EventDetailPage ownerDetail = new EventDetailPage(driver, wait).open(eventId);
         assertFalse(ownerDetail.isAttendanceSlotVisible(), "AttendanceSlot chỉ hiển thị cho STUDENT");
     }
