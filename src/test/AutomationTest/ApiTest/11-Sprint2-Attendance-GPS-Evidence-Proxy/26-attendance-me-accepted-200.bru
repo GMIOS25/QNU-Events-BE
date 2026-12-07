@@ -1,0 +1,33 @@
+meta {
+  name: S2-ATT-26 (QE-98) - GET /events/{id}/attendance/me trả trạng thái ACCEPTED cho sv001 -> 200
+  type: http
+  seq: 26
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/events/{{s2GpsEvtId}}/attendance/me
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+tests {
+  test("HTTP 200 OK status=ACCEPTED, có acceptedAt và canRetry=false", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.status).to.equal("ACCEPTED");
+    expect(body.acceptedAt).to.be.a("string").and.not.be.empty;
+    expect(body.maxAttempts).to.equal(3);
+    expect(body.canRetry).to.equal(false);
+  });
+}
+
+docs {
+  QE-98: Khôi phục trạng thái điểm danh ACCEPTED của sv001 từ server qua GET /api/v1/events/{id}/attendance/me.
+}

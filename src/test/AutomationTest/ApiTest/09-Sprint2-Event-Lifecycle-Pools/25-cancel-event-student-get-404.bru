@@ -1,0 +1,29 @@
+meta {
+  name: S2-EVT-25 (QE-32) - Sinh viên gọi GET sự kiện đã CANCELLED -> 404 NOT_FOUND
+  type: http
+  seq: 25
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtPoolId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+tests {
+  test("HTTP 404 NOT_FOUND vì sự kiện đã CANCELLED không hiển thị cho sinh viên", function() {
+    expect(res.getStatus()).to.equal(404);
+    expect(res.getBody().code).to.equal("NOT_FOUND");
+  });
+}
+
+docs {
+  QE-32 / A-EVT-02: Sinh viên gọi GET /events/{id} sau khi sự kiện bị hủy nhận 404 NOT_FOUND.
+}

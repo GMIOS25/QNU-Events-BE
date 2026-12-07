@@ -1,0 +1,37 @@
+meta {
+  name: S2-ATT-03 - Publish sự kiện GPS -> 200
+  type: http
+  seq: 3
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2GpsEvtId}}/publish
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "confirm": true,
+    "previewVersion": 0
+  }
+}
+
+tests {
+  test("HTTP 200 PUBLISHED & attendanceOpen=true", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("PUBLISHED");
+    expect(res.getBody().attendanceOpen).to.equal(true);
+  });
+}
+
+docs {
+  Công bố sự kiện GPS.
+}

@@ -1,0 +1,42 @@
+meta {
+  name: S2-REG-04 (QE-39) - sv001 đăng ký kèm Idempotency-Key -> 201 REGISTERED
+  type: http
+  seq: 4
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2RegFarId}}/registrations
+  body: none
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{s2RegKey1}}
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+script:pre-request {
+  bru.setVar("s2RegKey1", "bru-reg-far-" + bru.getVar("runSuffix"));
+}
+
+script:post-response {
+  if (res.getStatus() === 201) bru.setVar("s2RegSv1Id", res.getBody().id);
+}
+
+tests {
+  test("HTTP 201 REGISTERED", function() {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().status).to.equal("REGISTERED");
+    expect(res.getBody().alreadyRegistered).to.equal(false);
+  });
+}
+
+docs {
+  QE-39: Đăng ký hợp lệ có Idempotency-Key chiếm suất 1/1.
+}

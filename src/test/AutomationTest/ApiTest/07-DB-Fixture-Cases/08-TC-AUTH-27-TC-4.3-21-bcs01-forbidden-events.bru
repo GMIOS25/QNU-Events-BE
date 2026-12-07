@@ -1,5 +1,5 @@
 meta {
-  name: TC-AUTH-27 & TC-4.3-21 - CLASS_REPRESENTATIVE gọi GET /api/v1/events -> 403 FORBIDDEN
+  name: TC-AUTH-27 & TC-4.3-21 (Sprint 2) - Pure CLASS_REPRESENTATIVE gọi GET /api/v1/events -> 200 rỗng
   type: http
   seq: 8
   tags: [
@@ -18,18 +18,15 @@ auth:bearer {
 }
 
 tests {
-  test("HTTP 403 và mã lỗi FORBIDDEN", function() {
-    expect(res.getStatus()).to.equal(403);
+  test("Sprint 2: HTTP 200 OK và trả trang rỗng (content=[]) cho CLASS_REPRESENTATIVE thuần", function() {
+    expect(res.getStatus()).to.equal(200);
     const body = res.getBody();
     expect(body).to.be.an("object");
-    expect(body.code).to.equal("FORBIDDEN");
-    expect(body.message).to.be.a("string").and.not.be.empty;
-    expect(body.traceId).to.be.a("string").and.not.be.empty;
-    expect(body.timestamp).to.be.a("string").and.not.be.empty;
-    expect(body.details).to.be.an("object");
+    expect(body.content).to.be.an("array").and.have.lengthOf(0);
+    expect(body.totalElements).to.equal(0);
   });
 }
 
 docs {
-  TC-AUTH-27, TC-4.3-21: Vai trò CLASS_REPRESENTATIVE chưa mở API nghiệp vụ trong Sprint 1 -> 403.
+  TC-AUTH-27, TC-4.3-21 (Cập nhật Sprint 2): SecurityConfiguration mở GET /api/v1/events cho CLASS_REPRESENTATIVE; với tài khoản thuần CLASS_REPRESENTATIVE (không có STUDENT), EventService trả Page.empty() (200 OK, content=[]), trong khi GET /api/v1/me/history (09) vẫn bị chặn 403 FORBIDDEN.
 }

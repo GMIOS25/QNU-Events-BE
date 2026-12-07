@@ -1,0 +1,49 @@
+meta {
+  name: S2-AUTH-04 - POST /auth/refresh hợp lệ xoay vòng Refresh Token -> 200 OK
+  type: http
+  seq: 4
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/auth/refresh
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: qnu_refresh={{s2RefreshCookie}}; XSRF-TOKEN={{s2XsrfToken}}
+  X-XSRF-TOKEN: {{s2XsrfToken}}
+}
+
+script:post-response {
+  if (res.getStatus() === 200) {
+    bru.setVar("s2AuthAccess2", res.getBody().accessToken);
+    const raw = res.getHeader("set-cookie") || [];
+    const list = Array.isArray(raw) ? raw : [raw];
+    for (const c of list) {
+      const m1 = /^qnu_refresh=([^;]+)/.exec(c);
+      if (m1) bru.setVar("s2RefreshCookieRotated", m1[1]);
+      const m2 = /^XSRF-TOKEN=([^;]+)/.exec(c);
+      if (m2) bru.setVar("s2XsrfTokenRotated", m2[1]);
+    }
+  }
+}
+
+tests {
+  test("HTTP 200 OK, cấp accessToken mới và xoay vòng qnu_refresh", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.accessToken).to.be.a("string").and.not.be.empty;
+    expect(body.user.loginId).to.equal("bruno_auth_s2");
+    expect(bru.getVar("s2RefreshCookieRotated")).to.be.a("string").and.not.be.empty;
+    expect(bru.getVar("s2RefreshCookieRotated")).to.not.equal(bru.getVar("s2RefreshCookie"));
+  });
+}
+
+docs {
+  QE-30: POST /api/v1/auth/refresh hợp lệ cấp Access Token mới và xoay vòng Refresh Token mới.
+}

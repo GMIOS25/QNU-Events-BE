@@ -1,0 +1,29 @@
+meta {
+  name: S2-ADM-02 (QE-103) - STUDENT gọi GET /admin/class-assignments -> 403 FORBIDDEN
+  type: http
+  seq: 2
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/admin/class-assignments?type=BCS
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+tests {
+  test("HTTP 403 FORBIDDEN cho vai trò ngoài SYSTEM_ADMIN", function() {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().code).to.equal("FORBIDDEN");
+  });
+}
+
+docs {
+  QE-103: Chỉ SYSTEM_ADMIN được truy cập /api/v1/admin/class-assignments.
+}

@@ -1,0 +1,36 @@
+meta {
+  name: S2-EVT-18 (QE-32) - PATCH /events/{id}/state OPEN_REG mở lại đăng ký -> 200
+  type: http
+  seq: 18
+  tags: [
+    sprint2
+  ]
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtPoolId}}/state
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "action": "OPEN_REG"
+  }
+}
+
+tests {
+  test("HTTP 200 OK với registrationClosedEarly=false, registrationOpen=true", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().registrationClosedEarly).to.equal(false);
+    expect(res.getBody().registrationOpen).to.equal(true);
+  });
+}
+
+docs {
+  QE-32: Mở lại cổng đăng ký khi vẫn còn trong registrationDeadline.
+}

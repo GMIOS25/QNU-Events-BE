@@ -1,0 +1,30 @@
+meta {
+  name: S2-NOTIF-05 - PATCH /api/v1/me/notifications/read-all -> 200 (updatedCount >= 1)
+  type: http
+  seq: 17
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/me/notifications/read-all
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenNotifSv}}
+}
+
+tests {
+  test("HTTP 200 OK với updatedCount >= 1", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().updatedCount).to.be.at.least(1);
+  });
+}
+
+docs {
+  QE-101: Đánh dấu đã đọc toàn bộ thông báo chưa đọc của người dùng hiện tại.
+}

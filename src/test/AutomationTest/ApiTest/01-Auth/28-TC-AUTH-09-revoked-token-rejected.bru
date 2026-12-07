@@ -24,7 +24,7 @@ tests {
     expect(body).to.be.an("object");
     expect(body.code).to.equal("SESSION_REVOKED");
     expect(body.message).to.be.a("string").and.not.be.empty;
-    expect(body.message).to.equal("Phiên đăng nhập đã bị thu hồi hoặc hết hạn.");
+    expect(body.message).to.equal("Phiên đăng nhập đã bị thu hồi.");
     expect(body.traceId).to.be.a("string").and.not.be.empty;
     expect(body.timestamp).to.be.a("string").and.not.be.empty;
     expect(body.details).to.be.an("object");

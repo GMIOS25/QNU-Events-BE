@@ -1,0 +1,38 @@
+meta {
+  name: S2-ATT-22 (QE-19) - Nộp hộ proxy cho sinh viên ngoài phạm vi REGISTERED -> 404 NOT_FOUND
+  type: http
+  seq: 22
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvidEvtId}}/attendance/proxy
+  body: multipartForm
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{freshIdemKey}}
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+body:multipart-form {
+  studentCode: 4901040003
+  file: @file(fixtures/valid-evidence.png)
+}
+
+tests {
+  test("HTTP 404 NOT_FOUND khi sinh viên mục tiêu chưa REGISTERED sự kiện (chống enumeration)", function() {
+    expect(res.getStatus()).to.equal(404);
+    expect(res.getBody().code).to.equal("NOT_FOUND");
+  });
+}
+
+docs {
+  QE-19: Mục tiêu không tồn tại hoặc chưa REGISTERED trả thống nhất 404 NOT_FOUND.
+}

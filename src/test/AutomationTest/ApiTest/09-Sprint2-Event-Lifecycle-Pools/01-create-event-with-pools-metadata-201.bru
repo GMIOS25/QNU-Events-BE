@@ -1,0 +1,91 @@
+meta {
+  name: S2-EVT-01 (QE-12) - Tạo sự kiện kèm metadata tùy chọn & event_pools -> 201
+  type: http
+  seq: 1
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "title": "[BRU-{{runSuffix}}] Sự kiện Pools & Metadata Sprint 2",
+    "description": "Kiểm thử event_pools, metadata mở rộng và vòng đời QE-12/QE-32/QE-102.",
+    "location": "Hội trường A - Trường ĐH Quy Nhơn",
+    "startAt": "{{farStartAt}}",
+    "endAt": "{{farEndAt}}",
+    "registrationDeadline": "{{farRegDeadline}}",
+    "attendanceOpenAt": "{{farAttOpen}}",
+    "attendanceCloseAt": "{{farAttClose}}",
+    "attendanceMethod": "DYNAMIC_QR",
+    "quotaTotal": 2,
+    "audienceClassIds": [
+      "{{classK49Cntt1}}",
+      "{{classK49Cntt2}}"
+    ],
+    "activityType": "SCIENCE_SEMINAR",
+    "activityPoints": 5,
+    "bannerUrl": "https://events.qnu.edu.vn/banners/bruno-test.png",
+    "organizerUnit": "Khoa Công nghệ Thông tin",
+    "participationConditions": "Sinh viên K49 ngành CNTT",
+    "participationFee": "Miễn phí",
+    "allowOfflineSync": true,
+    "pools": [
+      {
+        "scopeType": "LOP",
+        "scopeRef": "K49CNTT1",
+        "capacity": 1,
+        "priority": 1,
+        "allowOverflow": false,
+        "isMandatory": false
+      },
+      {
+        "scopeType": "ALL",
+        "scopeRef": "ALL",
+        "capacity": 1,
+        "priority": 2,
+        "allowOverflow": false,
+        "isMandatory": false
+      }
+    ]
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201) {
+    const e = res.getBody();
+    bru.setVar("s2EvtPoolId", e.id);
+    bru.setVar("s2EvtPoolVer", String(e.version));
+    bru.setVar("s2PoolStartAt", e.startAt);
+    bru.setVar("s2PoolEndAt", e.endAt);
+    bru.setVar("s2PoolRegDeadline", e.registrationDeadline);
+    bru.setVar("s2PoolAttOpen", e.attendanceOpenAt);
+    bru.setVar("s2PoolAttClose", e.attendanceCloseAt);
+  }
+}
+
+tests {
+  test("HTTP 201 Created kèm metadata tùy chọn và 2 pools", function() {
+    expect(res.getStatus()).to.equal(201);
+    const e = res.getBody();
+    expect(e.status).to.equal("DRAFT");
+    expect(e.organizerUnit).to.equal("Khoa Công nghệ Thông tin");
+    expect(e.participationFee).to.equal("Miễn phí");
+    expect(e.pools).to.be.an("array").and.have.lengthOf(2);
+    expect(e.hasRegistrations).to.equal(false);
+  });
+}
+
+docs {
+  QE-12: Tạo sự kiện DRAFT kèm trường tùy chọn REQ-EVT-003 và cấu hình event_pools.
+}

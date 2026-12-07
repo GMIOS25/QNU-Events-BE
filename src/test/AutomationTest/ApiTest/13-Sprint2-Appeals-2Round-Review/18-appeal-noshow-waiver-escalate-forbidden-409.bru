@@ -1,0 +1,36 @@
+meta {
+  name: S2-APP-18 (QE-59) - Cấm escalate đơn NO_SHOW_WAIVER -> 409 VERSION_CONFLICT
+  type: http
+  seq: 18
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/appeals/{{s2AppealWaiverId}}/escalate
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+body:json {
+  {
+    "reason": "Thử phúc khảo vòng 2 cho đơn miễn chế tài NO_SHOW_WAIVER."
+  }
+}
+
+tests {
+  test("HTTP 409 VERSION_CONFLICT khi cố escalate đơn NO_SHOW_WAIVER", function() {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody().code).to.equal("VERSION_CONFLICT");
+  });
+}
+
+docs {
+  QE-59: Cấm escalate đối với NO_SHOW_WAIVER -> 409 VERSION_CONFLICT.
+}

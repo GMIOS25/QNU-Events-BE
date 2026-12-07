@@ -1,0 +1,36 @@
+meta {
+  name: S2-REV-16 (QE-58/QE-162) - Lịch sử sv002 phản ánh evidenceStatus=REJECTED, evidenceId & attendanceId -> 200
+  type: http
+  seq: 16
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/me/history?attendanceStatus=REJECTED&size=50
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv002}}
+}
+
+tests {
+  test("HTTP 200 OK có evidenceStatus=REJECTED, evidenceId, attendanceId và evidenceRejectionReason", function() {
+    expect(res.getStatus()).to.equal(200);
+    const item = res.getBody().content.find((x) => x.eventId === bru.getVar("s2EvidEvtId"));
+    expect(item).to.be.an("object");
+    expect(item.attendanceStatus).to.equal("REJECTED");
+    expect(item.evidenceStatus).to.equal("REJECTED");
+    expect(item.evidenceId).to.equal(bru.getVar("s2EvidRejectId"));
+    expect(item.attendanceId).to.equal(bru.getVar("s2EvidRejectAttId"));
+    expect(item.evidenceRejectionReason).to.be.a("string").and.not.be.empty;
+  });
+}
+
+docs {
+  QE-58 / QE-162: Xác minh bộ lọc attendanceStatus=REJECTED và trường evidenceId/attendanceId trên GET /api/v1/me/history.
+}

@@ -1,5 +1,5 @@
 meta {
-  name: TC-AUTH-10 - JWT còn hạn của tài khoản vừa bị LOCKED bị từ chối ngay -> 401 UNAUTHENTICATED
+  name: TC-AUTH-10 (QE-30) - JWT còn hạn của tài khoản vừa bị LOCKED bị từ chối ngay -> 401 SESSION_REVOKED
   type: http
   seq: 3
   tags: [
@@ -48,11 +48,11 @@ script:pre-request {
 }
 
 tests {
-  test("HTTP 401 và mã lỗi UNAUTHENTICATED", function() {
+  test("HTTP 401 và mã lỗi SESSION_REVOKED (QE-30: user_locked ánh xạ SESSION_REVOKED)", function() {
     expect(res.getStatus()).to.equal(401);
     const body = res.getBody();
     expect(body).to.be.an("object");
-    expect(body.code).to.equal("UNAUTHENTICATED");
+    expect(body.code).to.equal("SESSION_REVOKED");
     expect(body.message).to.be.a("string").and.not.be.empty;
     expect(body.traceId).to.be.a("string").and.not.be.empty;
     expect(body.timestamp).to.be.a("string").and.not.be.empty;
@@ -61,5 +61,5 @@ tests {
 }
 
 docs {
-  TC-AUTH-10, TC-AUTH-WB-16: SessionJwtValidator phát hiện user.status != ACTIVE và chặn ngay với 401 UNAUTHENTICATED.
+  TC-AUTH-10, TC-AUTH-WB-16 (QE-30): SessionJwtValidator phát hiện user.status != ACTIVE (user_locked) và SecurityConfiguration ánh xạ sang 401 SESSION_REVOKED.
 }

@@ -1,0 +1,35 @@
+meta {
+  name: S2-EVT-19 (QE-32) - PATCH /events/{id}/state CLOSE_ATT ngoài cửa sổ điểm danh -> 409
+  type: http
+  seq: 19
+  tags: [
+    sprint2
+  ]
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtPoolId}}/state
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "action": "CLOSE_ATT"
+  }
+}
+
+tests {
+  test("HTTP 409 ATTENDANCE_NOT_OPEN khi gọi CLOSE_ATT ngoài khung điểm danh", function() {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody().code).to.equal("ATTENDANCE_NOT_OPEN");
+  });
+}
+
+docs {
+  QE-32: CLOSE_ATT/OPEN_ATT/AUTO_ATT ngoài [attendanceOpenAt, attendanceCloseAt] trả 409 ATTENDANCE_NOT_OPEN.
+}

@@ -1,0 +1,42 @@
+meta {
+  name: S2-APP-19 (QE-59/QE-156) - sv002 nộp EVIDENCE_REJECTED từ minh chứng bị BCS từ chối -> 201 (CVHT)
+  type: http
+  seq: 19
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvidEvtId}}/appeals
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv002}}
+}
+
+body:json {
+  {
+    "category": "EVIDENCE_REJECTED",
+    "attendanceId": "{{s2EvidRejectAttId}}",
+    "reason": "Ảnh chụp tại hội trường có rõ thẻ sinh viên ở góc dưới bên trái."
+  }
+}
+
+tests {
+  test("HTTP 201 Created với category=EVIDENCE_REJECTED, assignedRole=CVHT, attendanceId khớp và ẩn evidenceId (A-REV-07)", function() {
+    expect(res.getStatus()).to.equal(201);
+    const body = res.getBody();
+    expect(body.category).to.equal("EVIDENCE_REJECTED");
+    expect(body.assignedRole).to.equal("CVHT");
+    expect(body.attendanceId).to.equal(bru.getVar("s2EvidRejectAttId"));
+    expect(body.evidenceId).to.be.undefined;
+  });
+}
+
+docs {
+  QE-59: Nộp khiếu nại EVIDENCE_REJECTED dùng attendanceId từ minh chứng bị BCS từ chối ở thư mục 12.
+}

@@ -1,0 +1,30 @@
+meta {
+  name: S2-REV-04 (QE-43) - BCS lớp K49CNTT2 không thấy minh chứng lớp K49CNTT1 -> 200 rỗng
+  type: http
+  seq: 4
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/review/evidences?eventId={{s2EvidEvtId}}&page=0&size=20
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenBcsOther}}
+}
+
+tests {
+  test("HTTP 200 OK nhưng content rỗng vì ngoài lớp được phân công", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().content).to.be.an("array").and.have.lengthOf(0);
+  });
+}
+
+docs {
+  QE-43: Phân lập phạm vi dữ liệu theo lớp phân công cho BCS.
+}

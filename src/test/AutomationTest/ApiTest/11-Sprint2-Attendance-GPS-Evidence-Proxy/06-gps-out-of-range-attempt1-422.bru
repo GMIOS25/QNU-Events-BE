@@ -1,0 +1,45 @@
+meta {
+  name: S2-ATT-06 (QE-55) - GPS ngoài bán kính lần 1/3 -> 422 GPS_OUT_OF_RANGE (remaining=2)
+  type: http
+  seq: 6
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2GpsEvtId}}/attendance/gps
+  body: json
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{freshIdemKey}}
+}
+
+auth:bearer {
+  token: {{tokenSv002}}
+}
+
+body:json {
+  {
+    "latitude": 13.77000,
+    "longitude": 109.21850,
+    "accuracyMeters": 15.0
+  }
+}
+
+tests {
+  test("HTTP 422 GPS_OUT_OF_RANGE, attemptCount=1, remainingAttempts=2, canRetry=true", function() {
+    expect(res.getStatus()).to.equal(422);
+    const body = res.getBody();
+    expect(body.code).to.equal("GPS_OUT_OF_RANGE");
+    expect(body.details.attemptCount).to.equal(1);
+    expect(body.details.remainingAttempts).to.equal(2);
+    expect(body.details.canRetry).to.equal(true);
+  });
+}
+
+docs {
+  QE-55: Điểm danh GPS ngoài bán kính 100m trừ lượt 1/3.
+}

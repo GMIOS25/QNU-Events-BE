@@ -1,0 +1,29 @@
+meta {
+  name: S2-IMP-06 (QE-62) - Tải mẫu với format không hợp lệ (pdf) -> 400 VALIDATION_FAILED
+  type: http
+  seq: 16
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/admin/imports/students/template?format=pdf
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+tests {
+  test("HTTP 400 VALIDATION_FAILED khi format ngoài csv|xlsx", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(res.getBody().code).to.equal("VALIDATION_FAILED");
+  });
+}
+
+docs {
+  QE-62: Từ chối định dạng mẫu không hỗ trợ.
+}

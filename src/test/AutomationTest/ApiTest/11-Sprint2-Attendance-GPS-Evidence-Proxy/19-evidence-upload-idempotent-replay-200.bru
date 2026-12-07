@@ -1,0 +1,38 @@
+meta {
+  name: S2-ATT-19 (QE-42) - Gửi lặp minh chứng cùng Idempotency-Key -> 200 OK (idempotent)
+  type: http
+  seq: 19
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvidEvtId}}/attendance/evidence
+  body: multipartForm
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{s2EvidKey1}}
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+body:multipart-form {
+  file: @file(fixtures/valid-evidence.jpg)
+}
+
+tests {
+  test("HTTP 200 OK trả lại cùng evidenceId & status=PENDING", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().evidenceId).to.equal(bru.getVar("s2EvidApproveId"));
+    expect(res.getBody().status).to.equal("PENDING");
+  });
+}
+
+docs {
+  QE-42: Gửi lại cùng Idempotency-Key và cùng tệp ảnh trả 200 replay không tạo trùng minh chứng.
+}

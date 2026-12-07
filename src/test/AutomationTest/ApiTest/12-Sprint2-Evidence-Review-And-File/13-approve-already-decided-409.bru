@@ -1,0 +1,36 @@
+meta {
+  name: S2-REV-13 (QE-43) - Duyệt lại minh chứng đã xử lý -> 409 VERSION_CONFLICT
+  type: http
+  seq: 13
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/review/evidences/{{s2EvidApproveId}}/approve
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenBcsDual}}
+}
+
+body:json {
+  {
+    "note": "Thử duyệt lần hai"
+  }
+}
+
+tests {
+  test("HTTP 409 VERSION_CONFLICT khi minh chứng đã được quyết định trước đó", function() {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody().code).to.equal("VERSION_CONFLICT");
+  });
+}
+
+docs {
+  QE-43: Khóa đồng thời chặn duyệt/từ chối lần hai với 409 VERSION_CONFLICT.
+}

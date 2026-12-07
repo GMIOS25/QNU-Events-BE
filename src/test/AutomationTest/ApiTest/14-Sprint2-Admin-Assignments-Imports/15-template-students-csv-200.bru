@@ -1,0 +1,30 @@
+meta {
+  name: S2-IMP-05 (QE-62) - Tải mẫu CSV sinh viên GET /admin/imports/students/template -> 200
+  type: http
+  seq: 15
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/admin/imports/students/template?format=csv
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+tests {
+  test("HTTP 200 OK text/csv chứa tiêu đề StudentID", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(String(res.getHeader("content-type") || "").toLowerCase()).to.include("text/csv");
+    expect(String(res.getBody())).to.include("StudentID");
+  });
+}
+
+docs {
+  QE-62: Tải tệp mẫu CSV nhập hồ sơ sinh viên.
+}

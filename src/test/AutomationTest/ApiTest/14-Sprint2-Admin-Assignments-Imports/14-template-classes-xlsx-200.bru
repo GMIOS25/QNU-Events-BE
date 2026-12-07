@@ -1,0 +1,29 @@
+meta {
+  name: S2-IMP-04 (QE-104) - Tải mẫu XLSX lớp GET /admin/imports/classes/template -> 200
+  type: http
+  seq: 14
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/admin/imports/classes/template?format=xlsx
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+tests {
+  test("HTTP 200 OK định dạng XLSX", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(String(res.getHeader("content-type") || "").toLowerCase()).to.include("spreadsheetml");
+  });
+}
+
+docs {
+  QE-104: Tải tệp mẫu XLSX danh mục lớp sinh hoạt.
+}

@@ -1,0 +1,29 @@
+meta {
+  name: S2-ADM-05 (QE-103) - Thu hồi phân công BCS DELETE /admin/class-assignments/bcs/{id} -> 204
+  type: http
+  seq: 5
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/admin/class-assignments/bcs/{{s2AssignBcsId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+tests {
+  test("HTTP 204 No Content khi thu hồi phân công BCS", function() {
+    expect(res.getStatus()).to.equal(204);
+  });
+}
+
+docs {
+  QE-103: Thu hồi mềm (gán revoked_at = now()) phân công BCS.
+}

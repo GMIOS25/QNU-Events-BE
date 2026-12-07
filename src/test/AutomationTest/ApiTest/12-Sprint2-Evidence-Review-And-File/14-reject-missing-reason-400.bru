@@ -1,0 +1,36 @@
+meta {
+  name: S2-REV-14 (QE-43) - Từ chối minh chứng thiếu lý do -> 400 VALIDATION_FAILED
+  type: http
+  seq: 14
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/review/evidences/{{s2EvidRejectId}}/reject
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenBcsDual}}
+}
+
+body:json {
+  {
+    "reason": "   "
+  }
+}
+
+tests {
+  test("HTTP 400 VALIDATION_FAILED khi reason rỗng/khoảng trắng", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(res.getBody().code).to.equal("VALIDATION_FAILED");
+  });
+}
+
+docs {
+  QE-43: Từ chối minh chứng bắt buộc reason 1-255 ký tự sau trim.
+}

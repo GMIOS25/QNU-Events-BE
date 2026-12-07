@@ -1,0 +1,3 @@
+StudentID,StudentName,ClassId,ClassStudentName,DepartmentCode,DepartmentName,SpecializationCode,IntakeNo,Email,BirthDay,Genders,StudyStatusID,IDCard
+4999010001,Nguyễn Thử Nghiệm Một,,Kiểm thử Tự động Bruno K49A,BRU901,Khoa Kiểm thử Tự động Bruno,9901,49,bruno.synth.01@example.test,15/06/2006,Nam,1,009906000001
+4999010002,Trần Thử Nghiệm Hai,,Kiểm thử Tự động Bruno K49A,BRU901,Khoa Kiểm thử Tự động Bruno,9901,49,bruno.synth.02@example.test,20/08/2006,Nữ,1,009906000002

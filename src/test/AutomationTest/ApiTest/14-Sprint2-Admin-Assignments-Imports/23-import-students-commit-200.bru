@@ -1,0 +1,36 @@
+meta {
+  name: S2-IMP-13 (QE-62) - Import sinh viên synthetic commit (dryRun=false) -> 200
+  type: http
+  seq: 23
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/admin/imports/students?importMode=UPSERT&dryRun=false
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+body:multipart-form {
+  file: @file(fixtures/bruno-students-valid.csv)
+}
+
+tests {
+  test("HTTP 200 OK commit 2 sinh viên synthetic vào lớp K49_9901_BRU", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.dryRun).to.equal(false);
+    expect(body.summary.validRows).to.equal(2);
+    expect(body.summary.errorCount).to.equal(0);
+  });
+}
+
+docs {
+  QE-62: Ghi 2 sinh viên synthetic (4999010001..0002), idempotent UPSERT và được cleanup-bruno-data.sql dọn sạch.
+}

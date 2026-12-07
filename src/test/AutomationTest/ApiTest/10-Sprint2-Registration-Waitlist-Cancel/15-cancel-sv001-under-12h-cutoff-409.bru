@@ -1,0 +1,29 @@
+meta {
+  name: S2-REG-15 (QE-40) - sv001 (REGISTERED) hủy khi < 12h -> 409 CANCELLATION_CUTOFF_PASSED
+  type: http
+  seq: 15
+  tags: [
+    sprint2
+  ]
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/events/{{s2RegSoonId}}/registrations/me
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+tests {
+  test("HTTP 409 CANCELLATION_CUTOFF_PASSED khi REGISTERED hủy trong vòng < 12h", function() {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody().code).to.equal("CANCELLATION_CUTOFF_PASSED");
+  });
+}
+
+docs {
+  QE-40: Sinh viên REGISTERED không được hủy tại/sau mốc startAt - 12h.
+}

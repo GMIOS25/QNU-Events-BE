@@ -1,0 +1,36 @@
+meta {
+  name: S2-ATT-25 (QE-32) - PATCH /state AUTO_ATT khôi phục tự động trong khung điểm danh -> 200 AUTO
+  type: http
+  seq: 25
+  tags: [
+    sprint2
+  ]
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/events/{{s2GpsEvtId}}/state
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "action": "AUTO_ATT"
+  }
+}
+
+tests {
+  test("HTTP 200 OK với attendanceManualState=AUTO, attendanceOpen=true", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().attendanceManualState).to.equal("AUTO");
+    expect(res.getBody().attendanceOpen).to.equal(true);
+  });
+}
+
+docs {
+  QE-32: Khôi phục chế độ điểm danh tự động trong cửa sổ [attendanceOpenAt, attendanceCloseAt].
+}

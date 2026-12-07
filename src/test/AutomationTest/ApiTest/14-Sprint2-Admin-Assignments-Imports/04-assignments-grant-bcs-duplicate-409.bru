@@ -1,0 +1,37 @@
+meta {
+  name: S2-ADM-04 (QE-103) - Phân công trùng BCS đang hoạt động -> 409 VERSION_CONFLICT
+  type: http
+  seq: 4
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/admin/class-assignments/bcs
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+body:json {
+  {
+    "userId": "{{brunoBcsAssignUserId}}",
+    "classId": "{{classK49Cntt1}}"
+  }
+}
+
+tests {
+  test("HTTP 409 VERSION_CONFLICT khi trùng cặp (userId, classId) đang hoạt động", function() {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody().code).to.equal("VERSION_CONFLICT");
+  });
+}
+
+docs {
+  QE-103: Partial unique index ngăn phân công trùng BCS đang hoạt động.
+}

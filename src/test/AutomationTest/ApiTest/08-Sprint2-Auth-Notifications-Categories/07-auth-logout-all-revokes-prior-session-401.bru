@@ -1,0 +1,30 @@
+meta {
+  name: S2-AUTH-07 - Xác minh JWT phiên trước bị thu hồi sau logout-all -> 401 SESSION_REVOKED
+  type: http
+  seq: 7
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/auth/me
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{s2AuthAccess2}}
+}
+
+tests {
+  test("HTTP 401 SESSION_REVOKED cho phiên trước khi logout-all", function() {
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getBody().code).to.equal("SESSION_REVOKED");
+  });
+}
+
+docs {
+  QE-36: Phiên đã tạo trước logout-all lập tức bị từ chối với 401 SESSION_REVOKED.
+}

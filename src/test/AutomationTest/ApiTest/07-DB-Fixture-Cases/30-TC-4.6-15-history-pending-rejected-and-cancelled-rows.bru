@@ -1,5 +1,5 @@
 meta {
-  name: TC-4.6-15 & WB-04/05 - Kiểm tra PENDING/REJECTED trả NOT_CHECKED_IN & hành vi CANCELLED+REGISTERED
+  name: TC-4.6-15 (QE-58) - Lịch sử trả REJECTED kèm attendanceAt & attendanceId và khử trùng CANCELLED+REGISTERED
   type: http
   seq: 30
   tags: [
@@ -18,13 +18,14 @@ auth:bearer {
 }
 
 tests {
-  test("Sự kiện chỉ có attendances PENDING/REJECTED trả về đúng 1 dòng NOT_CHECKED_IN và ẩn attendanceAt", function() {
+  test("Sprint 2 QE-58: sự kiện có PENDING (-4m) và REJECTED (-3m) trả bản ghi mới nhất REJECTED kèm attendanceAt & attendanceId", function() {
     expect(res.getStatus()).to.equal(200);
     const items = res.getBody().content;
-    const pendingItems = items.filter((i) => i.eventId === bru.getEnvVar("brunoHistPendingEventId"));
-    expect(pendingItems).to.have.lengthOf(1);
-    expect(pendingItems[0].attendanceStatus).to.equal("NOT_CHECKED_IN");
-    expect(Object.prototype.hasOwnProperty.call(pendingItems[0], "attendanceAt")).to.equal(false);
+    const edgeItems = items.filter((i) => i.eventId === bru.getEnvVar("brunoHistPendingEventId"));
+    expect(edgeItems).to.have.lengthOf(1);
+    expect(edgeItems[0].attendanceStatus).to.equal("REJECTED");
+    expect(edgeItems[0].attendanceAt).to.be.a("string").and.not.be.empty;
+    expect(edgeItems[0].attendanceId).to.be.a("string").and.not.be.empty;
   });
   test("Sau PR #48 (QE-72 / BUG-06): sự kiện có cả CANCELLED và REGISTERED chỉ trả 1 dòng mới nhất (REGISTERED)", function() {
     const items = res.getBody().content;
@@ -35,5 +36,5 @@ tests {
 }
 
 docs {
-  TC-4.6-15, TC-4.6-WB-04, TC-4.6-WB-05: Xác minh LEFT JOIN status=ACCEPTED loại trừ PENDING/REJECTED và DISTINCT ON (event_id) sau PR #48 khử trùng bản ghi CANCELLED cũ.
+  TC-4.6-15 (Cập nhật Sprint 2 QE-58/QE-156): HistoryService ưu tiên ACCEPTED, nếu chưa có thì trả bản ghi PENDING/REJECTED mới nhất kèm attendanceAt và attendanceId để phục vụ nộp khiếu nại.
 }

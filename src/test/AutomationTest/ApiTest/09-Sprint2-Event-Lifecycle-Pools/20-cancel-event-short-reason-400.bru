@@ -1,0 +1,35 @@
+meta {
+  name: S2-EVT-20 (QE-32) - POST /events/{id}/cancel lý do < 10 ký tự -> 400 VALIDATION_FAILED
+  type: http
+  seq: 20
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtPoolId}}/cancel
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "reason": "Quá ngắn"
+  }
+}
+
+tests {
+  test("HTTP 400 VALIDATION_FAILED khi reason < 10 ký tự", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(res.getBody().code).to.equal("VALIDATION_FAILED");
+  });
+}
+
+docs {
+  QE-32: Lý do hủy sự kiện bắt buộc từ 10 đến 500 ký tự sau trim.
+}

@@ -1,5 +1,5 @@
 meta {
-  name: TC-REG-14 & TC-REG-04 - BVA Quota đầy: sv002 đăng ký -> 409 CAPACITY_FULL
+  name: TC-REG-14 (QE-39) - BVA Quota đầy: sv002 đăng ký -> 201 WAITING_LIST (waitOrder=1)
   type: http
   seq: 28
   tags: [
@@ -18,19 +18,18 @@ auth:bearer {
 }
 
 tests {
-  test("HTTP 409 và mã lỗi CAPACITY_FULL", function() {
-    expect(res.getStatus()).to.equal(409);
+  test("Sprint 2 QE-39: HTTP 201 Created, status = WAITING_LIST, waitOrder = 1, waitPosition = 1", function() {
+    expect(res.getStatus()).to.equal(201);
     const body = res.getBody();
     expect(body).to.be.an("object");
-    expect(body.code).to.equal("CAPACITY_FULL");
-    expect(body.message).to.be.a("string").and.not.be.empty;
-    expect(body.message).to.equal("Sự kiện đã hết suất tham gia.");
-    expect(body.traceId).to.be.a("string").and.not.be.empty;
-    expect(body.timestamp).to.be.a("string").and.not.be.empty;
-    expect(body.details).to.be.an("object");
+    expect(body.id).to.be.a("string").and.not.be.empty;
+    expect(body.status).to.equal("WAITING_LIST");
+    expect(body.waitOrder).to.equal(1);
+    expect(body.waitPosition).to.equal(1);
+    expect(body.alreadyRegistered).to.equal(false);
   });
 }
 
 docs {
-  TC-REG-14, TC-REG-04: Hết suất trả 409 CAPACITY_FULL và rollback giao dịch.
+  TC-REG-14 (Cập nhật Sprint 2 QE-39): Khi hết suất chính thức, hệ thống xếp sinh viên vào hàng chờ FIFO (201 WAITING_LIST) thay vì từ chối 409 CAPACITY_FULL, đồng thời không vượt quá registeredCount.
 }

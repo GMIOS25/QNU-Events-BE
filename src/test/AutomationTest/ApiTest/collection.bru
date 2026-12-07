@@ -21,12 +21,27 @@ script:pre-request {
   bru.setVar("laterAttOpen", iso(71.75 * 3600 * 1000));
   bru.setVar("laterAttClose", iso(75.5 * 3600 * 1000));
 
-  // Mốc sự kiện đang diễn ra (mở cả đăng ký lẫn cửa sổ Dynamic QR ngay lúc chạy)
+  // Mốc sự kiện đang diễn ra (mở cả đăng ký lẫn cửa sổ Dynamic QR/GPS/Evidence ngay lúc chạy)
   bru.setVar("activeStartAt", iso(-10 * 60 * 1000));
   bru.setVar("activeEndAt", iso(2 * 3600 * 1000));
   bru.setVar("activeRegDeadline", iso(1 * 3600 * 1000));
   bru.setVar("activeAttOpen", iso(-10 * 60 * 1000));
   bru.setVar("activeAttClose", iso(2 * 3600 * 1000));
+  bru.setVar("activeEvidenceDeadline", iso(26 * 3600 * 1000));
+
+  // Mốc sự kiện sắp diễn ra trong vòng < 12h (kiểm tra khóa hủy đăng ký CANCELLATION_CUTOFF_PASSED)
+  bru.setVar("soonStartAt", iso(2 * 3600 * 1000));
+  bru.setVar("soonEndAt", iso(4 * 3600 * 1000));
+  bru.setVar("soonRegDeadline", iso(1 * 3600 * 1000));
+  bru.setVar("soonAttOpen", iso(1.5 * 3600 * 1000));
+  bru.setVar("soonAttClose", iso(4.5 * 3600 * 1000));
+
+  // Mốc sự kiện xa > 12h (kiểm tra hủy đăng ký > 12h & tự động đôn WAITING_LIST FIFO)
+  bru.setVar("farStartAt", iso(48 * 3600 * 1000));
+  bru.setVar("farEndAt", iso(50 * 3600 * 1000));
+  bru.setVar("farRegDeadline", iso(24 * 3600 * 1000));
+  bru.setVar("farAttOpen", iso(47.5 * 3600 * 1000));
+  bru.setVar("farAttClose", iso(50.5 * 3600 * 1000));
 
   // Mốc sự kiện đang diễn ra sớm hơn 5 phút (dùng kiểm tra thứ tự startAt DESC)
   bru.setVar("activeEarlierStartAt", iso(-15 * 60 * 1000));

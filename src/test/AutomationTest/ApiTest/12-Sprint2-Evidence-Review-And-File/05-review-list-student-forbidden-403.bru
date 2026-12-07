@@ -1,0 +1,29 @@
+meta {
+  name: S2-REV-05 (QE-43) - STUDENT gọi GET /api/v1/review/evidences -> 403 FORBIDDEN
+  type: http
+  seq: 5
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/review/evidences
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+tests {
+  test("HTTP 403 FORBIDDEN", function() {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().code).to.equal("FORBIDDEN");
+  });
+}
+
+docs {
+  QE-43: Chỉ CLASS_REPRESENTATIVE được truy cập GET /api/v1/review/evidences.
+}

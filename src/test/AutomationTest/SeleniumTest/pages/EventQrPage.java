@@ -18,6 +18,8 @@ public class EventQrPage {
     private static final By QR_SVG = By.cssSelector("div.bg-white svg");
     private static final By EPOCH_BADGE = By.xpath("//span[contains(normalize-space(.), 'Epoch #')]");
     private static final By COUNTDOWN_LABEL = By.xpath("//span[contains(normalize-space(.), 'Đổi mã sau:')]");
+    private static final By QR_STATUS_ACTIVE = By.cssSelector("[data-testid='qr-status-active']");
+    private static final By QR_STATUS_STOPPED = By.cssSelector("[data-testid='qr-status-stopped']");
     private static final By REFRESH_NOW_BTN = By.xpath("//button[contains(normalize-space(.), 'Làm mới ngay')]");
     private static final By COPY_TOKEN_BTN = By.xpath("//button[contains(normalize-space(.), 'Chép mã') or contains(normalize-space(.), 'Đã chép')]");
     private static final By FALLBACK_TOKEN_TEXT = By.xpath("//div[contains(@class,'font-mono') and starts-with(normalize-space(.), 'qr1.')]");
@@ -46,6 +48,16 @@ public class EventQrPage {
     public boolean isQrSvgVisible() {
         List<WebElement> svgs = driver.findElements(QR_SVG);
         return !svgs.isEmpty() && svgs.get(0).isDisplayed();
+    }
+
+    public boolean isQrStatusActiveVisible() {
+        List<WebElement> els = driver.findElements(QR_STATUS_ACTIVE);
+        return !els.isEmpty() && els.get(0).isDisplayed();
+    }
+
+    public boolean isQrStatusStoppedVisible() {
+        List<WebElement> els = driver.findElements(QR_STATUS_STOPPED);
+        return !els.isEmpty() && els.get(0).isDisplayed();
     }
 
     public String getEpochBadgeText() {

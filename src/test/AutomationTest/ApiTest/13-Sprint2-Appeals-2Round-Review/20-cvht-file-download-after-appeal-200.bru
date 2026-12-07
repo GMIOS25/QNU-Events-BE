@@ -1,0 +1,31 @@
+meta {
+  name: S2-APP-20 (QE-24/QE-161) - CVHT phụ trách xem ảnh minh chứng sau khi có đơn khiếu nại -> 200 OK
+  type: http
+  seq: 20
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/review/evidences/{{s2EvidRejectId}}/file
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenCvht01}}
+}
+
+tests {
+  test("HTTP 200 OK image/png với Cache-Control private, no-store cho CVHT đang xử lý khiếu nại", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(String(res.getHeader("content-type") || "").toLowerCase()).to.include("image/png");
+    expect(String(res.getHeader("cache-control") || "").toLowerCase()).to.include("no-store");
+  });
+}
+
+docs {
+  QE-24 / A-EVD-01: CVHT được phép xem ảnh minh chứng của sinh viên lớp mình khi có đơn khiếu nại gán CVHT cho sự kiện đó.
+}

@@ -1,0 +1,40 @@
+meta {
+  name: S2-ATT-21 (QE-19) - Tự nộp hộ proxy cho chính mình (sv001 -> 4901040001) -> 400 VALIDATION_FAILED
+  type: http
+  seq: 21
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvidEvtId}}/attendance/proxy
+  body: multipartForm
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{freshIdemKey}}
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+body:multipart-form {
+  studentCode: 4901040001
+  file: @file(fixtures/valid-evidence.png)
+}
+
+tests {
+  test("HTTP 400 VALIDATION_FAILED với details.reason = SELF_PROXY_NOT_ALLOWED", function() {
+    expect(res.getStatus()).to.equal(400);
+    const body = res.getBody();
+    expect(body.code).to.equal("VALIDATION_FAILED");
+    expect(body.details.reason).to.equal("SELF_PROXY_NOT_ALLOWED");
+  });
+}
+
+docs {
+  QE-19: Cấm sinh viên tự điểm danh hộ cho chính mình (submittedBy == targetStudentId).
+}

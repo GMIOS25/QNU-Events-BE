@@ -1,0 +1,398 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+  <hashTree>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="06 - QNU-Events P3 3,000-Row Student Import Load Test (CSV &amp; XLSX, NFR-PERF-005)" enabled="true">
+      <stringProp name="TestPlan.comments">Mô phỏng Hồ sơ tải P3-Import theo QNU_Event_SRS.docx v1.2 §4.1 (NFR-PERF-005, NFR-QUAL-012, NFR-SEC-009, QE-85 / QE-53):
+- setUp đăng nhập SYSTEM_ADMIN (admin01) và xác minh lớp mục tiêu K49CNTT1 tồn tại.
+- Main TG thực hiện lần lượt 4 lượt tải tệp tổng hợp (mặc định 3.000 dòng, 0 PII thật, có dấu tiếng Việt NFC, MSSV/CCCD giữ số 0 đầu, 10 dòng lỗi kiểm soát gồm Formula Injection):
+  1. CSV dryRun=true (Preview)
+  2. CSV dryRun=false (Commit)
+  3. XLSX dryRun=true (Preview)
+  4. XLSX dryRun=false (Commit)
+- Xác minh HTTP 200, ImportReport khớp chính xác (totalRows, validRows, createdCount, errorCount, chặn ROW_FORMULA_INJECTION_DETECTED) và thời gian hoàn tất &lt;= 60s (chấm tại run-jmeter.ps1).
+- Dọn dẹp các tài khoản tổng hợp p3_* sau chạy được thực hiện bởi run-jmeter.ps1 qua docker compose exec psql (không nằm trong .jmx tearDown).</stringProp>
+      <boolProp name="TestPlan.functional_mode">false</boolProp>
+      <boolProp name="TestPlan.tearDown_on_shutdown">true</boolProp>
+      <boolProp name="TestPlan.serialize_threadgroups">false</boolProp>
+      <elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="User Defined Variables" enabled="true">
+        <collectionProp name="Arguments.arguments">
+          <elementProp name="HOST" elementType="Argument">
+            <stringProp name="Argument.name">HOST</stringProp>
+            <stringProp name="Argument.value">${__P(host,localhost)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="PORT" elementType="Argument">
+            <stringProp name="Argument.name">PORT</stringProp>
+            <stringProp name="Argument.value">${__P(port,8080)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="PROTOCOL" elementType="Argument">
+            <stringProp name="Argument.name">PROTOCOL</stringProp>
+            <stringProp name="Argument.value">${__P(protocol,http)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="DEMO_PASSWORD" elementType="Argument">
+            <stringProp name="Argument.name">DEMO_PASSWORD</stringProp>
+            <stringProp name="Argument.value">${__P(demoPassword,Demo@12345)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="P3_CSV_PATH" elementType="Argument">
+            <stringProp name="Argument.name">P3_CSV_PATH</stringProp>
+            <stringProp name="Argument.value">${__P(p3CsvPath,../../../../../target/jmeter/fixtures/p3-students-3000.csv)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="P3_XLSX_PATH" elementType="Argument">
+            <stringProp name="Argument.name">P3_XLSX_PATH</stringProp>
+            <stringProp name="Argument.value">${__P(p3XlsxPath,../../../../../target/jmeter/fixtures/p3-students-3000.xlsx)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="P3_EXPECTED_TOTAL" elementType="Argument">
+            <stringProp name="Argument.name">P3_EXPECTED_TOTAL</stringProp>
+            <stringProp name="Argument.value">${__P(p3ExpectedTotal,3000)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="P3_EXPECTED_VALID" elementType="Argument">
+            <stringProp name="Argument.name">P3_EXPECTED_VALID</stringProp>
+            <stringProp name="Argument.value">${__P(p3ExpectedValid,2990)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="P3_EXPECTED_ERRORS" elementType="Argument">
+            <stringProp name="Argument.name">P3_EXPECTED_ERRORS</stringProp>
+            <stringProp name="Argument.value">${__P(p3ExpectedErrors,10)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+        </collectionProp>
+      </elementProp>
+      <stringProp name="TestPlan.user_define_classpath"></stringProp>
+    </TestPlan>
+    <hashTree>
+      <ConfigTestElement guiclass="HttpDefaultsGui" testclass="ConfigTestElement" testname="HTTP Request Defaults (120s Response Timeout)" enabled="true">
+        <stringProp name="HTTPSampler.domain">${HOST}</stringProp>
+        <stringProp name="HTTPSampler.port">${PORT}</stringProp>
+        <stringProp name="HTTPSampler.protocol">${PROTOCOL}</stringProp>
+        <stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp>
+        <stringProp name="HTTPSampler.connect_timeout">10000</stringProp>
+        <stringProp name="HTTPSampler.response_timeout">120000</stringProp>
+        <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="User Defined Variables" enabled="true">
+          <collectionProp name="Arguments.arguments"/>
+        </elementProp>
+        <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+      </ConfigTestElement>
+      <hashTree/>
+      <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Default Accept Header (No Global Content-Type for Multipart Safety)" enabled="true">
+        <collectionProp name="HeaderManager.headers">
+          <elementProp name="" elementType="Header">
+            <stringProp name="Header.name">Accept</stringProp>
+            <stringProp name="Header.value">application/json</stringProp>
+          </elementProp>
+        </collectionProp>
+      </HeaderManager>
+      <hashTree/>
+
+      <!-- ================================================================== -->
+      <!-- setUp: Authenticate SYSTEM_ADMIN & Verify Target Class Exists      -->
+      <!-- ================================================================== -->
+      <SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="setUp - Đăng nhập SYSTEM_ADMIN &amp; Xác minh Danh mục Lớp" enabled="true">
+        <stringProp name="ThreadGroup.on_sample_error">stoptest</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true">
+          <stringProp name="LoopController.loops">1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+        <stringProp name="ThreadGroup.num_threads">1</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">1</stringProp>
+        <boolProp name="ThreadGroup.scheduler">false</boolProp>
+      </SetupThreadGroup>
+      <hashTree>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] POST /api/v1/auth/login (admin01)" enabled="true">
+          <stringProp name="HTTPSampler.path">/api/v1/auth/login</stringProp>
+          <stringProp name="HTTPSampler.method">POST</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+            <collectionProp name="Arguments.arguments">
+              <elementProp name="" elementType="HTTPArgument">
+                <boolProp name="HTTPArgument.always_encode">false</boolProp>
+                <stringProp name="Argument.value">{"loginId":"admin01","password":"${DEMO_PASSWORD}"}</stringProp>
+                <stringProp name="Argument.metadata">=</stringProp>
+              </elementProp>
+            </collectionProp>
+          </elementProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="JSON Content-Type" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">Content-Type</stringProp>
+                <stringProp name="Header.value">application/json; charset=UTF-8</stringProp>
+              </elementProp>
+            </collectionProp>
+          </HeaderManager>
+          <hashTree/>
+          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert HTTP 200" enabled="true">
+            <collectionProp name="Asserion.test_strings">
+              <stringProp name="49586">200</stringProp>
+            </collectionProp>
+            <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+            <boolProp name="Assertion.assume_success">false</boolProp>
+            <intProp name="Assertion.test_type">8</intProp>
+          </ResponseAssertion>
+          <hashTree/>
+          <JSONPostProcessor guiclass="JSONPostProcessorGui" testclass="JSONPostProcessor" testname="Extract adminToken" enabled="true">
+            <stringProp name="JSONPostProcessor.referenceNames">adminToken</stringProp>
+            <stringProp name="JSONPostProcessor.jsonPathExprs">$.accessToken</stringProp>
+            <stringProp name="JSONPostProcessor.match_numbers">1</stringProp>
+          </JSONPostProcessor>
+          <hashTree/>
+          <JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="Publish p3_admin_token" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">props.put("p3_admin_token", vars.get("adminToken"))</stringProp>
+          </JSR223PostProcessor>
+          <hashTree/>
+        </hashTree>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] GET /api/v1/classes (Verify K49CNTT1 Exists)" enabled="true">
+          <stringProp name="HTTPSampler.path">/api/v1/classes</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Admin Bearer Header" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">Authorization</stringProp>
+                <stringProp name="Header.value">Bearer ${adminToken}</stringProp>
+              </elementProp>
+            </collectionProp>
+          </HeaderManager>
+          <hashTree/>
+          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert K49CNTT1 Exists" enabled="true">
+            <collectionProp name="Asserion.test_strings">
+              <stringProp name="1">K49CNTT1</stringProp>
+            </collectionProp>
+            <stringProp name="Assertion.test_field">Assertion.response_data</stringProp>
+            <boolProp name="Assertion.assume_success">false</boolProp>
+            <intProp name="Assertion.test_type">2</intProp>
+          </ResponseAssertion>
+          <hashTree/>
+        </hashTree>
+      </hashTree>
+
+      <!-- ================================================================== -->
+      <!-- Main Thread Group: P3 CSV & XLSX Import Benchmark (dryRun & commit)-->
+      <!-- ================================================================== -->
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="TG - P3 Student Import Benchmark (CSV &amp; XLSX, ${P3_EXPECTED_TOTAL} Rows)" enabled="true">
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true">
+          <stringProp name="LoopController.loops">1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+        <stringProp name="ThreadGroup.num_threads">1</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">1</stringProp>
+        <boolProp name="ThreadGroup.scheduler">false</boolProp>
+      </ThreadGroup>
+      <hashTree>
+        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Admin Bearer Header" enabled="true">
+          <collectionProp name="HeaderManager.headers">
+            <elementProp name="" elementType="Header">
+              <stringProp name="Header.name">Authorization</stringProp>
+              <stringProp name="Header.value">Bearer ${__P(p3_admin_token)}</stringProp>
+            </elementProp>
+          </collectionProp>
+        </HeaderManager>
+        <hashTree/>
+
+        <!-- P3-01: CSV Preview (dryRun=true) -->
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P3-01 - POST /api/v1/admin/imports/students (CSV dryRun=true)" enabled="true">
+          <elementProp name="HTTPsampler.Files" elementType="HTTPFileArgs">
+            <collectionProp name="HTTPFileArgs.files">
+              <elementProp name="${P3_CSV_PATH}" elementType="HTTPFileArg">
+                <stringProp name="File.path">${P3_CSV_PATH}</stringProp>
+                <stringProp name="File.paramname">file</stringProp>
+                <stringProp name="File.mimetype">text/csv</stringProp>
+              </elementProp>
+            </collectionProp>
+          </elementProp>
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="User Defined Variables" enabled="true">
+            <collectionProp name="Arguments.arguments"/>
+          </elementProp>
+          <stringProp name="HTTPSampler.path">/api/v1/admin/imports/students?dryRun=true&amp;importMode=UPSERT</stringProp>
+          <stringProp name="HTTPSampler.method">POST</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.DO_MULTIPART_POST">true</boolProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Assert CSV dryRun=true ImportReport &amp; Formula Injection Blocked" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import groovy.json.JsonSlurper
+
+def code = prev.getResponseCode()
+def body = prev.getResponseDataAsString()
+if (code != "200") {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected HTTP 200 on CSV dryRun=true, got " + code + " body=" + body)
+    return
+}
+def json = new JsonSlurper().parseText(body)
+int expTotal = Integer.parseInt(vars.get("P3_EXPECTED_TOTAL"))
+int expValid = Integer.parseInt(vars.get("P3_EXPECTED_VALID"))
+int expErr = Integer.parseInt(vars.get("P3_EXPECTED_ERRORS"))
+def s = json.summary
+if (json.dryRun != true || s.totalRows != expTotal || s.validRows != expValid || s.errorCount != expErr) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("CSV dryRun=true mismatch: expected total=" + expTotal + ", valid=" + expValid + ", err=" + expErr + "; got summary=" + s)
+    return
+}
+boolean hasFormulaBlock = json.errors.any { it.errorCode == "ROW_FORMULA_INJECTION_DETECTED" }
+if (!hasFormulaBlock) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected ROW_FORMULA_INJECTION_DETECTED in CSV errors!")
+}</stringProp>
+          </JSR223Assertion>
+          <hashTree/>
+        </hashTree>
+
+        <!-- P3-02: CSV Commit (dryRun=false) -->
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P3-02 - POST /api/v1/admin/imports/students (CSV dryRun=false)" enabled="true">
+          <elementProp name="HTTPsampler.Files" elementType="HTTPFileArgs">
+            <collectionProp name="HTTPFileArgs.files">
+              <elementProp name="${P3_CSV_PATH}" elementType="HTTPFileArg">
+                <stringProp name="File.path">${P3_CSV_PATH}</stringProp>
+                <stringProp name="File.paramname">file</stringProp>
+                <stringProp name="File.mimetype">text/csv</stringProp>
+              </elementProp>
+            </collectionProp>
+          </elementProp>
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="User Defined Variables" enabled="true">
+            <collectionProp name="Arguments.arguments"/>
+          </elementProp>
+          <stringProp name="HTTPSampler.path">/api/v1/admin/imports/students?dryRun=false&amp;importMode=UPSERT</stringProp>
+          <stringProp name="HTTPSampler.method">POST</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.DO_MULTIPART_POST">true</boolProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Assert CSV dryRun=false ImportReport Counts" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import groovy.json.JsonSlurper
+
+def code = prev.getResponseCode()
+def body = prev.getResponseDataAsString()
+if (code != "200") {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected HTTP 200 on CSV dryRun=false, got " + code + " body=" + body)
+    return
+}
+def json = new JsonSlurper().parseText(body)
+int expTotal = Integer.parseInt(vars.get("P3_EXPECTED_TOTAL"))
+int expValid = Integer.parseInt(vars.get("P3_EXPECTED_VALID"))
+int expErr = Integer.parseInt(vars.get("P3_EXPECTED_ERRORS"))
+def s = json.summary
+if (json.dryRun != false || s.totalRows != expTotal || s.validRows != expValid || s.errorCount != expErr) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("CSV dryRun=false mismatch: expected total=" + expTotal + ", valid=" + expValid + ", err=" + expErr + "; got summary=" + s)
+}</stringProp>
+          </JSR223Assertion>
+          <hashTree/>
+        </hashTree>
+
+        <!-- P3-03: XLSX Preview (dryRun=true) -->
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P3-03 - POST /api/v1/admin/imports/students (XLSX dryRun=true)" enabled="true">
+          <elementProp name="HTTPsampler.Files" elementType="HTTPFileArgs">
+            <collectionProp name="HTTPFileArgs.files">
+              <elementProp name="${P3_XLSX_PATH}" elementType="HTTPFileArg">
+                <stringProp name="File.path">${P3_XLSX_PATH}</stringProp>
+                <stringProp name="File.paramname">file</stringProp>
+                <stringProp name="File.mimetype">application/vnd.openxmlformats-officedocument.spreadsheetml.sheet</stringProp>
+              </elementProp>
+            </collectionProp>
+          </elementProp>
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="User Defined Variables" enabled="true">
+            <collectionProp name="Arguments.arguments"/>
+          </elementProp>
+          <stringProp name="HTTPSampler.path">/api/v1/admin/imports/students?dryRun=true&amp;importMode=UPSERT</stringProp>
+          <stringProp name="HTTPSampler.method">POST</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.DO_MULTIPART_POST">true</boolProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Assert XLSX dryRun=true ImportReport &amp; Formula Injection Blocked" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import groovy.json.JsonSlurper
+
+def code = prev.getResponseCode()
+def body = prev.getResponseDataAsString()
+if (code != "200") {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected HTTP 200 on XLSX dryRun=true, got " + code + " body=" + body)
+    return
+}
+def json = new JsonSlurper().parseText(body)
+int expTotal = Integer.parseInt(vars.get("P3_EXPECTED_TOTAL"))
+int expValid = Integer.parseInt(vars.get("P3_EXPECTED_VALID"))
+int expErr = Integer.parseInt(vars.get("P3_EXPECTED_ERRORS"))
+def s = json.summary
+if (json.dryRun != true || s.totalRows != expTotal || s.validRows != expValid || s.errorCount != expErr) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("XLSX dryRun=true mismatch: expected total=" + expTotal + ", valid=" + expValid + ", err=" + expErr + "; got summary=" + s)
+    return
+}
+boolean hasFormulaBlock = json.errors.any { it.errorCode == "ROW_FORMULA_INJECTION_DETECTED" }
+if (!hasFormulaBlock) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected ROW_FORMULA_INJECTION_DETECTED in XLSX errors!")
+}</stringProp>
+          </JSR223Assertion>
+          <hashTree/>
+        </hashTree>
+
+        <!-- P3-04: XLSX Commit (dryRun=false) -->
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P3-04 - POST /api/v1/admin/imports/students (XLSX dryRun=false)" enabled="true">
+          <elementProp name="HTTPsampler.Files" elementType="HTTPFileArgs">
+            <collectionProp name="HTTPFileArgs.files">
+              <elementProp name="${P3_XLSX_PATH}" elementType="HTTPFileArg">
+                <stringProp name="File.path">${P3_XLSX_PATH}</stringProp>
+                <stringProp name="File.paramname">file</stringProp>
+                <stringProp name="File.mimetype">application/vnd.openxmlformats-officedocument.spreadsheetml.sheet</stringProp>
+              </elementProp>
+            </collectionProp>
+          </elementProp>
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="User Defined Variables" enabled="true">
+            <collectionProp name="Arguments.arguments"/>
+          </elementProp>
+          <stringProp name="HTTPSampler.path">/api/v1/admin/imports/students?dryRun=false&amp;importMode=UPSERT</stringProp>
+          <stringProp name="HTTPSampler.method">POST</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.DO_MULTIPART_POST">true</boolProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Assert XLSX dryRun=false ImportReport Counts" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import groovy.json.JsonSlurper
+
+def code = prev.getResponseCode()
+def body = prev.getResponseDataAsString()
+if (code != "200") {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected HTTP 200 on XLSX dryRun=false, got " + code + " body=" + body)
+    return
+}
+def json = new JsonSlurper().parseText(body)
+int expTotal = Integer.parseInt(vars.get("P3_EXPECTED_TOTAL"))
+int expValid = Integer.parseInt(vars.get("P3_EXPECTED_VALID"))
+int expErr = Integer.parseInt(vars.get("P3_EXPECTED_ERRORS"))
+def s = json.summary
+if (json.dryRun != false || s.totalRows != expTotal || s.validRows != expValid || s.errorCount != expErr) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("XLSX dryRun=false mismatch: expected total=" + expTotal + ", valid=" + expValid + ", err=" + expErr + "; got summary=" + s)
+}</stringProp>
+          </JSR223Assertion>
+          <hashTree/>
+        </hashTree>
+      </hashTree>
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>

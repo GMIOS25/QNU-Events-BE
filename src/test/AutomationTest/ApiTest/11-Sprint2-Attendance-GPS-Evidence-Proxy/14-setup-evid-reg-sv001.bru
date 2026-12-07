@@ -1,0 +1,28 @@
+meta {
+  name: S2-ATT-14 - sv001 đăng ký sự kiện Evidence & Proxy -> 201
+  type: http
+  seq: 14
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvidEvtId}}/registrations
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+tests {
+  test("HTTP 201 REGISTERED", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+}
+
+docs {
+  sv001 đăng ký sự kiện s2EvidEvtId.
+}

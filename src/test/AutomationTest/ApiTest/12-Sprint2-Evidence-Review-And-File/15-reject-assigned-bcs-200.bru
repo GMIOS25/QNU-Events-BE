@@ -1,0 +1,40 @@
+meta {
+  name: S2-REV-15 (QE-43) - BCS từ chối minh chứng proxy hợp lệ -> 200 REJECTED (gán mốc T0)
+  type: http
+  seq: 15
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/review/evidences/{{s2EvidRejectId}}/reject
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenBcsDual}}
+}
+
+body:json {
+  {
+    "reason": "Ảnh minh chứng bị mờ, chưa rõ mặt sinh viên tham dự."
+  }
+}
+
+tests {
+  test("HTTP 200 OK, status = REJECTED, có reviewedAt & rejectionReason", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.id).to.equal(bru.getVar("s2EvidRejectId"));
+    expect(body.status).to.equal("REJECTED");
+    expect(body.rejectionReason).to.equal("Ảnh minh chứng bị mờ, chưa rõ mặt sinh viên tham dự.");
+    expect(body.reviewedAt).to.be.a("string").and.not.be.empty;
+  });
+}
+
+docs {
+  QE-43: Từ chối minh chứng proxy của sv002 và thiết lập reviewed_at làm mốc T0 cho Appeal EVIDENCE_REJECTED.
+}

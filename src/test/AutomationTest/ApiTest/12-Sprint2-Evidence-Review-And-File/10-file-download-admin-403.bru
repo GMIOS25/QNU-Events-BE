@@ -1,0 +1,29 @@
+meta {
+  name: S2-REV-10 (QE-24/QE-161) - SYSTEM_ADMIN gọi GET /review/evidences/{id}/file -> 403 FORBIDDEN
+  type: http
+  seq: 10
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/review/evidences/{{s2EvidApproveId}}/file
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+tests {
+  test("HTTP 403 FORBIDDEN cho SYSTEM_ADMIN", function() {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().code).to.equal("FORBIDDEN");
+  });
+}
+
+docs {
+  QE-24: SYSTEM_ADMIN không được phép xem ảnh minh chứng nghiệp vụ (403 FORBIDDEN).
+}

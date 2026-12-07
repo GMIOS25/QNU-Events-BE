@@ -1,5 +1,5 @@
 meta {
-  name: TC-QR-13 - QR_MALFORMED (dấu chấm cuối ("qr1.uuid.100.")) -> 422 & attemptCount=3
+  name: TC-QR-13 - QR_MALFORMED (dấu chấm thừa ở cuối "qr1.uuid.100.sig.") -> 422 & attemptCount=3
   type: http
   seq: 62
   tags: [
@@ -23,7 +23,7 @@ auth:bearer {
 
 body:json {
   {
-    "token": "qr1.{{evtQrMalA}}.100."
+    "token": "qr1.{{evtQrMalA}}.100.sig."
   }
 }
 

@@ -1,0 +1,31 @@
+meta {
+  name: S2-REV-07 (QE-24/QE-161) - BCS được phân công xem ảnh GET /review/evidences/{id}/file -> 200
+  type: http
+  seq: 7
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/review/evidences/{{s2EvidApproveId}}/file
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenBcsDual}}
+}
+
+tests {
+  test("HTTP 200 OK kèm header bảo mật no-store & nosniff", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(String(res.getHeader("cache-control") || "").toLowerCase()).to.include("no-store");
+    expect(String(res.getHeader("x-content-type-options") || "").toLowerCase()).to.equal("nosniff");
+  });
+}
+
+docs {
+  QE-24 / QE-161: BCS lớp K49CNTT1 xem ảnh minh chứng sinh viên lớp mình (ghi audit EVIDENCE_FILE_VIEWED).
+}

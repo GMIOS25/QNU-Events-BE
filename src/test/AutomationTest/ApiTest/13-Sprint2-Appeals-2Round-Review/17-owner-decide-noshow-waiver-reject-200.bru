@@ -1,0 +1,38 @@
+meta {
+  name: S2-APP-17 (QE-60) - Owner từ chối NO_SHOW_WAIVER -> 200 REJECTED (canEscalate=false)
+  type: http
+  seq: 17
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/owner/appeals/{{s2AppealWaiverId}}/decide
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "decision": "REJECTED",
+    "note": "Chưa cung cấp giấy xác nhận y tế hợp lệ."
+  }
+}
+
+tests {
+  test("HTTP 200 OK status=REJECTED và canEscalate=false", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("REJECTED");
+    expect(res.getBody().canEscalate).to.equal(false);
+  });
+}
+
+docs {
+  QE-60: Quyết định NO_SHOW_WAIVER là quyết định cuối (không cho phúc khảo vòng 2).
+}

@@ -1,0 +1,37 @@
+meta {
+  name: S2-ATT-17 (QE-42) - Nộp tệp văn bản sai magic bytes JPEG/PNG -> 422 INVALID_EVIDENCE_FILE
+  type: http
+  seq: 17
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvidEvtId}}/attendance/evidence
+  body: multipartForm
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{freshIdemKey}}
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+body:multipart-form {
+  file: @file(fixtures/invalid-evidence.txt)
+}
+
+tests {
+  test("HTTP 422 INVALID_EVIDENCE_FILE khi sai magic bytes", function() {
+    expect(res.getStatus()).to.equal(422);
+    expect(res.getBody().code).to.equal("INVALID_EVIDENCE_FILE");
+  });
+}
+
+docs {
+  QE-42: Kiểm tra magic bytes JPEG/PNG từ chối tệp văn bản với 422 INVALID_EVIDENCE_FILE (không trừ 3 lượt tự động).
+}

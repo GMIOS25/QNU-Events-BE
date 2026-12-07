@@ -1,0 +1,33 @@
+meta {
+  name: S2-IMP-17 (QE-62) - EVENT_OWNER gọi POST /admin/imports/students -> 403 FORBIDDEN
+  type: http
+  seq: 27
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/admin/imports/students?dryRun=true
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:multipart-form {
+  file: @file(fixtures/bruno-students-valid.csv)
+}
+
+tests {
+  test("HTTP 403 FORBIDDEN cho vai trò ngoài SYSTEM_ADMIN", function() {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().code).to.equal("FORBIDDEN");
+  });
+}
+
+docs {
+  QE-62: Chỉ SYSTEM_ADMIN được phép gọi các endpoint import danh mục và sinh viên.
+}

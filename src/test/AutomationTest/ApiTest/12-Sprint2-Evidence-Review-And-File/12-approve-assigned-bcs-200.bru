@@ -1,0 +1,39 @@
+meta {
+  name: S2-REV-12 (QE-43) - BCS lớp K49CNTT1 duyệt POST /review/evidences/{id}/approve -> 200 ACCEPTED
+  type: http
+  seq: 12
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/review/evidences/{{s2EvidApproveId}}/approve
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenBcsDual}}
+}
+
+body:json {
+  {
+    "note": "Ảnh minh chứng rõ nét, đúng địa điểm sự kiện."
+  }
+}
+
+tests {
+  test("HTTP 200 OK, status = ACCEPTED và có reviewedAt", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.id).to.equal(bru.getVar("s2EvidApproveId"));
+    expect(body.status).to.equal("ACCEPTED");
+    expect(body.reviewedAt).to.be.a("string").and.not.be.empty;
+  });
+}
+
+docs {
+  QE-43: BCS duyệt minh chứng thành công -> attendances.status = ACCEPTED.
+}

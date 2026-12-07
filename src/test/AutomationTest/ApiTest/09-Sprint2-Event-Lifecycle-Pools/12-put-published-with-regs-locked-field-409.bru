@@ -1,0 +1,58 @@
+meta {
+  name: S2-EVT-12 (QE-102) - PUT sự kiện PUBLISHED đã có đăng ký đổi trường bị khóa location -> 409
+  type: http
+  seq: 12
+  tags: [
+    sprint2
+  ]
+}
+
+put {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtPoolId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "title": "[BRU-{{runSuffix}}] Sự kiện Pools & Metadata Sprint 2",
+    "description": "Kiểm thử event_pools, metadata mở rộng và vòng đời QE-12/QE-32/QE-102.",
+    "location": "Địa điểm bị khóa không được sửa",
+    "startAt": "{{s2PoolStartAt}}",
+    "endAt": "{{s2PoolEndAt}}",
+    "registrationDeadline": "{{s2PoolRegDeadline}}",
+    "attendanceOpenAt": "{{s2PoolAttOpen}}",
+    "attendanceCloseAt": "{{s2PoolAttClose}}",
+    "attendanceMethod": "DYNAMIC_QR",
+    "quotaTotal": 2,
+    "audienceClassIds": [
+      "{{classK49Cntt1}}",
+      "{{classK49Cntt2}}"
+    ],
+    "activityType": "SCIENCE_SEMINAR",
+    "activityPoints": 5,
+    "version": {{s2EvtPoolVer}},
+    "bannerUrl": "https://events.qnu.edu.vn/banners/bruno-test.png",
+    "organizerUnit": "Khoa Công nghệ Thông tin",
+    "participationConditions": "Sinh viên K49 ngành CNTT",
+    "participationFee": "Miễn phí",
+    "allowOfflineSync": true
+  }
+}
+
+tests {
+  test("HTTP 409 VERSION_CONFLICT kèm details.fields liệt kê location", function() {
+    expect(res.getStatus()).to.equal(409);
+    const body = res.getBody();
+    expect(body.code).to.equal("VERSION_CONFLICT");
+    expect(body.details.fields).to.be.an("array").and.include("location");
+  });
+}
+
+docs {
+  QE-102: Sự kiện PUBLISHED đã có registration không cho phép sửa location -> 409 VERSION_CONFLICT.
+}

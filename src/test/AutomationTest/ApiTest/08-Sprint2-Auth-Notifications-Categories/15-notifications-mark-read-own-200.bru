@@ -1,0 +1,32 @@
+meta {
+  name: S2-NOTIF-03 - PATCH /api/v1/me/notifications/{id}/read đánh dấu đã đọc -> 200
+  type: http
+  seq: 15
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/me/notifications/{{brunoNotifId1}}/read
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenNotifSv}}
+}
+
+tests {
+  test("HTTP 200 OK cập nhật readAt khác null", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.id).to.equal(bru.getEnvVar("brunoNotifId1"));
+    expect(body.readAt).to.be.a("string").and.not.be.empty;
+  });
+}
+
+docs {
+  QE-101: Đánh dấu đã đọc 1 thông báo thuộc chính mình.
+}

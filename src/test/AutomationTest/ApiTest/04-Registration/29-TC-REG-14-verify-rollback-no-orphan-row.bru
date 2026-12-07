@@ -1,5 +1,5 @@
 meta {
-  name: TC-REG-14 - Xác minh rollback: sv002 không còn dòng mồ côi trong registrations
+  name: TC-REG-14 (QE-39) - Xác minh GET /registrations/me của sv002 là WAITING_LIST
   type: http
   seq: 29
   tags: [
@@ -18,18 +18,16 @@ auth:bearer {
 }
 
 tests {
-  test("HTTP 404 và mã lỗi NOT_FOUND", function() {
-    expect(res.getStatus()).to.equal(404);
+  test("Sprint 2 QE-39: HTTP 200 OK với status = WAITING_LIST, waitOrder = 1, waitPosition = 1", function() {
+    expect(res.getStatus()).to.equal(200);
     const body = res.getBody();
     expect(body).to.be.an("object");
-    expect(body.code).to.equal("NOT_FOUND");
-    expect(body.message).to.be.a("string").and.not.be.empty;
-    expect(body.traceId).to.be.a("string").and.not.be.empty;
-    expect(body.timestamp).to.be.a("string").and.not.be.empty;
-    expect(body.details).to.be.an("object");
+    expect(body.status).to.equal("WAITING_LIST");
+    expect(body.waitOrder).to.equal(1);
+    expect(body.waitPosition).to.equal(1);
   });
 }
 
 docs {
-  TC-REG-14, TC-REG-WB-07: GET /me của sv002 trả 404 chứng minh rollback đã xóa sạch dòng INSERT tạm.
+  TC-REG-14 (Cập nhật Sprint 2 QE-39): GET /registrations/me của sv002 phản ánh đúng trạng thái WAITING_LIST và thứ tự hàng chờ FIFO.
 }

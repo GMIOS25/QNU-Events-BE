@@ -1,0 +1,29 @@
+meta {
+  name: S2-REG-09 (QE-40) - Xác minh sv002 đã tự động lên REGISTERED (FIFO auto-promote) -> 200
+  type: http
+  seq: 9
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/events/{{s2RegFarId}}/registrations/me
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv002}}
+}
+
+tests {
+  test("HTTP 200 OK với status = REGISTERED (đã đôn từ WAITING_LIST)", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("REGISTERED");
+  });
+}
+
+docs {
+  QE-40: Xác minh ứng viên FIFO đầu tiên (sv002) đã được đôn lên REGISTERED.
+}

@@ -1,0 +1,30 @@
+meta {
+  name: S2-NOTIF-04 - PATCH /me/notifications/{otherId}/read chống IDOR -> 404 NOT_FOUND
+  type: http
+  seq: 16
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/me/notifications/{{brunoNotifOtherId}}/read
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenNotifSv}}
+}
+
+tests {
+  test("HTTP 404 NOT_FOUND khi đánh dấu thông báo của người dùng khác (chống IDOR)", function() {
+    expect(res.getStatus()).to.equal(404);
+    expect(res.getBody().code).to.equal("NOT_FOUND");
+  });
+}
+
+docs {
+  QE-101: Anti-IDOR trả 404 NOT_FOUND khi truy cập thông báo của người khác.
+}

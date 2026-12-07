@@ -1,0 +1,38 @@
+meta {
+  name: S2-APP-14 (QE-60) - Owner chấp thuận đơn Vòng 2 POST /owner/appeals/{id}/decide -> 200 ACCEPTED
+  type: http
+  seq: 14
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/owner/appeals/{{s2AppealR2Id}}/decide
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "decision": "ACCEPTED",
+    "note": "Đã xác nhận sinh viên có mặt trên danh sách ký tên hội trường."
+  }
+}
+
+tests {
+  test("HTTP 200 OK status=ACCEPTED, decidedRole=EVENT_OWNER", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("ACCEPTED");
+    expect(res.getBody().decidedRole).to.equal("EVENT_OWNER");
+  });
+}
+
+docs {
+  QE-60: Quyết định cuối Vòng 2 của EVENT_OWNER cập nhật điểm danh ACCEPTED trong 1 giao dịch.
+}

@@ -1,0 +1,29 @@
+meta {
+  name: S2-EVT-05 (QE-102) - STUDENT gọi DELETE /api/v1/events/{id} -> 403 FORBIDDEN
+  type: http
+  seq: 5
+  tags: [
+    sprint2
+  ]
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtDelId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+tests {
+  test("HTTP 403 FORBIDDEN cho vai trò STUDENT", function() {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().code).to.equal("FORBIDDEN");
+  });
+}
+
+docs {
+  QE-102: Chỉ EVENT_OWNER mới được gọi DELETE /api/v1/events/{id}.
+}

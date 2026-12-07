@@ -22,7 +22,7 @@ tests {
     expect(res.getStatus()).to.equal(200);
     const body = res.getBody();
     expect(body).to.be.an("array");
-    expect(body.some(c => c.id === bru.getVar("classK49Cntt1"))).to.equal(true);
+    expect(body.some(c => c.id === bru.getEnvVar("classK49Cntt1"))).to.equal(true);
   });
 }
 

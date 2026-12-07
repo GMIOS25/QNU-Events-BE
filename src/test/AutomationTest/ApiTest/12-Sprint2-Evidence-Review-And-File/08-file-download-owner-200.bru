@@ -1,0 +1,29 @@
+meta {
+  name: S2-REV-08 (QE-24/QE-161) - EVENT_OWNER chủ sự kiện xem ảnh GET /review/evidences/{id}/file -> 200
+  type: http
+  seq: 8
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/review/evidences/{{s2EvidApproveId}}/file
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+tests {
+  test("HTTP 200 OK cho chủ sự kiện", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(String(res.getHeader("content-type") || "").toLowerCase()).to.include("image/jpeg");
+  });
+}
+
+docs {
+  QE-24: Chủ sự kiện xem được ảnh minh chứng của sự kiện mình sở hữu.
+}

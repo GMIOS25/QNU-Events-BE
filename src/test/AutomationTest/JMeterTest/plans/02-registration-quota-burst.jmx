@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
   <hashTree>
-    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="02 - QNU-Events Registration Quota Burst &amp; Race Condition Test" enabled="true">
-      <stringProp name="TestPlan.comments">Kiểm thử đột biến tranh suất đăng ký (TC-REG-20 / NFR-QUAL-001): N sinh viên (mặc định 30) đồng loạt gửi POST /registrations tại cùng thời điểm qua Synchronizing Timer tranh quotaTotal (mặc định 5). Xác minh 0 lỗi 5xx và registeredCount == quotaTotal (0 overbooking).</stringProp>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="02 - QNU-Events Registration Quota Burst &amp; Waitlist FIFO Test (Sprint 2 QE-39)" enabled="true">
+      <stringProp name="TestPlan.comments">Kiểm thử đột biến tranh suất đăng ký Sprint 2 (QE-39 / NFR-QUAL-001): N sinh viên (mặc định 30) đồng loạt gửi POST /registrations tại cùng thời điểm qua Synchronizing Timer tranh quotaTotal (mặc định 5) có cấu hình event_pools (ALL). Xác minh 0 lỗi 5xx, đúng quotaTotal lượt 201 REGISTERED, còn lại 201 WAITING_LIST với waitOrder FIFO duy nhất, 0 overbooking (registeredCount == quotaTotal và pool.used == registeredCount).</stringProp>
       <boolProp name="TestPlan.functional_mode">false</boolProp>
       <boolProp name="TestPlan.tearDown_on_shutdown">true</boolProp>
       <boolProp name="TestPlan.serialize_threadgroups">false</boolProp>
@@ -36,11 +36,6 @@
           <elementProp name="BURST_USERS" elementType="Argument">
             <stringProp name="Argument.name">BURST_USERS</stringProp>
             <stringProp name="Argument.value">${__P(burstUsers,30)}</stringProp>
-            <stringProp name="Argument.metadata">=</stringProp>
-          </elementProp>
-          <elementProp name="CLASS_K49CNTT1" elementType="Argument">
-            <stringProp name="Argument.name">CLASS_K49CNTT1</stringProp>
-            <stringProp name="Argument.value">00000000-0000-0000-0000-000000000001</stringProp>
             <stringProp name="Argument.metadata">=</stringProp>
           </elementProp>
           <elementProp name="DATA_DIR" elementType="Argument">
@@ -80,8 +75,8 @@
       </HeaderManager>
       <hashTree/>
 
-      <!-- setUp: Create & publish limited-quota event -->
-      <SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="setUp - Tạo Sự kiện Quota giới hạn (${QUOTA_TOTAL} suất)" enabled="true">
+      <!-- setUp: Init counters + Fetch all classes + Create & publish pooled event -->
+      <SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="setUp - Tạo Sự kiện Pool Quota (${QUOTA_TOTAL} suất)" enabled="true">
         <stringProp name="ThreadGroup.on_sample_error">stoptest</stringProp>
         <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true">
           <stringProp name="LoopController.loops">1</stringProp>
@@ -92,11 +87,13 @@
         <boolProp name="ThreadGroup.scheduler">false</boolProp>
       </SetupThreadGroup>
       <hashTree>
-        <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="Compute Timestamps" enabled="true">
+        <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="Compute Timestamps &amp; Init Invariant Counters" enabled="true">
           <stringProp name="scriptLanguage">groovy</stringProp>
           <stringProp name="cacheKey">true</stringProp>
           <stringProp name="script">import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 def now = Instant.now().truncatedTo(ChronoUnit.SECONDS)
 vars.put("startAt", now.plus(1, ChronoUnit.DAYS).toString())
@@ -104,10 +101,14 @@ vars.put("endAt", now.plus(1, ChronoUnit.DAYS).plus(3, ChronoUnit.HOURS).toStrin
 vars.put("regDeadline", now.plus(1, ChronoUnit.DAYS).minus(30, ChronoUnit.MINUTES).toString())
 vars.put("attOpen", now.plus(1, ChronoUnit.DAYS).minus(15, ChronoUnit.MINUTES).toString())
 vars.put("attClose", now.plus(1, ChronoUnit.DAYS).plus(3, ChronoUnit.HOURS).toString())
-vars.put("burstTitle", "[JMETER-BURST] Tranh suất Quota " + System.currentTimeMillis())</stringProp>
+vars.put("burstTitle", "[JMETER-BURST] Tranh suất Pool &amp; Waitlist " + System.currentTimeMillis())
+
+props.put("burst_reg_counter", new AtomicInteger(0))
+props.put("burst_wl_counter", new AtomicInteger(0))
+props.put("burst_wait_orders", ConcurrentHashMap.newKeySet())</stringProp>
         </JSR223PreProcessor>
         <hashTree/>
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] Login owner01" enabled="true">
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] POST /api/v1/auth/login (owner01)" enabled="true">
           <stringProp name="HTTPSampler.path">/api/v1/auth/login</stringProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
@@ -136,7 +137,37 @@ vars.put("burstTitle", "[JMETER-BURST] Tranh suất Quota " + System.currentTime
           </JSR223PostProcessor>
           <hashTree/>
         </hashTree>
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] Create Quota Burst Event" enabled="true">
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] GET /api/v1/classes (Resolve All Audience Classes)" enabled="true">
+          <stringProp name="HTTPSampler.path">/api/v1/classes</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Owner Bearer Header" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">Authorization</stringProp>
+                <stringProp name="Header.value">Bearer ${ownerToken}</stringProp>
+              </elementProp>
+            </collectionProp>
+          </HeaderManager>
+          <hashTree/>
+          <JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="Build allClassIdsJson" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import groovy.json.JsonSlurper
+import groovy.json.JsonOutput
+
+def classes = new JsonSlurper().parseText(prev.getResponseDataAsString())
+def ids = classes.collect { it.id }.findAll { it != null }
+if (ids.isEmpty()) {
+    ids = ["00000000-0000-0000-0000-000000000001"]
+}
+vars.put("allClassIdsJson", JsonOutput.toJson(ids))</stringProp>
+          </JSR223PostProcessor>
+          <hashTree/>
+        </hashTree>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] POST /api/v1/events (Create Pooled Quota Burst Event)" enabled="true">
           <stringProp name="HTTPSampler.path">/api/v1/events</stringProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
@@ -147,7 +178,7 @@ vars.put("burstTitle", "[JMETER-BURST] Tranh suất Quota " + System.currentTime
                 <boolProp name="HTTPArgument.always_encode">false</boolProp>
                 <stringProp name="Argument.value">{
   "title": "${burstTitle}",
-  "description": "Sự kiện kiểm thử tranh suất đồng thời JMeter",
+  "description": "Sự kiện kiểm thử tranh suất pool &amp; hàng chờ FIFO JMeter Sprint 2",
   "location": "Hội trường B - ĐH Quy Nhơn",
   "startAt": "${startAt}",
   "endAt": "${endAt}",
@@ -156,9 +187,19 @@ vars.put("burstTitle", "[JMETER-BURST] Tranh suất Quota " + System.currentTime
   "attendanceCloseAt": "${attClose}",
   "attendanceMethod": "DYNAMIC_QR",
   "quotaTotal": ${QUOTA_TOTAL},
-  "audienceClassIds": ["${CLASS_K49CNTT1}"],
+  "audienceClassIds": ${allClassIdsJson},
   "activityType": "Hội thảo khoa học",
-  "activityPoints": 5
+  "activityPoints": 5,
+  "pools": [
+    {
+      "scopeType": "ALL",
+      "scopeRef": "ALL",
+      "capacity": ${QUOTA_TOTAL},
+      "priority": 1,
+      "allowOverflow": false,
+      "isMandatory": false
+    }
+  ]
 }</stringProp>
                 <stringProp name="Argument.metadata">=</stringProp>
               </elementProp>
@@ -188,7 +229,7 @@ vars.put("burstTitle", "[JMETER-BURST] Tranh suất Quota " + System.currentTime
           </JSR223PostProcessor>
           <hashTree/>
         </hashTree>
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] Preview Event" enabled="true">
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] GET /api/v1/events/{id}/preview" enabled="true">
           <stringProp name="HTTPSampler.path">/api/v1/events/${burstEventId}/preview</stringProp>
           <stringProp name="HTTPSampler.method">GET</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
@@ -210,7 +251,7 @@ vars.put("burstTitle", "[JMETER-BURST] Tranh suất Quota " + System.currentTime
           </JSONPostProcessor>
           <hashTree/>
         </hashTree>
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] Publish Event" enabled="true">
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] POST /api/v1/events/{id}/publish" enabled="true">
           <stringProp name="HTTPSampler.path">/api/v1/events/${burstEventId}/publish</stringProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
@@ -238,7 +279,7 @@ vars.put("burstTitle", "[JMETER-BURST] Tranh suất Quota " + System.currentTime
         </hashTree>
       </hashTree>
 
-      <!-- Main Thread Group: Synchronized Quota Burst -->
+      <!-- Main Thread Group: Synchronized Quota Burst (QE-39 REGISTERED + WAITING_LIST) -->
       <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="TG - ${BURST_USERS} Sinh viên Đồng loạt Tranh ${QUOTA_TOTAL} Suất" enabled="true">
         <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
         <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true">
@@ -264,7 +305,7 @@ vars.put("burstTitle", "[JMETER-BURST] Tranh suất Quota " + System.currentTime
         <hashTree/>
 
         <!-- Step 1: Each student authenticates beforehand -->
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="01 - Login Student (${loginId})" enabled="true">
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="01 - POST /api/v1/auth/login (Burst Student)" enabled="true">
           <stringProp name="HTTPSampler.path">/api/v1/auth/login</stringProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
@@ -280,6 +321,15 @@ vars.put("burstTitle", "[JMETER-BURST] Tranh suất Quota " + System.currentTime
           </elementProp>
         </HTTPSamplerProxy>
         <hashTree>
+          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert HTTP 200" enabled="true">
+            <collectionProp name="Asserion.test_strings">
+              <stringProp name="49586">200</stringProp>
+            </collectionProp>
+            <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+            <boolProp name="Assertion.assume_success">false</boolProp>
+            <intProp name="Assertion.test_type">8</intProp>
+          </ResponseAssertion>
+          <hashTree/>
           <JSONPostProcessor guiclass="JSONPostProcessorGui" testclass="JSONPostProcessor" testname="Extract studentToken" enabled="true">
             <stringProp name="JSONPostProcessor.referenceNames">studentToken</stringProp>
             <stringProp name="JSONPostProcessor.jsonPathExprs">$.accessToken</stringProp>
@@ -288,7 +338,7 @@ vars.put("burstTitle", "[JMETER-BURST] Tranh suất Quota " + System.currentTime
           <hashTree/>
         </hashTree>
 
-        <!-- Step 2: Synchronizing Timer holds all BURST_USERS until ready, then releases simultaneously -->
+        <!-- Step 2: Synchronizing Timer releases all BURST_USERS simultaneously -->
         <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="02 - POST /api/v1/events/{id}/registrations (BURST)" enabled="true">
           <stringProp name="HTTPSampler.path">/api/v1/events/${__P(burst_event_id)}/registrations</stringProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
@@ -313,26 +363,52 @@ vars.put("burstTitle", "[JMETER-BURST] Tranh suất Quota " + System.currentTime
             </collectionProp>
           </HeaderManager>
           <hashTree/>
-          <!-- Accept ONLY 201 (Created) or 409 (CAPACITY_FULL); reject any 5xx / deadlock -->
-          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert 201 or 409 CAPACITY_FULL (No 5xx)" enabled="true">
-            <collectionProp name="Asserion.test_strings">
-              <stringProp name="49587">201</stringProp>
-              <stringProp name="51517">409</stringProp>
-            </collectionProp>
-            <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
-            <boolProp name="Assertion.assume_success">true</boolProp>
-            <intProp name="Assertion.test_type">40</intProp>
-          </ResponseAssertion>
-          <hashTree/>
-          <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="SLA NFR-PERF-002 (&lt;= 2000ms)" enabled="true">
-            <stringProp name="DurationAssertion.duration">${__P(maxLatencyMs,2000)}</stringProp>
-          </DurationAssertion>
+          <!-- Sprint 2 QE-39: Tràn chỗ trả 201 WAITING_LIST (không còn 409 CAPACITY_FULL) -->
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Assert 201 REGISTERED or WAITING_LIST with FIFO waitOrder (QE-39)" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import groovy.json.JsonSlurper
+
+def code = prev.getResponseCode()
+if (code != "201" &amp;&amp; code != "200") {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected HTTP 201 (QE-39 REGISTERED/WAITING_LIST), got " + code + " body=" + prev.getResponseDataAsString())
+    return
+}
+
+def json = new JsonSlurper().parseText(prev.getResponseDataAsString())
+def status = json.status as String
+if (status == "REGISTERED") {
+    if (json.poolId == null) {
+        AssertionResult.setFailure(true)
+        AssertionResult.setFailureMessage("REGISTERED missing poolId on pooled event")
+        return
+    }
+    props.get("burst_reg_counter").incrementAndGet()
+} else if (status == "WAITING_LIST") {
+    if (json.waitOrder == null || (json.waitOrder as long) &lt;= 0 || json.waitPosition == null || (json.waitPosition as int) &lt;= 0) {
+        AssertionResult.setFailure(true)
+        AssertionResult.setFailureMessage("WAITING_LIST invalid waitOrder/waitPosition: " + prev.getResponseDataAsString())
+        return
+    }
+    def added = props.get("burst_wait_orders").add(json.waitOrder as long)
+    if (!added) {
+        AssertionResult.setFailure(true)
+        AssertionResult.setFailureMessage("DUPLICATE waitOrder detected under concurrency: " + json.waitOrder)
+        return
+    }
+    props.get("burst_wl_counter").incrementAndGet()
+} else {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Unexpected registration status: " + status)
+}</stringProp>
+          </JSR223Assertion>
           <hashTree/>
         </hashTree>
       </hashTree>
 
-      <!-- tearDown: Verify INV-REG-01 (registeredCount <= quotaTotal, 0 overbooking) -->
-      <PostThreadGroup guiclass="PostThreadGroupGui" testclass="PostThreadGroup" testname="tearDown - Kiểm chứng Bất biến Quota (0 Overbooking)" enabled="true">
+      <!-- tearDown: Verify INV-REG-01 (0 overbooking, pool.used == registeredCount, FIFO waitlist) -->
+      <PostThreadGroup guiclass="PostThreadGroupGui" testclass="PostThreadGroup" testname="tearDown - Kiểm chứng Bất biến Quota, Pool &amp; Waitlist FIFO" enabled="true">
         <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
         <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true">
           <stringProp name="LoopController.loops">1</stringProp>
@@ -343,7 +419,7 @@ vars.put("burstTitle", "[JMETER-BURST] Tranh suất Quota " + System.currentTime
         <boolProp name="ThreadGroup.scheduler">false</boolProp>
       </PostThreadGroup>
       <hashTree>
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Verify] GET /api/v1/events/{id} (Check registeredCount)" enabled="true">
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Verify] GET /api/v1/events/{id} (Check INV-REG-01 &amp; Pool Invariant)" enabled="true">
           <stringProp name="HTTPSampler.path">/api/v1/events/${__P(burst_event_id)}</stringProp>
           <stringProp name="HTTPSampler.method">GET</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
@@ -358,7 +434,7 @@ vars.put("burstTitle", "[JMETER-BURST] Tranh suất Quota " + System.currentTime
             </collectionProp>
           </HeaderManager>
           <hashTree/>
-          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Assert registeredCount &lt;= quotaTotal (INV-REG-01)" enabled="true">
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Assert INV-REG-01: registeredCount == quotaTotal, pool.used consistent, 0 overbooking" enabled="true">
             <stringProp name="scriptLanguage">groovy</stringProp>
             <stringProp name="cacheKey">true</stringProp>
             <stringProp name="script">import groovy.json.JsonSlurper
@@ -367,16 +443,46 @@ def json = new JsonSlurper().parseText(prev.getResponseDataAsString())
 int regCount = json.registeredCount as int
 int quota = json.quotaTotal as int
 int remaining = json.remainingQuota as int
+int burstUsers = Integer.parseInt(vars.get("BURST_USERS"))
+int expectedReg = Math.min(burstUsers, quota)
+int expectedWl = Math.max(0, burstUsers - quota)
 
-log.info("INV-REG-01 Check -> registeredCount=" + regCount + ", quotaTotal=" + quota + ", remainingQuota=" + remaining)
+int atomicReg = props.get("burst_reg_counter").get()
+int atomicWl = props.get("burst_wl_counter").get()
+def waitOrders = props.get("burst_wait_orders")
+
+log.info("INV-REG-01 Check -> registeredCount=" + regCount + ", quotaTotal=" + quota + ", remainingQuota=" + remaining + ", atomicReg=" + atomicReg + ", atomicWl=" + atomicWl + ", uniqueWaitOrders=" + waitOrders.size())
 
 if (regCount &gt; quota) {
     AssertionResult.setFailure(true)
     AssertionResult.setFailureMessage("OVERBOOKING DETECTED! registeredCount=" + regCount + " &gt; quotaTotal=" + quota)
+    return
 }
-if (remaining &lt; 0) {
+if (regCount != expectedReg) {
     AssertionResult.setFailure(true)
-    AssertionResult.setFailureMessage("NEGATIVE REMAINING QUOTA! remainingQuota=" + remaining)
+    AssertionResult.setFailureMessage("Expected registeredCount=" + expectedReg + " but got " + regCount)
+    return
+}
+if (remaining != (quota - regCount) || remaining &lt; 0) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Invalid remainingQuota=" + remaining + " for quota=" + quota + ", regCount=" + regCount)
+    return
+}
+if (json.pools == null || json.pools.isEmpty()) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected event_pools in EventDetail response")
+    return
+}
+int poolUsed = json.pools[0].used as int
+int poolCap = json.pools[0].capacity as int
+if (poolUsed != regCount || poolUsed &gt; poolCap) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("POOL INVARIANT VIOLATION! pool.used=" + poolUsed + ", pool.capacity=" + poolCap + ", registeredCount=" + regCount)
+    return
+}
+if (atomicReg != regCount || atomicWl != expectedWl || waitOrders.size() != atomicWl) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("WAITLIST CONSISTENCY MISMATCH! atomicReg=" + atomicReg + " (expected " + regCount + "), atomicWl=" + atomicWl + " (expected " + expectedWl + "), uniqueWaitOrders=" + waitOrders.size())
 }</stringProp>
           </JSR223Assertion>
           <hashTree/>

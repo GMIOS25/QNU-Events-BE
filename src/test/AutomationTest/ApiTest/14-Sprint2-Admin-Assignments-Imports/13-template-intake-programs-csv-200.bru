@@ -1,0 +1,30 @@
+meta {
+  name: S2-IMP-03 (QE-104) - Tải mẫu CSV khóa đào tạo GET /admin/imports/intake-programs/template -> 200
+  type: http
+  seq: 13
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/admin/imports/intake-programs/template?format=csv
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+tests {
+  test("HTTP 200 OK text/csv chứa tiêu đề IntakeProgramCode", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(String(res.getHeader("content-type") || "").toLowerCase()).to.include("text/csv");
+    expect(String(res.getBody())).to.include("IntakeProgramCode");
+  });
+}
+
+docs {
+  QE-104: Tải tệp mẫu CSV danh mục khóa đào tạo.
+}
