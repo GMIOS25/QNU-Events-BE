@@ -3,6 +3,7 @@ package vn.edu.qnu.events.registration;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,6 +41,17 @@ public class RegistrationController {
     @GetMapping("/me")
     public ResponseEntity<MyRegistrationResponse> getMyRegistration(@PathVariable("id") UUID id) {
         MyRegistrationResponse response = registrationService.getMyRegistration(id);
+        return ResponseEntity.ok(response);
+    }
+
+    @DeleteMapping("/me")
+    public ResponseEntity<CancelRegistrationResponse> cancelMyRegistration(
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            HttpServletRequest httpRequest
+    ) {
+        String traceId = GlobalExceptionHandler.resolveTraceId(httpRequest);
+        CancelRegistrationResponse response = registrationService.cancelMyRegistration(id, idempotencyKey, traceId);
         return ResponseEntity.ok(response);
     }
 }

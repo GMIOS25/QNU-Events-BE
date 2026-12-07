@@ -11,6 +11,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.matchesPattern;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -19,6 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -140,6 +142,11 @@ class SecurityConfigurationTest {
         @GetMapping("/api/v1/admin/imports/students/template")
         public String getImportStudentsTemplate() {
             return "import-students-template-ok";
+        }
+
+        @DeleteMapping("/api/v1/events/{id}/registrations/me")
+        public String deleteMyRegistration() {
+            return "cancel-reg-ok";
         }
     }
 
@@ -610,5 +617,27 @@ class SecurityConfigurationTest {
         mockMvc.perform(post("/api/v1/events/" + EVENT_ID + "/cancel"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void cancelRegistrationEndpointRejectsAnonymousWith401() throws Exception {
+        mockMvc.perform(delete("/api/v1/events/" + EVENT_ID + "/registrations/me"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = {"EVENT_OWNER", "CVHT", "SYSTEM_ADMIN"})
+    void cancelRegistrationEndpointRejectsNonStudentWith403() throws Exception {
+        mockMvc.perform(delete("/api/v1/events/" + EVENT_ID + "/registrations/me"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void cancelRegistrationEndpointAllowsStudentRole() throws Exception {
+        mockMvc.perform(delete("/api/v1/events/" + EVENT_ID + "/registrations/me"))
+                .andExpect(status().isOk());
     }
 }

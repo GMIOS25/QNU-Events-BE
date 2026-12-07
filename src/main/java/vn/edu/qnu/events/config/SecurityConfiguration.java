@@ -137,6 +137,7 @@ public class SecurityConfiguration {
                     // Student registration & attendance: STUDENT
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/registrations").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/registrations/me").hasRole("STUDENT");
+                    requests.requestMatchers(HttpMethod.DELETE, "/api/v1/events/{id}/registrations/me").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/attendance/qr").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/attendance/gps").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/attendance/evidence").hasRole("STUDENT");
