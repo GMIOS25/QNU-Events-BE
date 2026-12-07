@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import vn.edu.qnu.events.auth.AppUserRepository;
@@ -16,6 +17,9 @@ import vn.edu.qnu.events.event.AttendanceMethod;
 import vn.edu.qnu.events.event.Event;
 import vn.edu.qnu.events.event.EventRepository;
 import vn.edu.qnu.events.event.EventStatus;
+import vn.edu.qnu.events.registration.Registration;
+import vn.edu.qnu.events.registration.RegistrationRepository;
+import vn.edu.qnu.events.registration.RegistrationStatus;
 import vn.edu.qnu.events.student.OrgClassRepository;
 
 import java.time.Instant;
@@ -25,6 +29,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -55,6 +61,12 @@ class DataScopeNegativeIT {
     @Autowired
     private EventRepository eventRepository;
 
+    @Autowired
+    private RegistrationRepository registrationRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     private final List<UUID> createdEventIds = new ArrayList<>();
 
     private UUID owner01Id;
@@ -68,6 +80,7 @@ class DataScopeNegativeIT {
 
     @AfterEach
     void tearDown() {
+        createdEventIds.forEach(id -> jdbcTemplate.update("DELETE FROM registrations WHERE event_id = ?", id));
         createdEventIds.forEach(eventRepository::deleteById);
         createdEventIds.clear();
     }
@@ -78,8 +91,12 @@ class DataScopeNegativeIT {
 
     /** Sự kiện của owner01, dành cho lớp K49CNTT1, QR động, đang trong cửa sổ điểm danh. */
     private Event publishedQrEventOpenNow() {
+        return publishedEvent(Instant.now().minus(10, ChronoUnit.MINUTES));
+    }
+
+    /** Sự kiện của owner01, dành cho lớp K49CNTT1, QR động, cửa sổ điểm danh từ 5 phút trước đến 70 phút sau startAt. */
+    private Event publishedEvent(Instant startAt) {
         Instant now = Instant.now();
-        Instant startAt = now.minus(10, ChronoUnit.MINUTES);
         Event event = new Event(
                 UUID.randomUUID(),
                 owner01Id,
@@ -89,8 +106,8 @@ class DataScopeNegativeIT {
                 startAt,
                 startAt.plus(2, ChronoUnit.HOURS),
                 startAt.minus(1, ChronoUnit.DAYS),
-                now.minus(15, ChronoUnit.MINUTES),
-                now.plus(1, ChronoUnit.HOURS),
+                startAt.minus(5, ChronoUnit.MINUTES),
+                startAt.plus(70, ChronoUnit.MINUTES),
                 AttendanceMethod.DYNAMIC_QR,
                 10,
                 3,
@@ -132,5 +149,29 @@ class DataScopeNegativeIT {
 
         mockMvc.perform(get("/api/v1/events/" + event.getId() + "/attendance/me").header("Authorization", token("sv001")))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("SV hủy đăng ký khi không có đăng ký (cùng lớp hoặc khác lớp) -> 404 NOT_FOUND, đăng ký của SV khác không bị đụng tới")
+    void studentCannotCancelRegistrationTheyDoNotHave() throws Exception {
+        Event event = publishedEvent(Instant.now().plus(3, ChronoUnit.DAYS));
+        UUID sv001Id = appUserRepository.findByLoginId("sv001").orElseThrow().getId();
+        Instant registeredAt = Instant.now().minus(1, ChronoUnit.HOURS);
+        UUID registrationId = registrationRepository.saveAndFlush(new Registration(
+                UUID.randomUUID(), event.getId(), sv001Id, RegistrationStatus.REGISTERED, registeredAt, registeredAt)).getId();
+
+        for (String other : List.of("sv002", "sv003")) {
+            mockMvc.perform(delete("/api/v1/events/" + event.getId() + "/registrations/me")
+                            .header("Authorization", token(other)))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        }
+
+        assertThat(registrationRepository.findById(registrationId).orElseThrow().getStatus())
+                .isEqualTo(RegistrationStatus.REGISTERED);
+        mockMvc.perform(get("/api/v1/events/" + event.getId() + "/registrations/me").header("Authorization", token("sv001")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(registrationId.toString()))
+                .andExpect(jsonPath("$.status").value("REGISTERED"));
     }
 }

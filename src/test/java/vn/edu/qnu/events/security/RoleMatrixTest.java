@@ -131,6 +131,7 @@ class RoleMatrixTest {
             // registration, attendance, history (sinh viên)
             Endpoint.roles(POST, "/api/v1/events/{id}/registrations", STUDENT),
             Endpoint.roles(GET, "/api/v1/events/{id}/registrations/me", STUDENT),
+            Endpoint.roles(DELETE, "/api/v1/events/{id}/registrations/me", STUDENT),
             Endpoint.roles(POST, "/api/v1/events/{id}/attendance/qr", STUDENT),
             Endpoint.roles(POST, "/api/v1/events/{id}/attendance/gps", STUDENT),
             Endpoint.roles(POST, "/api/v1/events/{id}/attendance/evidence", STUDENT),
