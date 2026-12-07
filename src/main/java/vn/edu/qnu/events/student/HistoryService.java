@@ -155,6 +155,7 @@ public class HistoryService {
                     WHEN ev.rejection_reason IS NOT NULL THEN 'REJECTED'
                     ELSE 'ACCEPTED'
                 END AS evidence_status,
+                ev.id AS evidence_id,
                 CASE WHEN ev.reviewed_at IS NOT NULL THEN ev.rejection_reason END AS evidence_rejection_reason,
                 ap.status AS appeal_status,
                 ap.round AS appeal_round
@@ -188,6 +189,7 @@ public class HistoryService {
                     rs.getString("activity_type"),
                     rs.getInt("activity_points"),
                     rs.getString("evidence_status"),
+                    rs.getObject("evidence_id", UUID.class),
                     rs.getString("evidence_rejection_reason"),
                     rs.getString("appeal_status"),
                     rs.getObject("appeal_round", Integer.class)

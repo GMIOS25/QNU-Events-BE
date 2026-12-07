@@ -16,6 +16,9 @@ import java.util.UUID;
  *                     đang hiển thị; vắng mặt khi chưa điểm danh. FE gửi giá trị này làm {@code attendanceId}
  *                     khi nộp khiếu nại {@code EVIDENCE_REJECTED}.
  * @param evidenceStatus {@code PENDING | ACCEPTED | REJECTED} của minh chứng mới nhất
+ * @param evidenceId id minh chứng mới nhất (cùng minh chứng với {@code evidenceStatus}); FE xem ảnh qua
+ *                   {@code GET /api/v1/review/evidences/{evidenceId}/file}. File đã dọn theo thời hạn lưu trữ thì
+ *                   endpoint đó trả 404.
  * @param evidenceRejectionReason lý do BCS từ chối, chỉ có khi {@code evidenceStatus = REJECTED}
  * @param appealStatus {@code PENDING | ACCEPTED | REJECTED | EXPIRED} của đơn khiếu nại mới nhất
  * @param appealRound vòng của đơn khiếu nại mới nhất ({@code 1 | 2})
@@ -37,6 +40,8 @@ public record HistoryItem(
         Integer activityPoints,
         @JsonInclude(JsonInclude.Include.NON_NULL)
         String evidenceStatus,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        UUID evidenceId,
         @JsonInclude(JsonInclude.Include.NON_NULL)
         String evidenceRejectionReason,
         @JsonInclude(JsonInclude.Include.NON_NULL)

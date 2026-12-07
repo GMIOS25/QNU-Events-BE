@@ -167,6 +167,10 @@ interface HistoryItem {
   // PENDING = reviewed_at IS NULL; REJECTED = có rejection_reason; ACCEPTED = đã duyệt, không có lý do từ chối.
   // Bỏ qua minh chứng bị hệ thống ghi đè khi QR/GPS hợp lệ (rejection_reason = 'SUPERSEDED_BY_ACCEPTED').
   evidenceStatus?: "PENDING" | "ACCEPTED" | "REJECTED";
+  // Sprint 2 (QE-24/QE-162): id của chính minh chứng ở evidenceStatus; có mặt khi và chỉ khi có evidenceStatus,
+  // kể cả sự kiện/đăng ký đã CANCELLED. FE xem ảnh qua GET /api/v1/review/evidences/{evidenceId}/file
+  // (sprint2-contract §5); file đã dọn theo thời hạn lưu trữ thì endpoint đó trả 404.
+  evidenceId?: string;
   evidenceRejectionReason?: string; // Lý do BCS từ chối; chỉ có khi evidenceStatus = "REJECTED"
   // Đơn khiếu nại mới nhất (ưu tiên Vòng 2 nếu đã phúc khảo); khớp CHECK constraint ck_appeals_status (V2).
   appealStatus?: "PENDING" | "ACCEPTED" | "REJECTED" | "EXPIRED";
