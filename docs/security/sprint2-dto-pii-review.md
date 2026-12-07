@@ -1,7 +1,7 @@
 # Rà soát DTO, header bảo mật & PII — Sprint 2 (QE-164)
 
-> Story: QE-49 (NFR-SEC). Rà trên `origin/develop` sau khi merge BE #81, #84, #85.
-> Phạm vi: mọi endpoint REST đã merge. Chưa gồm QE-40 (#82), QE-104, QE-102, QE-63 (export); bổ sung khi các PR đó merge.
+> Story: QE-49 (NFR-SEC). Rà trên `origin/develop` sau khi merge BE #81, #84, #85; cập nhật sau BE #82 (QE-40), #91 (QE-104), #94 (QE-102).
+> Phạm vi: mọi endpoint REST đã merge. Chưa gồm QE-63 (export); bổ sung khi PR đó merge.
 
 ## 1. Tiêu chí
 
@@ -35,12 +35,16 @@ Cột "Trường cần lưu ý" chỉ liệt kê trường có thể gây thắc
 | `GET /activity-categories` | Đã đăng nhập | `ActivityCategoryItem` | – | Đạt |
 | `GET /events`, `/events/{id}` | SV, BCS, CVHT, Owner | `EventSummary`, `EventDetail` | `gpsLat/gpsLng` là **tâm sự kiện** (SV cần để điểm danh GPS), không phải vị trí SV; `ownerId` là UUID nội bộ | Đạt |
 | `POST/PUT /events`, `preview`, `publish`, `state`, `cancel` | Owner | `EventDetail`, `PreviewResponse` | Như trên | Đạt |
+| `DELETE /events/{id}` (QE-102, chỉ bản nháp) | Owner | Không có body | – | Đạt |
 | `GET /events/{id}/qr` | Owner | `EventQrResponse` | `token` QR (thiết kế, chỉ Owner); không có log in token | Đạt |
 | `GET /classes` | Owner, Admin | `ClassResponse` | – | Đạt |
 | `GET/POST/DELETE /admin/class-assignments…` | Admin | `ClassAssignmentResponse` | `userId`, `classId` (UUID nội bộ) | Đạt |
 | `POST /admin/imports/students` | Admin | `ImportReport` | `ImportRowError.rejectedValue`/`message` và `ImportRowWarning.value` chứa **giá trị gốc** của ô lỗi, gồm email cá nhân và số CMND/CCCD (§4.1) | Đạt có điều kiện |
 | `GET /admin/imports/students/template` | Admin | File mẫu (`byte[]`) | Không chứa dữ liệu thật | Đạt |
+| `POST /admin/imports/{departments,specializations,intake-programs,classes}` (QE-104) | Admin | `ImportReport` | `rejectedValue`/`message` chỉ chứa dữ liệu danh mục (mã/tên khoa, ngành, CTĐT, lớp), không có PII cá nhân | Đạt |
+| `GET /admin/imports/{departments,specializations,intake-programs,classes}/template` (QE-104) | Admin | File mẫu (`byte[]`) | Không chứa dữ liệu thật | Đạt |
 | `POST /events/{id}/registrations`, `GET …/me` | SV | `RegistrationResponse`, `MyRegistrationResponse` | – | Đạt |
+| `DELETE /events/{id}/registrations/me` (QE-40) | SV | `CancelRegistrationResponse` (`id`, `status`) | Chỉ đăng ký của chính mình | Đạt |
 | `POST /events/{id}/attendance/qr`, `gps`, `evidence`, `proxy` | SV | JSON tự tuần tự hóa từ `CheckInResponse`, `GpsCheckInResponse`, `EvidenceCheckInResponse`, `ProxyEvidenceCheckInResponse` | GPS chỉ trả `distanceMeters`/`allowedRadiusMeters`, không trả lại tọa độ SV gửi lên | Đạt |
 | `GET /events/{id}/attendance/me` | SV | `MyAttendanceResponse` | `evidenceId` của chính mình | Đạt |
 | `GET /me/history` | SV | `HistoryItem` | Dữ liệu của chính mình | Đạt |
@@ -84,5 +88,5 @@ Không có phát hiện nào làm lộ trường cấm ở §1 qua response. Cá
 
 ## 5. Còn lại
 
-- Rà và thêm dòng vào bảng §3 sau khi merge: QE-40 (#82), QE-104 (import danh mục), QE-102, QE-63 (export: kiểm cột xuất, không có `personal_email`/CCCD, tên file và header tải về).
+- Rà và thêm dòng vào bảng §3 sau khi merge QE-63 (export: kiểm cột xuất, không có `personal_email`/CCCD, tên file và header tải về).
 - Checklist phủ định đủ 5 vai trò (401/403/404 theo từng endpoint ở §3): QE-165, xem [`sprint2-role-negative-checklist.md`](sprint2-role-negative-checklist.md).

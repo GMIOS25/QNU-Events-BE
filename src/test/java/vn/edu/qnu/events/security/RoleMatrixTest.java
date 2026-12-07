@@ -118,6 +118,7 @@ class RoleMatrixTest {
             Endpoint.roles(POST, "/api/v1/events/{id}/publish", EVENT_OWNER),
             Endpoint.roles(PATCH, "/api/v1/events/{id}/state", EVENT_OWNER),
             Endpoint.roles(POST, "/api/v1/events/{id}/cancel", EVENT_OWNER),
+            Endpoint.roles(DELETE, "/api/v1/events/{id}", EVENT_OWNER),
             Endpoint.roles(GET, "/api/v1/events/{id}/qr", EVENT_OWNER),
             Endpoint.roles(GET, "/api/v1/classes", EVENT_OWNER, SYSTEM_ADMIN),
             // admin
@@ -128,6 +129,14 @@ class RoleMatrixTest {
             Endpoint.roles(DELETE, "/api/v1/admin/class-assignments/advisor/{id}", SYSTEM_ADMIN),
             Endpoint.roles(POST, "/api/v1/admin/imports/students", SYSTEM_ADMIN),
             Endpoint.roles(GET, "/api/v1/admin/imports/students/template", SYSTEM_ADMIN),
+            Endpoint.roles(POST, "/api/v1/admin/imports/departments", SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/admin/imports/departments/template", SYSTEM_ADMIN),
+            Endpoint.roles(POST, "/api/v1/admin/imports/specializations", SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/admin/imports/specializations/template", SYSTEM_ADMIN),
+            Endpoint.roles(POST, "/api/v1/admin/imports/intake-programs", SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/admin/imports/intake-programs/template", SYSTEM_ADMIN),
+            Endpoint.roles(POST, "/api/v1/admin/imports/classes", SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/admin/imports/classes/template", SYSTEM_ADMIN),
             // registration, attendance, history (sinh viên)
             Endpoint.roles(POST, "/api/v1/events/{id}/registrations", STUDENT),
             Endpoint.roles(GET, "/api/v1/events/{id}/registrations/me", STUDENT),
@@ -199,7 +208,8 @@ class RoleMatrixTest {
                 request(GET, "/api/v1/not-declared"),
                 request(DELETE, "/api/v1/me/history"),
                 request(PUT, "/api/v1/review/evidences/" + SAMPLE_ID + "/file"),
-                request(DELETE, "/api/v1/events/" + SAMPLE_ID),
+                request(PATCH, "/api/v1/events/" + SAMPLE_ID),
+                request(DELETE, "/api/v1/admin/imports/departments/unknown"),
                 request(GET, "/api/v1/admin/users"));
         for (MockHttpServletRequestBuilder builder : undeclared) {
             mockMvc.perform(builder).andExpect(status().isUnauthorized());

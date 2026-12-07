@@ -1,14 +1,14 @@
 # Checklist kiểm thử phủ định 5 vai trò — Sprint 2 (QE-165)
 
 > Story: QE-49 (NFR-SEC). Đi kèm bản rà DTO/header/PII [`sprint2-dto-pii-review.md`](sprint2-dto-pii-review.md) (QE-164).
-> Phạm vi: mọi endpoint REST trên `develop` sau khi merge BE #81, #82, #84, #85. Chưa gồm QE-104 (#91), QE-102, QE-63.
+> Phạm vi: mọi endpoint REST trên `develop` sau khi merge BE #81, #82, #84, #85, #91, #94. Chưa gồm QE-63 (export).
 
 ## 1. Cách đọc và chạy
 
 Checklist có hai tầng:
 
 1. **Tầng vai trò (401/403)**, bảng §2. Kiểm tự động bằng `security/RoleMatrixTest` (unit, không cần DB) trên `SecurityConfiguration` thật:
-   - mỗi endpoint × 6 trạng thái (khách + 5 vai trò), tổng 276 ca (46 endpoint);
+   - mỗi endpoint × 6 trạng thái (khách + 5 vai trò), tổng 330 ca (55 endpoint);
    - đường dẫn hoặc method không khai báo: khách 401, mọi vai trò 403 (`denyAll`);
    - `matrixCoversEveryRegisteredEndpoint`: tập endpoint trong ma trận phải trùng khớp tập endpoint thật của các `@RestController`. Thêm endpoint mà không thêm dòng vào ma trận (hoặc ngược lại) thì test fail.
 2. **Tầng phạm vi dữ liệu (404/403)**, bảng §3. Đúng vai trò nhưng sai chủ sở hữu, sai lớp hoặc sai người. Kiểm trong IT của từng module; ca chưa có test được bổ sung ở `security/DataScopeNegativeIT`.
@@ -49,6 +49,7 @@ Lệnh chạy:
 | `POST /events/{id}/publish` | 401 | 403 | 403 | ✅ | 403 | 403 |
 | `PATCH /events/{id}/state` | 401 | 403 | 403 | ✅ | 403 | 403 |
 | `POST /events/{id}/cancel` | 401 | 403 | 403 | ✅ | 403 | 403 |
+| `DELETE /events/{id}` | 401 | 403 | 403 | ✅ | 403 | 403 |
 | `GET /events/{id}/qr` | 401 | 403 | 403 | ✅ | 403 | 403 |
 | `GET /classes` | 401 | 403 | 403 | ✅ | 403 | ✅ |
 | `GET /admin/class-assignments` | 401 | 403 | 403 | 403 | 403 | ✅ |
@@ -58,6 +59,14 @@ Lệnh chạy:
 | `DELETE /admin/class-assignments/advisor/{id}` | 401 | 403 | 403 | 403 | 403 | ✅ |
 | `POST /admin/imports/students` | 401 | 403 | 403 | 403 | 403 | ✅ |
 | `GET /admin/imports/students/template` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `POST /admin/imports/departments` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `GET /admin/imports/departments/template` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `POST /admin/imports/specializations` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `GET /admin/imports/specializations/template` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `POST /admin/imports/intake-programs` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `GET /admin/imports/intake-programs/template` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `POST /admin/imports/classes` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `GET /admin/imports/classes/template` | 401 | 403 | 403 | 403 | 403 | ✅ |
 | `POST /events/{id}/registrations` | 401 | ✅ | 403 | 403 | 403 | 403 |
 | `GET /events/{id}/registrations/me` | 401 | ✅ | 403 | 403 | 403 | 403 |
 | `DELETE /events/{id}/registrations/me` | 401 | ✅ | 403 | 403 | 403 | 403 |
@@ -86,6 +95,7 @@ Lệnh chạy:
 | S-01 | SV xem sự kiện không dành cho lớp mình, sự kiện DRAFT hoặc đã hủy | 404 | `EventIT` 9, `studentCannotSeeDraftEvent`, 19; `EventCancelIT.cancelledEventIsHiddenFromStudentsAndKeepsHistory` |
 | S-02 | Owner B sửa, xem trước hoặc công bố sự kiện của Owner A | 403 | `EventIT` 8, `ownerBCannotPreviewOrPublishOwnerAEvent` |
 | S-03 | Owner B đổi trạng thái hoặc hủy sự kiện của Owner A | 403 | `EventStateIT.stateChangesRequireOwnerPublishedEventAndKnownAction`, `EventCancelIT.cancelRequiresOwnerAndPublishedEvent` |
+| S-03b | Owner B xóa bản nháp của Owner A | 403, sự kiện giữ nguyên | `EventDeleteIT.otherOwnerCannotDeleteDraft` |
 | S-04 | Owner B lấy QR động của sự kiện Owner A | 403, không trả token | `DataScopeNegativeIT.otherOwnerCannotGetQrToken` (mới) |
 | S-05 | SV đăng ký sự kiện không dành cho lớp mình | 403 | `RegistrationIT.wrongClassStudentCannotRegister` |
 | S-06 | SV xem đăng ký của mình ở sự kiện chưa đăng ký | 404 | `RegistrationIT.getMyRegistrationSuccessAndNotFound` |
@@ -106,7 +116,7 @@ Lệnh chạy:
 
 **403 và 404 cho dữ liệu ngoài phạm vi chưa thống nhất giữa các module.**
 - Trả **404** (ẩn sự tồn tại): khiếu nại (S-13..15), file minh chứng (S-11), `attendance/me` (S-08), hủy đăng ký (S-06b), thông báo (S-16).
-- Trả **403**: sự kiện của Owner khác (S-02..04), duyệt minh chứng lớp khác (S-10), đăng ký sai lớp (S-05).
+- Trả **403**: sự kiện của Owner khác (S-02..04, gồm xóa nháp S-03b), duyệt minh chứng lớp khác (S-10), đăng ký sai lớp (S-05).
 - Id là UUID ngẫu nhiên nên khó dò, rủi ro thấp. Các trường hợp 403 hiện là hành vi đã chốt của từng module, checklist ghi nhận đúng hiện trạng.
 - **Đề xuất:** nếu nhóm muốn thống nhất "ngoài phạm vi → 404" (giống A-EVD-01..04, A-REV-13..17), cần ghi quyết định mới vào `docs/decisions.md` và để chủ module (A1, A3) sửa cùng test.
 
@@ -123,6 +133,6 @@ Chạy trên môi trường staging với tài khoản thật của từng vai t
 
 ## 6. Còn lại
 
-Sau khi merge QE-104 (#91, 8 endpoint import/template), QE-102 và QE-63 (export):
+Sau khi merge QE-63 (export):
 - thêm dòng vào `RoleMatrixTest.MATRIX` và bảng §2 (`matrixCoversEveryRegisteredEndpoint` sẽ fail đến khi thêm);
 - bổ sung ca phạm vi vào §3, đặc biệt export: Owner chỉ xuất sự kiện của mình, CVHT/BCS chỉ xuất lớp phụ trách.
