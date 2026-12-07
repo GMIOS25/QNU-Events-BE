@@ -60,6 +60,11 @@ class SecurityConfigurationTest {
             return "cancel-ok";
         }
 
+        @DeleteMapping("/api/v1/events/{id}")
+        public String deleteEvent() {
+            return "delete-event-ok";
+        }
+
         @PostMapping("/api/v1/events/{id}/attendance/gps")
         public String postGpsAttendance() {
             return "gps-ok";
@@ -615,6 +620,50 @@ class SecurityConfigurationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
         mockMvc.perform(post("/api/v1/events/" + EVENT_ID + "/cancel"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void eventDeletionEndpointRejectAnonymousWith401() throws Exception {
+        mockMvc.perform(delete("/api/v1/events/" + EVENT_ID))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void eventDeletionEndpointAllowEventOwner() throws Exception {
+        mockMvc.perform(delete("/api/v1/events/" + EVENT_ID))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void eventDeletionEndpointRejectStudentWith403() throws Exception {
+        assertEventDeletionForbidden();
+    }
+
+    @Test
+    @WithMockUser(roles = "CLASS_REPRESENTATIVE")
+    void eventDeletionEndpointRejectClassRepresentativeWith403() throws Exception {
+        assertEventDeletionForbidden();
+    }
+
+    @Test
+    @WithMockUser(roles = "CVHT")
+    void eventDeletionEndpointRejectCvhtWith403() throws Exception {
+        assertEventDeletionForbidden();
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    void eventDeletionEndpointRejectSystemAdminWith403() throws Exception {
+        assertEventDeletionForbidden();
+    }
+
+    private void assertEventDeletionForbidden() throws Exception {
+        mockMvc.perform(delete("/api/v1/events/" + EVENT_ID))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
