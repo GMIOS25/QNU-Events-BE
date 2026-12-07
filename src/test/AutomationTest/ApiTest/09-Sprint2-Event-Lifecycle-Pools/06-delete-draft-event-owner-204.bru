@@ -1,0 +1,28 @@
+meta {
+  name: S2-EVT-06 (QE-102) - EVENT_OWNER xóa cứng sự kiện DRAFT chưa có đăng ký -> 204
+  type: http
+  seq: 6
+  tags: [
+    sprint2
+  ]
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtDelId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+tests {
+  test("HTTP 204 No Content khi xóa bản nháp hợp lệ", function() {
+    expect(res.getStatus()).to.equal(204);
+  });
+}
+
+docs {
+  QE-102: Xóa cứng thành công sự kiện DRAFT chưa có registration.
+}

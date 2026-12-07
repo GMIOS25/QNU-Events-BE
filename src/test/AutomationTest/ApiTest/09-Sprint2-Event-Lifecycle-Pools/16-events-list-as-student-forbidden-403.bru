@@ -1,0 +1,29 @@
+meta {
+  name: S2-EVT-16 (QE-102) - Chủ sự kiện không có role STUDENT gọi GET /events?as=STUDENT -> 403
+  type: http
+  seq: 16
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/events?as=STUDENT
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+tests {
+  test("HTTP 403 FORBIDDEN khi thiếu vai trò tương ứng với tham số as", function() {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().code).to.equal("FORBIDDEN");
+  });
+}
+
+docs {
+  QE-102: Yêu cầu góc nhìn ?as=STUDENT mà không có role STUDENT bị từ chối 403 FORBIDDEN.
+}

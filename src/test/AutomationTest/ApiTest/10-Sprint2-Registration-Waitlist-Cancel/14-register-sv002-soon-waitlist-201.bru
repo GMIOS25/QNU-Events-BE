@@ -1,0 +1,29 @@
+meta {
+  name: S2-REG-14 - sv002 đăng ký sự kiện < 12h -> 201 WAITING_LIST
+  type: http
+  seq: 14
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2RegSoonId}}/registrations
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv002}}
+}
+
+tests {
+  test("HTTP 201 WAITING_LIST", function() {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().status).to.equal("WAITING_LIST");
+  });
+}
+
+docs {
+  sv002 vào WAITING_LIST trên sự kiện < 12h.
+}

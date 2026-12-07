@@ -1,0 +1,35 @@
+meta {
+  name: S2-EVT-24 (QE-32) - Hủy lặp sự kiện đã CANCELLED (Idempotent) -> 200
+  type: http
+  seq: 24
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtPoolId}}/cancel
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "reason": "Gọi hủy lặp lần hai vẫn phải idempotent trả 200 OK."
+  }
+}
+
+tests {
+  test("HTTP 200 OK giữ nguyên trạng thái CANCELLED", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("CANCELLED");
+  });
+}
+
+docs {
+  QE-32: Hủy lần hai trên sự kiện đã CANCELLED trả 200 idempotent.
+}

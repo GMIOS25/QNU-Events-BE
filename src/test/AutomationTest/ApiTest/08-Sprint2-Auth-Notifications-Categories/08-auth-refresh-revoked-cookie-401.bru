@@ -1,0 +1,31 @@
+meta {
+  name: S2-AUTH-08 - POST /auth/refresh với Refresh Token đã thu hồi -> 401 SESSION_REVOKED
+  type: http
+  seq: 8
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/auth/refresh
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: qnu_refresh={{s2RefreshCookieRotated}}; XSRF-TOKEN={{s2XsrfTokenRotated}}
+  X-XSRF-TOKEN: {{s2XsrfTokenRotated}}
+}
+
+tests {
+  test("HTTP 401 SESSION_REVOKED khi refresh bằng cookie đã thu hồi", function() {
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getBody().code).to.equal("SESSION_REVOKED");
+  });
+}
+
+docs {
+  QE-30/QE-36: Sau logout-all, cookie jar đã bị xóa Max-Age=0; gửi lại Refresh Token cũ bị từ chối 401 SESSION_REVOKED.
+}

@@ -1,0 +1,40 @@
+meta {
+  name: S2-EVT-09 - Publish sự kiện Pools -> 200 PUBLISHED
+  type: http
+  seq: 9
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtPoolId}}/publish
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "confirm": true,
+    "previewVersion": {{s2EvtPoolPrevVer}}
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 200) bru.setVar("s2EvtPoolVer", String(res.getBody().version));
+}
+
+tests {
+  test("HTTP 200 OK status = PUBLISHED", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("PUBLISHED");
+  });
+}
+
+docs {
+  Công bố sự kiện Pools để kiểm thử đăng ký, sửa PUBLISHED có đăng ký, điều khiển trạng thái và hủy.
+}

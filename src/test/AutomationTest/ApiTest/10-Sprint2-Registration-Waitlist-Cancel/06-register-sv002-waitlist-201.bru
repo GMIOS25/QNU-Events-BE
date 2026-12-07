@@ -1,0 +1,35 @@
+meta {
+  name: S2-REG-06 (QE-39) - sv002 đăng ký khi đầy 1/1 -> 201 WAITING_LIST (waitPosition=1)
+  type: http
+  seq: 6
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2RegFarId}}/registrations
+  body: none
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{freshIdemKey}}
+}
+
+auth:bearer {
+  token: {{tokenSv002}}
+}
+
+tests {
+  test("HTTP 201 WAITING_LIST waitOrder=1, waitPosition=1", function() {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().status).to.equal("WAITING_LIST");
+    expect(res.getBody().waitOrder).to.equal(1);
+    expect(res.getBody().waitPosition).to.equal(1);
+  });
+}
+
+docs {
+  QE-39: sv002 vào danh sách chờ FIFO.
+}

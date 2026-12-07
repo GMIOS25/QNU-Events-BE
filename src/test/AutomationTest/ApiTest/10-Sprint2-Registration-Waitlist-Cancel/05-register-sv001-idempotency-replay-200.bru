@@ -1,0 +1,34 @@
+meta {
+  name: S2-REG-05 (QE-39) - sv001 gửi lặp cùng Idempotency-Key -> 200 alreadyRegistered=true
+  type: http
+  seq: 5
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2RegFarId}}/registrations
+  body: none
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{s2RegKey1}}
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+tests {
+  test("HTTP 200 OK replay cùng registrationId và alreadyRegistered=true", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().id).to.equal(bru.getVar("s2RegSv1Id"));
+    expect(res.getBody().alreadyRegistered).to.equal(true);
+  });
+}
+
+docs {
+  QE-39: Gửi lặp Idempotency-Key trả 200 idempotent.
+}

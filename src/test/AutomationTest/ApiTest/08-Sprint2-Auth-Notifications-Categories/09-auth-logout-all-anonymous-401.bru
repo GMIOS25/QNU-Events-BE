@@ -1,0 +1,25 @@
+meta {
+  name: S2-AUTH-09 - Ẩn danh gọi POST /auth/logout-all -> 401 UNAUTHENTICATED
+  type: http
+  seq: 9
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/auth/logout-all
+  body: none
+  auth: none
+}
+
+tests {
+  test("HTTP 401 UNAUTHENTICATED", function() {
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getBody().code).to.equal("UNAUTHENTICATED");
+  });
+}
+
+docs {
+  Kiểm tra bảo mật endpoint POST /api/v1/auth/logout-all với khách ẩn danh.
+}

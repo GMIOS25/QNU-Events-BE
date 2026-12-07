@@ -1,0 +1,28 @@
+meta {
+  name: S2-REG-02 - Preview sự kiện > 12h -> 200
+  type: http
+  seq: 2
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/events/{{s2RegFarId}}/preview
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+tests {
+  test("HTTP 200 OK", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Preview sự kiện s2RegFarId.
+}

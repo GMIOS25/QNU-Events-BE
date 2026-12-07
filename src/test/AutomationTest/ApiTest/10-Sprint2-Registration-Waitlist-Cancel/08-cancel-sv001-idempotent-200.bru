@@ -1,0 +1,33 @@
+meta {
+  name: S2-REG-08 (QE-40) - Gọi lại DELETE /registrations/me cùng Idempotency-Key (Idempotent) -> 200
+  type: http
+  seq: 8
+  tags: [
+    sprint2
+  ]
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/events/{{s2RegFarId}}/registrations/me
+  body: none
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{s2CancelKey1}}
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+tests {
+  test("HTTP 200 OK status = CANCELLED idempotent", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("CANCELLED");
+  });
+}
+
+docs {
+  QE-40: Gọi lặp hủy đăng ký trả 200 CANCELLED không trừ suất hai lần.
+}

@@ -1,0 +1,38 @@
+meta {
+  name: S2-REG-07 (QE-40) - sv001 hủy đăng ký > 12h trước giờ diễn ra -> 200 CANCELLED & tự đôn sv002
+  type: http
+  seq: 7
+  tags: [
+    sprint2
+  ]
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/events/{{s2RegFarId}}/registrations/me
+  body: none
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{s2CancelKey1}}
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+script:pre-request {
+  bru.setVar("s2CancelKey1", "bru-cancel-far-" + bru.getVar("runSuffix"));
+}
+
+tests {
+  test("HTTP 200 OK status = CANCELLED", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().id).to.equal(bru.getVar("s2RegSv1Id"));
+    expect(res.getBody().status).to.equal("CANCELLED");
+  });
+}
+
+docs {
+  QE-40: Hủy đăng ký trước startAt - 12h hoàn suất và tự động đôn sv002 từ WAITING_LIST lên REGISTERED.
+}

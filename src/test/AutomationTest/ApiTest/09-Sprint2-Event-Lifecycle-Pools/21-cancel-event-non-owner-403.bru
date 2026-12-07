@@ -1,0 +1,35 @@
+meta {
+  name: S2-EVT-21 (QE-32) - Non-owner EVENT_OWNER gọi POST /cancel -> 403 FORBIDDEN
+  type: http
+  seq: 21
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtPoolId}}/cancel
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner02}}
+}
+
+body:json {
+  {
+    "reason": "Chủ sự kiện khác không có quyền hủy sự kiện này."
+  }
+}
+
+tests {
+  test("HTTP 403 FORBIDDEN cho owner02 không sở hữu sự kiện", function() {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().code).to.equal("FORBIDDEN");
+  });
+}
+
+docs {
+  QE-32: EVENT_OWNER không phải chủ sự kiện bị chặn 403 FORBIDDEN.
+}

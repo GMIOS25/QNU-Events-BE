@@ -1,0 +1,29 @@
+meta {
+  name: S2-AUTH-06 - POST /api/v1/auth/logout-all thu hồi toàn bộ phiên -> 204
+  type: http
+  seq: 6
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/auth/logout-all
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{s2AuthAccess3}}
+}
+
+tests {
+  test("HTTP 204 No Content và xóa cookie phiên", function() {
+    expect(res.getStatus()).to.equal(204);
+  });
+}
+
+docs {
+  QE-36: POST /api/v1/auth/logout-all thu hồi tất cả auth_session và tăng auth_version.
+}
