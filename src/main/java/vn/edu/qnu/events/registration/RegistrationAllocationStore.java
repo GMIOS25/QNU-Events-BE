@@ -8,6 +8,7 @@ import vn.edu.qnu.events.event.EventStatus;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,6 +38,18 @@ class RegistrationAllocationStore {
             int quotaTotal,
             int registeredCount,
             long nextWaitOrder
+    ) {
+    }
+
+    record LockedEventForCancelSnapshot(
+            UUID id,
+            String title,
+            EventStatus status,
+            Instant startAt,
+            Instant registrationDeadline,
+            boolean registrationClosedEarly,
+            int quotaTotal,
+            int registeredCount
     ) {
     }
 
@@ -109,6 +122,31 @@ class RegistrationAllocationStore {
         return rows.stream().findFirst();
     }
 
+    Optional<LockedEventForCancelSnapshot> lockEventForCancel(UUID eventId) {
+        String sql = """
+                SELECT id, title, status, start_at, registration_deadline, registration_closed_early,
+                       quota_total, registered_count
+                FROM events
+                WHERE id = :eventId
+                FOR UPDATE
+                """;
+        List<LockedEventForCancelSnapshot> rows = jdbcTemplate.query(
+                sql,
+                new MapSqlParameterSource("eventId", eventId),
+                (rs, rowNum) -> new LockedEventForCancelSnapshot(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("title"),
+                        EventStatus.valueOf(rs.getString("status")),
+                        toInstant(rs.getTimestamp("start_at")),
+                        toInstant(rs.getTimestamp("registration_deadline")),
+                        rs.getBoolean("registration_closed_early"),
+                        rs.getInt("quota_total"),
+                        rs.getInt("registered_count")
+                )
+        );
+        return rows.stream().findFirst();
+    }
+
     Optional<RegistrationRow> findActiveRegistration(UUID eventId, UUID studentId) {
         String sql = """
                 SELECT id, event_id, student_id, status, pool_id, waiting_at, wait_order, created_at
@@ -137,6 +175,41 @@ class RegistrationAllocationStore {
                 .addValue("eventId", eventId, Types.OTHER)
                 .addValue("studentId", studentId, Types.OTHER);
         List<RegistrationRow> rows = jdbcTemplate.query(sql, params, this::mapRegistrationRow);
+        return rows.stream().findFirst();
+    }
+
+    Optional<RegistrationRow> findLatestRegistration(UUID eventId, UUID studentId) {
+        String sql = """
+                SELECT id, event_id, student_id, status, pool_id, waiting_at, wait_order, created_at
+                FROM registrations
+                WHERE event_id = :eventId
+                  AND student_id = :studentId
+                ORDER BY CASE WHEN status IN ('REGISTERED', 'WAITING_LIST') THEN 0 ELSE 1 END ASC,
+                         created_at DESC,
+                         id DESC
+                LIMIT 1
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("eventId", eventId, Types.OTHER)
+                .addValue("studentId", studentId, Types.OTHER);
+        List<RegistrationRow> rows = jdbcTemplate.query(sql, params, this::mapRegistrationRow);
+        return rows.stream().findFirst();
+    }
+
+    Optional<String> findBlockingAttendanceStatus(UUID eventId, UUID studentId) {
+        String sql = """
+                SELECT status
+                FROM attendances
+                WHERE event_id = :eventId
+                  AND student_id = :studentId
+                  AND status IN ('ACCEPTED', 'PENDING')
+                ORDER BY CASE WHEN status = 'ACCEPTED' THEN 0 ELSE 1 END ASC
+                LIMIT 1
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("eventId", eventId, Types.OTHER)
+                .addValue("studentId", studentId, Types.OTHER);
+        List<String> rows = jdbcTemplate.query(sql, params, (rs, rowNum) -> rs.getString("status"));
         return rows.stream().findFirst();
     }
 
@@ -221,19 +294,28 @@ class RegistrationAllocationStore {
         return jdbcTemplate.query(
                 sql,
                 new MapSqlParameterSource("eventId", eventId),
-                (rs, rowNum) -> new EventPoolRow(
-                        rs.getObject("id", UUID.class),
-                        rs.getObject("event_id", UUID.class),
-                        rs.getString("scope_type"),
-                        rs.getString("scope_ref"),
-                        rs.getInt("capacity"),
-                        rs.getInt("used"),
-                        rs.getInt("priority"),
-                        rs.getBoolean("allow_overflow"),
-                        rs.getBoolean("is_mandatory"),
-                        toInstant(rs.getTimestamp("reserved_until"))
-                )
+                this::mapEventPoolRow
         );
+    }
+
+    Optional<EventPoolRow> lockEventPoolById(UUID eventId, UUID poolId) {
+        String sql = """
+                SELECT id, event_id, scope_type, scope_ref, capacity, used,
+                       priority, allow_overflow, is_mandatory, reserved_until
+                FROM event_pools
+                WHERE id = :poolId
+                  AND event_id = :eventId
+                FOR UPDATE
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("poolId", poolId, Types.OTHER)
+                .addValue("eventId", eventId, Types.OTHER);
+        List<EventPoolRow> rows = jdbcTemplate.query(
+                sql,
+                params,
+                this::mapEventPoolRow
+        );
+        return rows.stream().findFirst();
     }
 
     int incrementPoolUsed(UUID poolId) {
@@ -261,6 +343,78 @@ class RegistrationAllocationStore {
                 WHERE id = :eventId AND registered_count < quota_total
                 """;
         return jdbcTemplate.update(sql, new MapSqlParameterSource("eventId", eventId));
+    }
+
+    int decrementEventRegisteredCount(UUID eventId) {
+        String sql = """
+                UPDATE events
+                SET registered_count = registered_count - 1
+                WHERE id = :eventId AND registered_count > 0
+                """;
+        return jdbcTemplate.update(sql, new MapSqlParameterSource("eventId", eventId));
+    }
+
+    int markRegistrationCancelled(UUID registrationId, RegistrationStatus expectedStatus, Instant now) {
+        String sql = """
+                UPDATE registrations
+                SET status = 'CANCELLED',
+                    updated_at = :now
+                WHERE id = :id
+                  AND status = :expectedStatus
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("id", registrationId, Types.OTHER)
+                .addValue("expectedStatus", expectedStatus.name(), Types.VARCHAR)
+                .addValue("now", Timestamp.from(now), Types.TIMESTAMP);
+        return jdbcTemplate.update(sql, params);
+    }
+
+    Optional<RegistrationRow> lockNextWaitlistCandidateSkipLocked(
+            UUID eventId,
+            UUID poolId,
+            Collection<UUID> excludedIds
+    ) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("eventId", eventId, Types.OTHER);
+        StringBuilder sql = new StringBuilder("""
+                SELECT id, event_id, student_id, status, pool_id, waiting_at, wait_order, created_at
+                FROM registrations
+                WHERE event_id = :eventId
+                  AND status = 'WAITING_LIST'
+                """);
+        if (poolId == null) {
+            sql.append("  AND pool_id IS NULL\n");
+        } else {
+            params.addValue("poolId", poolId, Types.OTHER);
+            sql.append("  AND pool_id = :poolId\n");
+        }
+        if (excludedIds != null && !excludedIds.isEmpty()) {
+            params.addValue("excludedIds", excludedIds);
+            sql.append("  AND id NOT IN (:excludedIds)\n");
+        }
+        sql.append("""
+                ORDER BY wait_order ASC NULLS LAST, created_at ASC, id ASC
+                FOR UPDATE SKIP LOCKED
+                LIMIT 1
+                """);
+        List<RegistrationRow> rows = jdbcTemplate.query(sql.toString(), params, this::mapRegistrationRow);
+        return rows.stream().findFirst();
+    }
+
+    int promoteRegistrationToRegistered(UUID registrationId, Instant now) {
+        String sql = """
+                UPDATE registrations
+                SET status = 'REGISTERED',
+                    wait_order = NULL,
+                    waiting_at = NULL,
+                    updated_at = :now
+                WHERE id = :id
+                  AND status = 'WAITING_LIST'
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("id", registrationId, Types.OTHER)
+                .addValue("now", Timestamp.from(now), Types.TIMESTAMP);
+        return jdbcTemplate.update(sql, params);
     }
 
     long allocateNextWaitOrder(UUID eventId) {
@@ -338,11 +492,24 @@ class RegistrationAllocationStore {
     }
 
     Optional<UUID> findRegistrationIdByIdempotencyKey(UUID eventId, UUID studentId, String idempotencyKey) {
+        return findRegistrationIdByAuditActionAndIdempotencyKey("REGISTRATION_CREATE", eventId, studentId, idempotencyKey);
+    }
+
+    Optional<UUID> findCancelledRegistrationIdByIdempotencyKey(UUID eventId, UUID studentId, String idempotencyKey) {
+        return findRegistrationIdByAuditActionAndIdempotencyKey("REGISTRATION_CANCEL", eventId, studentId, idempotencyKey);
+    }
+
+    private Optional<UUID> findRegistrationIdByAuditActionAndIdempotencyKey(
+            String action,
+            UUID eventId,
+            UUID studentId,
+            String idempotencyKey
+    ) {
         String sql = """
                 SELECT target_id
                 FROM audit_logs
                 WHERE actor_id = :studentId
-                  AND action = 'REGISTRATION_CREATE'
+                  AND action = :action
                   AND target_type = 'REGISTRATION'
                   AND outcome = 'SUCCESS'
                   AND details->>'eventId' = :eventId
@@ -352,6 +519,7 @@ class RegistrationAllocationStore {
                 """;
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("studentId", studentId, Types.OTHER)
+                .addValue("action", action, Types.VARCHAR)
                 .addValue("eventId", eventId.toString(), Types.VARCHAR)
                 .addValue("idempotencyKey", idempotencyKey, Types.VARCHAR);
         List<String> targetIds = jdbcTemplate.query(sql, params, (rs, rowNum) -> rs.getString("target_id"));
@@ -377,6 +545,21 @@ class RegistrationAllocationStore {
                 this::mapRegistrationRow
         );
         return rows.stream().findFirst();
+    }
+
+    private EventPoolRow mapEventPoolRow(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
+        return new EventPoolRow(
+                rs.getObject("id", UUID.class),
+                rs.getObject("event_id", UUID.class),
+                rs.getString("scope_type"),
+                rs.getString("scope_ref"),
+                rs.getInt("capacity"),
+                rs.getInt("used"),
+                rs.getInt("priority"),
+                rs.getBoolean("allow_overflow"),
+                rs.getBoolean("is_mandatory"),
+                toInstant(rs.getTimestamp("reserved_until"))
+        );
     }
 
     private RegistrationRow mapRegistrationRow(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {

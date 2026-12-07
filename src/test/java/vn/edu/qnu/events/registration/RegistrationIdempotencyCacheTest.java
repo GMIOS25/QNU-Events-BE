@@ -160,4 +160,29 @@ class RegistrationIdempotencyCacheTest {
         }
         assertThat(cache.size()).isLessThanOrEqualTo(32);
     }
+
+    @Test
+    void separatesRegisterAndCancelNamespacesForSameIdempotencyKey() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-01T00:00:00Z"));
+        RegistrationIdempotencyCache cache = new RegistrationIdempotencyCache(clock, 10);
+
+        UUID eventId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID registerRegId = UUID.randomUUID();
+        UUID cancelRegId = UUID.randomUUID();
+
+        cache.put(RegistrationIdempotencyCache.Operation.REGISTER, eventId, studentId, "shared-key", registerRegId);
+        cache.put(RegistrationIdempotencyCache.Operation.CANCEL, eventId, studentId, "shared-key", cancelRegId);
+
+        assertThat(cache.get(RegistrationIdempotencyCache.Operation.REGISTER, eventId, studentId, "shared-key"))
+                .contains(registerRegId);
+        assertThat(cache.get(RegistrationIdempotencyCache.Operation.CANCEL, eventId, studentId, "shared-key"))
+                .contains(cancelRegId);
+
+        cache.remove(RegistrationIdempotencyCache.Operation.REGISTER, eventId, studentId, "shared-key");
+        assertThat(cache.get(RegistrationIdempotencyCache.Operation.REGISTER, eventId, studentId, "shared-key"))
+                .isEmpty();
+        assertThat(cache.get(RegistrationIdempotencyCache.Operation.CANCEL, eventId, studentId, "shared-key"))
+                .contains(cancelRegId);
+    }
 }

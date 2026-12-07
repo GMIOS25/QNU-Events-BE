@@ -15,17 +15,24 @@ import vn.edu.qnu.events.common.CurrentUser;
 import vn.edu.qnu.events.common.CurrentUserProvider;
 import vn.edu.qnu.events.common.ErrorCode;
 import vn.edu.qnu.events.event.EventStatus;
+import vn.edu.qnu.events.outbox.OutboxPublisher;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPoolRow;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPreconditionSnapshot;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.LockedEventForCancelSnapshot;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.LockedEventSnapshot;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.RegistrationRow;
+import vn.edu.qnu.events.registration.RegistrationIdempotencyCache.Operation;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -34,12 +41,15 @@ public class RegistrationService {
     private static final Logger log = LoggerFactory.getLogger(RegistrationService.class);
     private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 100;
     private static final int MAX_REQUEST_ID_LENGTH = 64;
+    private static final Duration CANCELLATION_CUTOFF = Duration.ofHours(12);
+    private static final String NOTIFY_WAITLIST_PROMOTED = "NOTIFY_WAITLIST_PROMOTED";
 
     private final RegistrationRepository registrationRepository;
     private final RegistrationAllocationStore allocationStore;
     private final RegistrationIdempotencyCache idempotencyCache;
     private final AppUserRepository appUserRepository;
     private final AuditService auditService;
+    private final OutboxPublisher outboxPublisher;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
 
@@ -49,6 +59,7 @@ public class RegistrationService {
             RegistrationIdempotencyCache idempotencyCache,
             AppUserRepository appUserRepository,
             AuditService auditService,
+            OutboxPublisher outboxPublisher,
             Clock clock,
             PlatformTransactionManager transactionManager
     ) {
@@ -57,6 +68,7 @@ public class RegistrationService {
         this.idempotencyCache = idempotencyCache;
         this.appUserRepository = appUserRepository;
         this.auditService = auditService;
+        this.outboxPublisher = outboxPublisher;
         this.clock = clock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
@@ -374,6 +386,335 @@ public class RegistrationService {
         );
     }
 
+    public CancelRegistrationResponse cancelMyRegistration(UUID eventId) {
+        return cancelMyRegistration(eventId, null, null);
+    }
+
+    public CancelRegistrationResponse cancelMyRegistration(UUID eventId, String idempotencyKey, String traceId) {
+        CurrentUser currentUser = CurrentUserProvider.require();
+        if (!currentUser.hasRole("STUDENT")) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+
+        String normalizedKey = normalizeAndValidateIdempotencyKey(idempotencyKey);
+        String effectiveTraceId = normalizeTraceId(traceId);
+        UUID studentId = currentUser.userId();
+
+        AppUser student = appUserRepository.findById(studentId)
+                .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHENTICATED));
+        if (student.getStatus() != UserStatus.ACTIVE) {
+            recordAuditEntry(
+                    new AuditEntry(
+                            studentId,
+                            "STUDENT",
+                            cancelRejectedAudit("EVENT", eventId.toString(), eventId, ErrorCode.FORBIDDEN.name(), null, normalizedKey, Map.of())
+                    ),
+                    effectiveTraceId
+            );
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+
+        EventPreconditionSnapshot eventSnapshot = allocationStore.findEventPreconditionSnapshot(eventId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        if (eventSnapshot.status() != EventStatus.PUBLISHED) {
+            throw new ApiException(ErrorCode.NOT_FOUND);
+        }
+
+        if (normalizedKey != null) {
+            Optional<UUID> cachedCancelId = idempotencyCache.get(Operation.CANCEL, eventId, studentId, normalizedKey);
+            if (cachedCancelId.isPresent()) {
+                return new CancelRegistrationResponse(cachedCancelId.get(), RegistrationStatus.CANCELLED.name());
+            }
+            Optional<UUID> existingCancelledId = allocationStore.findCancelledRegistrationIdByIdempotencyKey(
+                    eventId, studentId, normalizedKey
+            );
+            if (existingCancelledId.isPresent()) {
+                idempotencyCache.put(Operation.CANCEL, eventId, studentId, normalizedKey, existingCancelledId.get());
+                return new CancelRegistrationResponse(existingCancelledId.get(), RegistrationStatus.CANCELLED.name());
+            }
+        }
+
+        // Chạy toàn bộ thao tác hủy, hoàn pool, đôn waitlist SKIP LOCKED và ghi Outbox trong 1 TX;
+        // ghi audit_logs REQUIRES_NEW sau khi TX đóng để không giữ 2 connection HikariCP (A-QE8-01).
+        CancelOutcome outcome = transactionTemplate.execute(status ->
+                executeCancelTransaction(eventId, student, normalizedKey)
+        );
+
+        if (outcome == null) {
+            throw new ApiException(ErrorCode.INTERNAL_ERROR);
+        }
+
+        if (normalizedKey != null && outcome.response() != null && outcome.cacheable()) {
+            idempotencyCache.put(Operation.CANCEL, eventId, studentId, normalizedKey, outcome.response().id());
+        }
+
+        for (AuditEntry auditEntry : outcome.audits()) {
+            recordAuditEntry(auditEntry, effectiveTraceId);
+        }
+
+        if (outcome.error() != null) {
+            throw outcome.error();
+        }
+
+        return outcome.response();
+    }
+
+    private CancelOutcome executeCancelTransaction(UUID eventId, AppUser student, String normalizedKey) {
+        UUID studentId = student.getId();
+        List<AuditEntry> audits = new ArrayList<>();
+
+        LockedEventForCancelSnapshot event = allocationStore.lockEventForCancel(eventId).orElse(null);
+        if (event == null || event.status() != EventStatus.PUBLISHED) {
+            return CancelOutcome.errorOnly(new ApiException(ErrorCode.NOT_FOUND));
+        }
+
+        if (normalizedKey != null) {
+            Optional<UUID> cacheHit = idempotencyCache.get(Operation.CANCEL, eventId, studentId, normalizedKey);
+            if (cacheHit.isPresent()) {
+                return CancelOutcome.replay(new CancelRegistrationResponse(cacheHit.get(), RegistrationStatus.CANCELLED.name()));
+            }
+        }
+
+        Optional<RegistrationRow> activeOpt = allocationStore.lockActiveRegistration(eventId, studentId);
+        if (activeOpt.isEmpty()) {
+            Optional<RegistrationRow> latestOpt = allocationStore.findLatestRegistration(eventId, studentId);
+            if (latestOpt.isEmpty()) {
+                return CancelOutcome.errorOnly(new ApiException(ErrorCode.NOT_FOUND));
+            }
+            RegistrationRow latest = latestOpt.get();
+            if (latest.status() == RegistrationStatus.CANCELLED) {
+                return CancelOutcome.replay(new CancelRegistrationResponse(latest.id(), RegistrationStatus.CANCELLED.name()));
+            }
+            audits.add(new AuditEntry(
+                    studentId,
+                    "STUDENT",
+                    cancelRejectedAudit(
+                            "REGISTRATION",
+                            latest.id().toString(),
+                            eventId,
+                            ErrorCode.VERSION_CONFLICT.name(),
+                            latest.poolId(),
+                            normalizedKey,
+                            Map.of("currentStatus", latest.status().name())
+                    )
+            ));
+            return CancelOutcome.rejected(new ApiException(ErrorCode.VERSION_CONFLICT), audits);
+        }
+
+        RegistrationRow active = activeOpt.get();
+        Instant now = Instant.now(clock);
+
+        if (active.status() == RegistrationStatus.WAITING_LIST) {
+            if (allocationStore.markRegistrationCancelled(active.id(), RegistrationStatus.WAITING_LIST, now) != 1) {
+                throw new ApiException(ErrorCode.INTERNAL_ERROR);
+            }
+            audits.add(new AuditEntry(
+                    studentId,
+                    "STUDENT",
+                    cancelSuccessAudit(active.id(), eventId, RegistrationStatus.WAITING_LIST, active.poolId(), normalizedKey)
+            ));
+            return CancelOutcome.cancelled(
+                    new CancelRegistrationResponse(active.id(), RegistrationStatus.CANCELLED.name()),
+                    audits
+            );
+        }
+
+        Instant cutoff = event.startAt().minus(CANCELLATION_CUTOFF);
+        if (!now.isBefore(cutoff)) {
+            audits.add(new AuditEntry(
+                    studentId,
+                    "STUDENT",
+                    cancelRejectedAudit(
+                            "REGISTRATION",
+                            active.id().toString(),
+                            eventId,
+                            ErrorCode.CANCELLATION_CUTOFF_PASSED.name(),
+                            active.poolId(),
+                            normalizedKey,
+                            Map.of("startAt", event.startAt().toString(), "cutoffAt", cutoff.toString())
+                    )
+            ));
+            return CancelOutcome.rejected(new ApiException(ErrorCode.CANCELLATION_CUTOFF_PASSED), audits);
+        }
+
+        Optional<String> blockingAttendance = allocationStore.findBlockingAttendanceStatus(eventId, studentId);
+        if (blockingAttendance.isPresent()) {
+            String attendanceStatus = blockingAttendance.get();
+            ErrorCode errorCode = "ACCEPTED".equals(attendanceStatus)
+                    ? ErrorCode.ALREADY_CHECKED_IN
+                    : ErrorCode.VERSION_CONFLICT;
+            audits.add(new AuditEntry(
+                    studentId,
+                    "STUDENT",
+                    cancelRejectedAudit(
+                            "REGISTRATION",
+                            active.id().toString(),
+                            eventId,
+                            errorCode.name(),
+                            active.poolId(),
+                            normalizedKey,
+                            Map.of("attendanceStatus", attendanceStatus)
+                    )
+            ));
+            return CancelOutcome.rejected(new ApiException(errorCode), audits);
+        }
+
+        if (allocationStore.markRegistrationCancelled(active.id(), RegistrationStatus.REGISTERED, now) != 1) {
+            throw new ApiException(ErrorCode.INTERNAL_ERROR);
+        }
+
+        EventPoolRow lockedPool = null;
+        if (active.poolId() != null) {
+            lockedPool = allocationStore.lockEventPoolById(eventId, active.poolId())
+                    .orElseThrow(() -> new ApiException(ErrorCode.INTERNAL_ERROR));
+            if (allocationStore.decrementPoolUsed(lockedPool.id()) != 1) {
+                throw new ApiException(ErrorCode.INTERNAL_ERROR);
+            }
+        }
+
+        if (allocationStore.decrementEventRegisteredCount(eventId) != 1) {
+            throw new ApiException(ErrorCode.INTERNAL_ERROR);
+        }
+
+        audits.add(new AuditEntry(
+                studentId,
+                "STUDENT",
+                cancelSuccessAudit(active.id(), eventId, RegistrationStatus.REGISTERED, active.poolId(), normalizedKey)
+        ));
+
+        promoteWaitlistForPool(event, lockedPool, cutoff, active.id(), studentId, now, audits);
+
+        return CancelOutcome.cancelled(
+                new CancelRegistrationResponse(active.id(), RegistrationStatus.CANCELLED.name()),
+                audits
+        );
+    }
+
+    private void promoteWaitlistForPool(
+            LockedEventForCancelSnapshot event,
+            EventPoolRow lockedPool,
+            Instant cutoff,
+            UUID cancellingRegistrationId,
+            UUID cancellingStudentId,
+            Instant now,
+            List<AuditEntry> audits
+    ) {
+        if (event.status() != EventStatus.PUBLISHED || !now.isBefore(cutoff)) {
+            return;
+        }
+        if (lockedPool != null && lockedPool.reservedUntil() != null && now.isBefore(lockedPool.reservedUntil())) {
+            return;
+        }
+
+        UUID eventId = event.id();
+        UUID poolId = lockedPool != null ? lockedPool.id() : null;
+        Set<UUID> excludedIds = new LinkedHashSet<>();
+
+        while (true) {
+            Optional<RegistrationRow> candidateOpt = allocationStore.lockNextWaitlistCandidateSkipLocked(
+                    eventId, poolId, excludedIds
+            );
+            if (candidateOpt.isEmpty()) {
+                break;
+            }
+
+            RegistrationRow candidate = candidateOpt.get();
+            String skipReason = evaluatePromotionIneligibilityReason(eventId, lockedPool, candidate, now);
+            if (skipReason != null) {
+                excludedIds.add(candidate.id());
+                audits.add(new AuditEntry(
+                        null,
+                        "SYSTEM",
+                        waitlistSkippedAudit(
+                                candidate,
+                                eventId,
+                                poolId,
+                                skipReason,
+                                cancellingStudentId,
+                                cancellingRegistrationId
+                        )
+                ));
+                continue;
+            }
+
+            if (lockedPool != null && allocationStore.incrementPoolUsed(lockedPool.id()) != 1) {
+                break;
+            }
+            if (allocationStore.incrementEventRegisteredCount(eventId) != 1) {
+                if (lockedPool != null) {
+                    allocationStore.decrementPoolUsed(lockedPool.id());
+                }
+                break;
+            }
+            if (allocationStore.promoteRegistrationToRegistered(candidate.id(), now) != 1) {
+                allocationStore.decrementEventRegisteredCount(eventId);
+                if (lockedPool != null) {
+                    allocationStore.decrementPoolUsed(lockedPool.id());
+                }
+                break;
+            }
+
+            Map<String, Object> outboxPayload = new LinkedHashMap<>();
+            outboxPayload.put("userId", candidate.studentId().toString());
+            outboxPayload.put("eventId", eventId.toString());
+            outboxPayload.put("registrationId", candidate.id().toString());
+            if (poolId != null) {
+                outboxPayload.put("poolId", poolId.toString());
+            }
+            outboxPayload.put("eventTitle", event.title());
+            outboxPayload.put("title", "Bạn đã được đôn lên danh sách tham gia");
+            outboxPayload.put(
+                    "body",
+                    "Bạn đã được tự động chuyển từ hàng chờ sang trạng thái REGISTERED cho sự kiện \"" + event.title() + "\"."
+            );
+            outboxPublisher.publish(NOTIFY_WAITLIST_PROMOTED, outboxPayload);
+
+            audits.add(new AuditEntry(
+                    null,
+                    "SYSTEM",
+                    waitlistPromotedAudit(
+                            candidate,
+                            eventId,
+                            poolId,
+                            cancellingStudentId,
+                            cancellingRegistrationId
+                    )
+            ));
+            break;
+        }
+    }
+
+    private String evaluatePromotionIneligibilityReason(
+            UUID eventId,
+            EventPoolRow lockedPool,
+            RegistrationRow candidate,
+            Instant now
+    ) {
+        AppUser candidateUser = appUserRepository.findById(candidate.studentId()).orElse(null);
+        if (candidateUser == null || candidateUser.getStatus() != UserStatus.ACTIVE) {
+            return "USER_NOT_ACTIVE";
+        }
+        if (candidateUser.getRoles() == null || !candidateUser.getRoles().contains("STUDENT")) {
+            return "ROLE_NOT_STUDENT";
+        }
+        if (allocationStore.hasActiveRestriction(candidate.studentId(), now)) {
+            return "STUDENT_PENALIZED";
+        }
+        if (candidateUser.getClassId() == null
+                || !allocationStore.isClassInEventAudience(eventId, candidateUser.getClassId())) {
+            return "NOT_IN_AUDIENCE";
+        }
+        if (lockedPool != null) {
+            Optional<EventPoolMatcher.StudentScopeProfile> profileOpt = allocationStore.findStudentScopeProfile(
+                    candidate.studentId(), candidateUser.getClassId()
+            );
+            if (profileOpt.isEmpty() || !EventPoolMatcher.matches(lockedPool, profileOpt.get())) {
+                return "OUT_OF_POOL_SCOPE";
+            }
+        }
+        return null;
+    }
+
     private ApiException rejectAndAudit(
             UUID eventId,
             UUID studentId,
@@ -409,6 +750,146 @@ public class RegistrationService {
                     ex.getMessage()
             );
         }
+    }
+
+    private void recordAuditEntry(AuditEntry entry, String effectiveTraceId) {
+        AuditPayload audit = entry.payload();
+        try {
+            auditService.record(
+                    entry.actorId(),
+                    entry.actorRole(),
+                    audit.action(),
+                    audit.targetType(),
+                    audit.targetId(),
+                    audit.outcome(),
+                    audit.reasonCode(),
+                    audit.details(),
+                    effectiveTraceId
+            );
+        } catch (RuntimeException ex) {
+            log.error(
+                    "Không thể ghi audit sau khi giao dịch hủy đăng ký đã commit [action={}, targetType={}, targetId={}, traceId={}]: {}",
+                    audit.action(),
+                    audit.targetType(),
+                    audit.targetId(),
+                    effectiveTraceId,
+                    ex.getMessage()
+            );
+        }
+    }
+
+    private static AuditPayload cancelSuccessAudit(
+            UUID registrationId,
+            UUID eventId,
+            RegistrationStatus previousStatus,
+            UUID poolId,
+            String normalizedKey
+    ) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("eventId", eventId.toString());
+        details.put("previousStatus", previousStatus.name());
+        details.put("status", RegistrationStatus.CANCELLED.name());
+        if (poolId != null) {
+            details.put("poolId", poolId.toString());
+        }
+        if (normalizedKey != null) {
+            details.put("idempotencyKey", normalizedKey);
+        }
+        return new AuditPayload(
+                "REGISTRATION_CANCEL",
+                "REGISTRATION",
+                registrationId.toString(),
+                "SUCCESS",
+                null,
+                details
+        );
+    }
+
+    private static AuditPayload cancelRejectedAudit(
+            String targetType,
+            String targetId,
+            UUID eventId,
+            String reasonCode,
+            UUID poolId,
+            String normalizedKey,
+            Map<String, Object> extraDetails
+    ) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("eventId", eventId.toString());
+        if (poolId != null) {
+            details.put("poolId", poolId.toString());
+        }
+        if (normalizedKey != null) {
+            details.put("idempotencyKey", normalizedKey);
+        }
+        if (extraDetails != null && !extraDetails.isEmpty()) {
+            details.putAll(extraDetails);
+        }
+        return new AuditPayload(
+                "REGISTRATION_CANCEL",
+                targetType,
+                targetId,
+                "REJECTED",
+                reasonCode,
+                details
+        );
+    }
+
+    private static AuditPayload waitlistSkippedAudit(
+            RegistrationRow candidate,
+            UUID eventId,
+            UUID poolId,
+            String reasonCode,
+            UUID triggeredByStudentId,
+            UUID triggeredByRegistrationId
+    ) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("eventId", eventId.toString());
+        if (poolId != null) {
+            details.put("poolId", poolId.toString());
+        }
+        details.put("candidateStudentId", candidate.studentId().toString());
+        if (candidate.waitOrder() != null) {
+            details.put("waitOrder", candidate.waitOrder());
+        }
+        details.put("triggeredByStudentId", triggeredByStudentId.toString());
+        details.put("triggeredByRegistrationId", triggeredByRegistrationId.toString());
+        return new AuditPayload(
+                "WAITLIST_PROMOTE_SKIPPED",
+                "REGISTRATION",
+                candidate.id().toString(),
+                "REJECTED",
+                reasonCode,
+                details
+        );
+    }
+
+    private static AuditPayload waitlistPromotedAudit(
+            RegistrationRow candidate,
+            UUID eventId,
+            UUID poolId,
+            UUID triggeredByStudentId,
+            UUID triggeredByRegistrationId
+    ) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("eventId", eventId.toString());
+        if (poolId != null) {
+            details.put("poolId", poolId.toString());
+        }
+        details.put("promotedStudentId", candidate.studentId().toString());
+        if (candidate.waitOrder() != null) {
+            details.put("previousWaitOrder", candidate.waitOrder());
+        }
+        details.put("triggeredByStudentId", triggeredByStudentId.toString());
+        details.put("triggeredByRegistrationId", triggeredByRegistrationId.toString());
+        return new AuditPayload(
+                "WAITLIST_PROMOTED",
+                "REGISTRATION",
+                candidate.id().toString(),
+                "SUCCESS",
+                null,
+                details
+        );
     }
 
     private RegistrationResponse toReplayResponse(RegistrationRow row) {
@@ -526,6 +1007,36 @@ public class RegistrationService {
 
         static RegisterOutcome rejected(ApiException error, AuditPayload audit) {
             return new RegisterOutcome(null, error, audit, false);
+        }
+    }
+
+    private record AuditEntry(
+            UUID actorId,
+            String actorRole,
+            AuditPayload payload
+    ) {
+    }
+
+    private record CancelOutcome(
+            CancelRegistrationResponse response,
+            ApiException error,
+            List<AuditEntry> audits,
+            boolean cacheable
+    ) {
+        static CancelOutcome cancelled(CancelRegistrationResponse response, List<AuditEntry> audits) {
+            return new CancelOutcome(response, null, List.copyOf(audits), true);
+        }
+
+        static CancelOutcome replay(CancelRegistrationResponse response) {
+            return new CancelOutcome(response, null, List.of(), true);
+        }
+
+        static CancelOutcome rejected(ApiException error, List<AuditEntry> audits) {
+            return new CancelOutcome(null, error, List.copyOf(audits), false);
+        }
+
+        static CancelOutcome errorOnly(ApiException error) {
+            return new CancelOutcome(null, error, List.of(), false);
         }
     }
 }
