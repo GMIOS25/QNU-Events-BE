@@ -47,6 +47,21 @@ public class AppUser {
     @Column(name = "role", nullable = false, length = 30)
     private Set<String> roles = new HashSet<>();
 
+    @Column(name = "must_change_password", nullable = false)
+    private boolean mustChangePassword = false;
+
+    @Column(name = "failed_login_attempts", nullable = false)
+    private short failedLoginAttempts = 0;
+
+    @Column(name = "last_failed_at")
+    private Instant lastFailedAt;
+
+    @Column(name = "locked_until")
+    private Instant lockedUntil;
+
+    @Column(name = "auth_version", nullable = false)
+    private int authVersion = 0;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -86,6 +101,16 @@ public class AppUser {
     public void setStatus(UserStatus status) { this.status = status; }
     public Set<String> getRoles() { return roles; }
     public void setRoles(Set<String> roles) { this.roles = roles; }
+    public boolean isMustChangePassword() { return mustChangePassword; }
+    public void setMustChangePassword(boolean mustChangePassword) { this.mustChangePassword = mustChangePassword; }
+    public short getFailedLoginAttempts() { return failedLoginAttempts; }
+    public void setFailedLoginAttempts(short failedLoginAttempts) { this.failedLoginAttempts = failedLoginAttempts; }
+    public Instant getLastFailedAt() { return lastFailedAt; }
+    public void setLastFailedAt(Instant lastFailedAt) { this.lastFailedAt = lastFailedAt; }
+    public Instant getLockedUntil() { return lockedUntil; }
+    public void setLockedUntil(Instant lockedUntil) { this.lockedUntil = lockedUntil; }
+    public int getAuthVersion() { return authVersion; }
+    public void setAuthVersion(int authVersion) { this.authVersion = authVersion; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

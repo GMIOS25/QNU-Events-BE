@@ -1,0 +1,33 @@
+meta {
+  name: S2-EVT-08 - Preview sự kiện Pools trước khi công bố -> 200
+  type: http
+  seq: 8
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtPoolId}}/preview
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+script:post-response {
+  if (res.getStatus() === 200) bru.setVar("s2EvtPoolPrevVer", String(res.getBody().previewVersion));
+}
+
+tests {
+  test("HTTP 200 OK trả về previewVersion", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().previewVersion).to.be.a("number");
+  });
+}
+
+docs {
+  Chuẩn bị công bố sự kiện s2EvtPoolId.
+}

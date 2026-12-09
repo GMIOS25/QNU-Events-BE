@@ -1,0 +1,37 @@
+meta {
+  name: S2-IMP-07 (QE-104) - Import đơn vị/khoa dryRun=true -> 200 ImportReport
+  type: http
+  seq: 17
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/admin/imports/departments?importMode=UPSERT&dryRun=true
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+body:multipart-form {
+  file: @file(fixtures/bruno-departments.csv)
+}
+
+tests {
+  test("HTTP 200 OK dryRun=true, validRows=1, errorCount=0", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.entityType).to.equal("DEPARTMENT");
+    expect(body.dryRun).to.equal(true);
+    expect(body.summary.validRows).to.equal(1);
+    expect(body.summary.errorCount).to.equal(0);
+  });
+}
+
+docs {
+  QE-104: Kiểm thử xem trước (dryRun=true) import đơn vị/khoa synthetic BRU901.
+}

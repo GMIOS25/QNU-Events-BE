@@ -1,5 +1,5 @@
 meta {
-  name: TC-4.3-21 - Sai HTTP method DELETE /api/v1/events/id -> 403 denyAll
+  name: TC-4.3-21 (QE-102) - Owner gọi DELETE sự kiện PUBLISHED -> 409 VERSION_CONFLICT
   type: http
   seq: 20
   tags: [
@@ -18,18 +18,19 @@ auth:bearer {
 }
 
 tests {
-  test("HTTP 403 và mã lỗi FORBIDDEN", function() {
-    expect(res.getStatus()).to.equal(403);
+  test("Sprint 2 QE-102: HTTP 409 VERSION_CONFLICT (chỉ cho xóa bản nháp DRAFT)", function() {
+    expect(res.getStatus()).to.equal(409);
     const body = res.getBody();
     expect(body).to.be.an("object");
-    expect(body.code).to.equal("FORBIDDEN");
+    expect(body.code).to.equal("VERSION_CONFLICT");
     expect(body.message).to.be.a("string").and.not.be.empty;
     expect(body.traceId).to.be.a("string").and.not.be.empty;
     expect(body.timestamp).to.be.a("string").and.not.be.empty;
     expect(body.details).to.be.an("object");
+    expect(body.details.status).to.equal("PUBLISHED");
   });
 }
 
 docs {
-  TC-4.3-21: Rule anyRequest().denyAll() chặn DELETE /api/v1/events/id bằng 403 FORBIDDEN.
+  TC-4.3-21 (Cập nhật Sprint 2 QE-102): DELETE /api/v1/events/{id} đã mở cho EVENT_OWNER nhưng chỉ xóa được DRAFT chưa có đăng ký; gọi trên PUBLISHED trả 409 VERSION_CONFLICT.
 }

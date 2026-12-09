@@ -1,0 +1,31 @@
+meta {
+  name: TC-EVT-026 - RBAC SYSTEM_ADMIN gọi GET /classes -> 200 (màn phân công BCS/CVHT)
+  type: http
+  seq: 56
+  tags: [
+    events
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/classes
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+tests {
+  test("HTTP 200 và trả về mảng lớp có lớp K49CNTT1", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body).to.be.an("array");
+    expect(body.some(c => c.id === bru.getEnvVar("classK49Cntt1"))).to.equal(true);
+  });
+}
+
+docs {
+  TC-EVT-026: từ QE-103 SYSTEM_ADMIN được xem danh sách lớp để nạp dropdown ở màn phân công BCS/CVHT; các endpoint quản lý sự kiện khác vẫn chặn admin (xem kịch bản 57).
+}

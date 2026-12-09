@@ -31,6 +31,9 @@ public class AttendanceAttempt {
     @Column(name = "idempotency_key", nullable = false, length = 100)
     private String idempotencyKey;
 
+    @Column(name = "payload_hash", length = 64)
+    private String payloadHash;
+
     @Column(nullable = false, length = 20)
     private String outcome;
 
@@ -65,11 +68,32 @@ public class AttendanceAttempt {
             String responseBody,
             Instant createdAt
     ) {
+        this(
+                id, eventId, studentId, method, idempotencyKey, null,
+                outcome, reasonCode, counted, httpStatus, responseBody, createdAt
+        );
+    }
+
+    public AttendanceAttempt(
+            UUID id,
+            UUID eventId,
+            UUID studentId,
+            String method,
+            String idempotencyKey,
+            String payloadHash,
+            String outcome,
+            String reasonCode,
+            boolean counted,
+            short httpStatus,
+            String responseBody,
+            Instant createdAt
+    ) {
         this.id = id != null ? id : UUID.randomUUID();
         this.eventId = eventId;
         this.studentId = studentId;
         this.method = method != null ? method : "DYNAMIC_QR";
         this.idempotencyKey = idempotencyKey;
+        this.payloadHash = payloadHash;
         this.outcome = outcome;
         this.reasonCode = reasonCode;
         this.counted = counted;
@@ -83,6 +107,7 @@ public class AttendanceAttempt {
     public UUID getStudentId() { return studentId; }
     public String getMethod() { return method; }
     public String getIdempotencyKey() { return idempotencyKey; }
+    public String getPayloadHash() { return payloadHash; }
     public String getOutcome() { return outcome; }
     public String getReasonCode() { return reasonCode; }
     public boolean isCounted() { return counted; }

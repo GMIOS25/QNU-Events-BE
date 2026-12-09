@@ -1,0 +1,29 @@
+meta {
+  name: S2-REG-13 - sv001 đăng ký sự kiện < 12h -> 201 REGISTERED
+  type: http
+  seq: 13
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2RegSoonId}}/registrations
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+tests {
+  test("HTTP 201 REGISTERED", function() {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().status).to.equal("REGISTERED");
+  });
+}
+
+docs {
+  sv001 lấy suất 1/1 cho sự kiện sắp diễn ra trong 2h.
+}

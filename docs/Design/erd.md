@@ -1,6 +1,7 @@
-# Thiết kế CSDL (ERD) — Sprint 1
+# Thiết kế CSDL (ERD) — Sprint 1 (`V1`) & Tham chiếu `V2`
 
-> Lược đồ cơ sở dữ liệu quan hệ cho Sprint 1 của hệ thống **QNU-Events**, được ánh xạ trực tiếp từ file migration Flyway [`V1__sprint1_core_schema.sql`](../../src/main/resources/db/migration/V1__sprint1_core_schema.sql).
+> Lược đồ cơ sở dữ liệu quan hệ cho Sprint 1 của hệ thống **QNU-Events**, được ánh xạ trực tiếp từ file migration Flyway [`V1__sprint1_core_schema.sql`](../../src/main/resources/db/migration/V1__sprint1_core_schema.sql).  
+> Phần mở rộng lược đồ đóng băng cho Sprint 2–3 (`CVHT`, `event_pools`, `wait_order`, `attendance_evidences`, `appeals`, `student_restrictions`, `outbox_events`, tổ chức CSV) xem tại [`v2-schema-blueprint.md`](v2-schema-blueprint.md).
 
 ---
 
@@ -155,3 +156,14 @@ erDiagram
 
 4. **Tính Bất biến của `audit_logs` (Append-Only Trigger)**:
    - Trigger `trg_audit_logs_immutable` chặn hoàn toàn các câu lệnh `UPDATE` hoặc `DELETE` trên bảng `audit_logs`.
+
+---
+
+## 3. Tham chiếu Mở rộng Lược đồ `V2` (Sprint 2–3)
+
+> Lược đồ `V2` được hợp nhất duy nhất bởi Agent nền tảng (`A0`) trong `V2__sprint2_core_extensions.sql`; chi tiết cột, kiểu dữ liệu, chỉ mục và seed xem tại [`v2-schema-blueprint.md`](v2-schema-blueprint.md).
+
+- **Xác thực & Hồ sơ:** mở rộng `user_role` thêm `'CVHT'`; mở rộng `app_user` (`email`, `google_sub`, `must_change_password`, `failed_login_attempts`, `last_failed_at`, `locked_until`, `auth_version`, `unit_id`) & `auth_session` (`refresh_token_hash`, `remember_me`); thêm `credential_tokens`, `student_profile`, `bcs_class_assignment`, `advisor_class_assignment`.
+- **Tổ chức & Danh mục:** thêm `org_department`, `org_specialization`, `intake_program`, `activity_category` (seed 08 danh mục chuẩn `COMMON_ACTIVITY_TYPES`, không đặt DB FK lên `events.activity_type` và không tạo `system_settings`).
+- **Sự kiện & Quota:** mở rộng `events` (`title varchar(255)`, 4 trường tùy chọn `REQ-EVT-003`, `next_wait_order`, `registration_closed_early`, `attendance_manual_state`, `allow_offline_sync`, GPS/evidence/cancel/noshow columns); thêm `event_pools` và mở rộng `registrations` (`pool_id`, `waiting_at`, `wait_order`).
+- **Điểm danh, Minh chứng, Khiếu nại, Thông báo & Outbox:** mở rộng `attendance_attempts` (`payload_hash`), `attendances` (`gps_*`, `checkin_distance_meters`, `suspicious_*`, `is_offline_late_sync`); thêm `attendance_evidences`, `appeals` (kèm `assigned_role`), `student_restrictions`, `notifications`, `outbox_events`.

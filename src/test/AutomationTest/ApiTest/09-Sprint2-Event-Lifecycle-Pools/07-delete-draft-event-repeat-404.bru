@@ -1,0 +1,29 @@
+meta {
+  name: S2-EVT-07 (QE-102) - Gọi lại DELETE trên sự kiện đã xóa -> 404 NOT_FOUND
+  type: http
+  seq: 7
+  tags: [
+    sprint2
+  ]
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtDelId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+tests {
+  test("HTTP 404 NOT_FOUND khi xóa lại sự kiện không còn tồn tại", function() {
+    expect(res.getStatus()).to.equal(404);
+    expect(res.getBody().code).to.equal("NOT_FOUND");
+  });
+}
+
+docs {
+  QE-102: Gọi DELETE lần hai sau khi đã xóa trả 404 NOT_FOUND.
+}

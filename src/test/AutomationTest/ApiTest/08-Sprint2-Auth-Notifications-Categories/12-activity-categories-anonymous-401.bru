@@ -1,0 +1,25 @@
+meta {
+  name: S2-CAT-03 - Ẩn danh gọi GET /api/v1/activity-categories -> 401 UNAUTHENTICATED
+  type: http
+  seq: 12
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/activity-categories
+  body: none
+  auth: none
+}
+
+tests {
+  test("HTTP 401 UNAUTHENTICATED", function() {
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getBody().code).to.equal("UNAUTHENTICATED");
+  });
+}
+
+docs {
+  QE-12: Endpoint danh mục hoạt động yêu cầu xác thực.
+}

@@ -1,0 +1,37 @@
+meta {
+  name: S2-APP-09 (QE-60) - CVHT từ chối đơn nhưng bỏ trống note -> 400 VALIDATION_FAILED
+  type: http
+  seq: 9
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/advisor/appeals/{{s2AppealR1Id}}/decide
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenCvht01}}
+}
+
+body:json {
+  {
+    "decision": "REJECTED",
+    "note": "   "
+  }
+}
+
+tests {
+  test("HTTP 400 VALIDATION_FAILED khi REJECTED thiếu note", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(res.getBody().code).to.equal("VALIDATION_FAILED");
+  });
+}
+
+docs {
+  QE-60 / A-REV-16: Quyết định REJECTED bắt buộc note từ 1..2000 ký tự.
+}

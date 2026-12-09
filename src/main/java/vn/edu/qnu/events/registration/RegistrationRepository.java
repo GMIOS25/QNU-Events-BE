@@ -26,7 +26,9 @@ public interface RegistrationRepository extends JpaRepository<Registration, UUID
     @Query("""
         SELECT r FROM Registration r
         WHERE r.eventId = :eventId AND r.studentId = :studentId
-        ORDER BY r.createdAt DESC
+        ORDER BY CASE WHEN r.status IN ('REGISTERED', 'WAITING_LIST') THEN 0 ELSE 1 END ASC,
+                 r.createdAt DESC,
+                 r.id DESC
         LIMIT 1
     """)
     Optional<Registration> findLatestByEventAndStudent(

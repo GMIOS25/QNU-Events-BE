@@ -56,6 +56,13 @@ app:
   security:
     jwt-secret: ${JWT_SECRET:}
     jwt-access-token-validity-seconds: ${JWT_ACCESS_TOKEN_VALIDITY_SECONDS:28800}
+    jwt-refresh-token-validity-seconds: ${JWT_REFRESH_TOKEN_VALIDITY_SECONDS:604800}
+    cookie-secure: ${AUTH_COOKIE_SECURE:true}
+    google-allowed-domains: ${APP_GOOGLE_ALLOWED_DOMAINS:st.qnu.edu.vn,qnu.edu.vn}
+  storage:
+    evidence-dir: ${APP_STORAGE_EVIDENCE_DIR:./data/evidence}
+  attendance:
+    offline-sync-max-window-hours: ${OFFLINE_SYNC_MAX_WINDOW_HOURS:24}
   qr:
     signing-secret: ${QR_SIGNING_SECRET:}
     epoch-seconds: ${QR_EPOCH_SECONDS:10}

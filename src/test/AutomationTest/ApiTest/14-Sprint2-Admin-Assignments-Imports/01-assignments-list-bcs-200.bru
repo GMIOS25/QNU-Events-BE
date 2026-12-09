@@ -1,0 +1,31 @@
+meta {
+  name: S2-ADM-01 (QE-103) - SYSTEM_ADMIN lấy danh sách phân công BCS GET /admin/class-assignments -> 200
+  type: http
+  seq: 1
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/admin/class-assignments?type=BCS&page=0&size=20
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+tests {
+  test("HTTP 200 OK trả về cấu trúc phân trang class-assignments", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.content).to.be.an("array");
+    expect(body.totalElements).to.be.a("number");
+  });
+}
+
+docs {
+  QE-103: GET /api/v1/admin/class-assignments?type=BCS cho SYSTEM_ADMIN.
+}

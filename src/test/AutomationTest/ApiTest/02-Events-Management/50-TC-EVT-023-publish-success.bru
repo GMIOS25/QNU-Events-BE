@@ -27,6 +27,7 @@ body:json {
 script:post-response {
   if (res.getStatus() === 200) {
     bru.setVar("evtMainPublishedAt", res.getBody().publishedAt);
+    bru.setVar("evtMainPublishedVersion", String(res.getBody().version));
   }
 }
 

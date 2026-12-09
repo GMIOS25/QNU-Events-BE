@@ -1,0 +1,38 @@
+meta {
+  name: S2-REV-01 - Đăng nhập BCS lớp K49CNTT1 (bruno_bcs_dual) -> 200
+  type: http
+  seq: 1
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "loginId": "{{brunoBcsDualUser}}",
+    "password": "{{demoPassword}}"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 200) bru.setVar("tokenBcsDual", res.getBody().accessToken);
+}
+
+tests {
+  test("HTTP 200 OK đăng nhập bruno_bcs_dual có cả STUDENT và CLASS_REPRESENTATIVE", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().user.roles).to.include("CLASS_REPRESENTATIVE");
+    expect(res.getBody().user.roles).to.include("STUDENT");
+  });
+}
+
+docs {
+  QE-43: Đăng nhập tài khoản BCS được phân công lớp K49CNTT1.
+}

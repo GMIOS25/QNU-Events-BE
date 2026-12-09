@@ -1,0 +1,29 @@
+meta {
+  name: S2-EVT-14 (QE-102) - Xác minh sv002 đã tự động lên REGISTERED sau khi tăng capacity -> 200
+  type: http
+  seq: 14
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtPoolId}}/registrations/me
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv002}}
+}
+
+tests {
+  test("HTTP 200 OK và sv002 chuyển từ WAITING_LIST -> REGISTERED", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("REGISTERED");
+  });
+}
+
+docs {
+  QE-102: Xác minh kết quả auto-promote WAITING_LIST khi tăng pool capacity.
+}

@@ -1,0 +1,36 @@
+meta {
+  name: S2-REG-03 - Publish sự kiện > 12h -> 200
+  type: http
+  seq: 3
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2RegFarId}}/publish
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "confirm": true,
+    "previewVersion": 0
+  }
+}
+
+tests {
+  test("HTTP 200 PUBLISHED", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("PUBLISHED");
+  });
+}
+
+docs {
+  Công bố sự kiện s2RegFarId.
+}

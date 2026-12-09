@@ -1,0 +1,36 @@
+meta {
+  name: S2-EVT-17 (QE-32) - PATCH /events/{id}/state CLOSE_REG đóng cổng đăng ký sớm -> 200
+  type: http
+  seq: 17
+  tags: [
+    sprint2
+  ]
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtPoolId}}/state
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "action": "CLOSE_REG"
+  }
+}
+
+tests {
+  test("HTTP 200 OK với registrationClosedEarly=true, registrationOpen=false", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().registrationClosedEarly).to.equal(true);
+    expect(res.getBody().registrationOpen).to.equal(false);
+  });
+}
+
+docs {
+  QE-32: Chủ sự kiện đóng cổng đăng ký sớm bằng PATCH /state CLOSE_REG.
+}

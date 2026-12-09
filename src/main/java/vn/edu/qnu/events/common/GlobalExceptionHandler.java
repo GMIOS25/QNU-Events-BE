@@ -5,8 +5,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.core.PropertyReferenceException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -19,6 +21,9 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.Clock;
@@ -183,6 +188,83 @@ public class GlobalExceptionHandler {
                 Instant.now(clock)
         );
         return ResponseEntity.status(ErrorCode.NOT_FOUND.getHttpStatus()).body(error);
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiError> handleDataIntegrityViolation(DataIntegrityViolationException ex, HttpServletRequest request) {
+        String traceId = resolveTraceId(request);
+        Throwable mostSpecific = ex.getMostSpecificCause();
+        log.warn("Data integrity violation (traceId: {}): {}", traceId, mostSpecific != null ? mostSpecific.getMessage() : ex.getMessage());
+        ApiError error = new ApiError(
+                ErrorCode.VERSION_CONFLICT.name(),
+                "Xung đột dữ liệu hoặc vi phạm ràng buộc toàn vẹn.",
+                Map.of(),
+                traceId,
+                Instant.now(clock)
+        );
+        return ResponseEntity.status(ErrorCode.VERSION_CONFLICT.getHttpStatus()).body(error);
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiError> handleMaxUploadSizeExceeded(MaxUploadSizeExceededException ex, HttpServletRequest request) {
+        String traceId = resolveTraceId(request);
+        String requestUri = request != null ? request.getRequestURI() : null;
+        log.warn("Upload size exceeded (traceId: {}, uri: {}): {}", traceId, requestUri, ex.getMessage());
+
+        if (isEvidenceUploadPath(requestUri)) {
+            ApiError error = new ApiError(
+                    ErrorCode.INVALID_EVIDENCE_FILE.name(),
+                    ErrorCode.INVALID_EVIDENCE_FILE.getDefaultMessage(),
+                    Map.of(),
+                    traceId,
+                    Instant.now(clock)
+            );
+            return ResponseEntity.status(ErrorCode.INVALID_EVIDENCE_FILE.getHttpStatus()).body(error);
+        }
+
+        if (isAdminImportPath(requestUri)) {
+            ApiError error = new ApiError(
+                    "FILE_TOO_LARGE",
+                    "Kích thước tệp vượt quá giới hạn 10MB.",
+                    Map.of(),
+                    traceId,
+                    Instant.now(clock)
+            );
+            return ResponseEntity.status(HttpStatus.valueOf(413)).body(error);
+        }
+
+        ApiError error = new ApiError(
+                ErrorCode.VALIDATION_FAILED.name(),
+                "Kích thước tệp tải lên vượt quá giới hạn cho phép.",
+                Map.of(),
+                traceId,
+                Instant.now(clock)
+        );
+        return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.getHttpStatus()).body(error);
+    }
+
+    private static boolean isEvidenceUploadPath(String requestUri) {
+        return requestUri != null
+                && requestUri.matches("^/api/v1/events/[^/]+/attendance/(evidence|proxy)/?$");
+    }
+
+    private static boolean isAdminImportPath(String requestUri) {
+        return requestUri != null
+                && requestUri.matches("^/api/v1/admin/imports/(students|departments|specializations|intake-programs|classes)/?$");
+    }
+
+    @ExceptionHandler({MissingServletRequestPartException.class, MultipartException.class})
+    public ResponseEntity<ApiError> handleMultipartException(Exception ex, HttpServletRequest request) {
+        String traceId = resolveTraceId(request);
+        log.warn("Multipart request error (traceId: {}): {}", traceId, ex.getMessage());
+        ApiError error = new ApiError(
+                ErrorCode.VALIDATION_FAILED.name(),
+                "Yêu cầu tải tệp không hợp lệ hoặc thiếu dữ liệu multipart.",
+                Map.of(),
+                traceId,
+                Instant.now(clock)
+        );
+        return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.getHttpStatus()).body(error);
     }
 
     @ExceptionHandler(Exception.class)

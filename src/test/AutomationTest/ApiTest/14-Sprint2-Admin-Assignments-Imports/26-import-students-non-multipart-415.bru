@@ -1,0 +1,35 @@
+meta {
+  name: S2-IMP-16 (QE-62) - Gửi Content-Type application/json vào endpoint multipart -> 415 FILE_UNSUPPORTED_MEDIA_TYPE
+  type: http
+  seq: 26
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/admin/imports/students
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+body:json {
+  {
+    "invalid": true
+  }
+}
+
+tests {
+  test("HTTP 415 FILE_UNSUPPORTED_MEDIA_TYPE", function() {
+    expect(res.getStatus()).to.equal(415);
+    expect(res.getBody().code).to.equal("FILE_UNSUPPORTED_MEDIA_TYPE");
+  });
+}
+
+docs {
+  QE-62: Endpoint import từ chối request không phải multipart/form-data bằng HTTP 415.
+}

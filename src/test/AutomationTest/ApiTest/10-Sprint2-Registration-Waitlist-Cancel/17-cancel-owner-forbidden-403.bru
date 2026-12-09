@@ -1,0 +1,29 @@
+meta {
+  name: S2-REG-17 (QE-40) - EVENT_OWNER gọi DELETE /registrations/me -> 403 FORBIDDEN
+  type: http
+  seq: 17
+  tags: [
+    sprint2
+  ]
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/events/{{s2RegSoonId}}/registrations/me
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+tests {
+  test("HTTP 403 FORBIDDEN cho vai trò ngoài STUDENT", function() {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().code).to.equal("FORBIDDEN");
+  });
+}
+
+docs {
+  QE-40: Kiểm tra RBAC chặn non-STUDENT gọi DELETE /registrations/me.
+}

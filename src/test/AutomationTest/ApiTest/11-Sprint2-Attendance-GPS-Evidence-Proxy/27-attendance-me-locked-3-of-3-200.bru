@@ -1,0 +1,33 @@
+meta {
+  name: S2-ATT-27 (QE-98/QE-55) - GET /events/{id}/attendance/me phản ánh khóa 3/3 lượt GPS cho sv002 -> 200
+  type: http
+  seq: 27
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/events/{{s2GpsEvtId}}/attendance/me
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv002}}
+}
+
+tests {
+  test("HTTP 200 OK attemptCount=3, maxAttempts=3, remainingAttempts=0, canRetry=false", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.attemptCount).to.equal(3);
+    expect(body.maxAttempts).to.equal(3);
+    expect(body.remainingAttempts).to.equal(0);
+    expect(body.canRetry).to.equal(false);
+  });
+}
+
+docs {
+  QE-98 / QE-55: Xác minh GET /api/v1/events/{id}/attendance/me phản ánh đúng bộ đếm 3/3 lượt thất bại GPS sau F5.
+}

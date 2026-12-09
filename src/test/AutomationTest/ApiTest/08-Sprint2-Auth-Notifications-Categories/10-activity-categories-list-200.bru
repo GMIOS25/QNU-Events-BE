@@ -1,0 +1,32 @@
+meta {
+  name: S2-CAT-01 - STUDENT gọi GET /api/v1/activity-categories -> 200 (08 danh mục chuẩn)
+  type: http
+  seq: 10
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/activity-categories
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+tests {
+  test("HTTP 200 OK trả về đủ 8 danh mục hoạt động đang bật", function() {
+    expect(res.getStatus()).to.equal(200);
+    const list = res.getBody();
+    expect(list).to.be.an("array");
+    expect(list.length).to.be.at.least(8);
+    expect(list[0]).to.have.all.keys("code", "name", "defaultPoints");
+  });
+}
+
+docs {
+  QE-12: GET /api/v1/activity-categories mở cho mọi người dùng đã xác thực.
+}

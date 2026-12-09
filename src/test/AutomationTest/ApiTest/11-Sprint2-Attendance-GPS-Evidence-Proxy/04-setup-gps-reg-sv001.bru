@@ -1,0 +1,29 @@
+meta {
+  name: S2-ATT-04 - sv001 đăng ký sự kiện GPS -> 201
+  type: http
+  seq: 4
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2GpsEvtId}}/registrations
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+tests {
+  test("HTTP 201 REGISTERED", function() {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().status).to.equal("REGISTERED");
+  });
+}
+
+docs {
+  Đăng ký sv001 cho sự kiện GPS.
+}

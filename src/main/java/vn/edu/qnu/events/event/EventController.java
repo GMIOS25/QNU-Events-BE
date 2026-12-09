@@ -5,7 +5,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -22,9 +24,17 @@ import java.util.UUID;
 public class EventController {
 
     private final EventService eventService;
+    private final EventLifecycleService eventLifecycleService;
+    private final EventEditService eventEditService;
 
-    public EventController(EventService eventService) {
+    public EventController(
+            EventService eventService,
+            EventLifecycleService eventLifecycleService,
+            EventEditService eventEditService
+    ) {
         this.eventService = eventService;
+        this.eventLifecycleService = eventLifecycleService;
+        this.eventEditService = eventEditService;
     }
 
     @PostMapping
@@ -35,7 +45,7 @@ public class EventController {
 
     @PutMapping("/{id}")
     public EventDetail update(@PathVariable UUID id, @Valid @RequestBody EventUpsert upsert) {
-        return eventService.update(id, upsert);
+        return eventEditService.update(id, upsert);
     }
 
     @GetMapping("/{id}/preview")
@@ -48,18 +58,38 @@ public class EventController {
         return eventService.publish(id, request);
     }
 
+    @PatchMapping("/{id}/state")
+    public EventDetail updateState(@PathVariable UUID id, @Valid @RequestBody EventStateRequest request) {
+        return eventLifecycleService.updateState(id, request.action());
+    }
+
+    @PostMapping("/{id}/cancel")
+    public EventDetail cancel(@PathVariable UUID id, @RequestBody CancelEventRequest request) {
+        return eventLifecycleService.cancel(id, request.reason());
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable UUID id) {
+        eventEditService.delete(id);
+    }
+
     @GetMapping
     public Page<EventSummary> list(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String activityType,
+            @RequestParam(name = "as", required = false) EventPerspective perspective,
             @PageableDefault(size = 20) Pageable pageable
     ) {
-        return eventService.listEvents(q, activityType, pageable);
+        return eventService.listEvents(q, activityType, perspective, pageable);
     }
 
     @GetMapping("/{id}")
-    public EventDetail getById(@PathVariable UUID id) {
-        return eventService.getEventDetail(id);
+    public EventDetail getById(
+            @PathVariable UUID id,
+            @RequestParam(name = "as", required = false) EventPerspective perspective
+    ) {
+        return eventService.getEventDetail(id, perspective);
     }
 }
 

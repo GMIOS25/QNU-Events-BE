@@ -1,0 +1,31 @@
+meta {
+  name: S2-AUTH-03 - POST /auth/refresh sai header X-XSRF-TOKEN -> 403 FORBIDDEN
+  type: http
+  seq: 3
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/auth/refresh
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: qnu_refresh={{s2RefreshCookie}}; XSRF-TOKEN={{s2XsrfToken}}
+  X-XSRF-TOKEN: invalid-csrf-token-value
+}
+
+tests {
+  test("HTTP 403 FORBIDDEN khi X-XSRF-TOKEN không khớp cookie XSRF-TOKEN", function() {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().code).to.equal("FORBIDDEN");
+  });
+}
+
+docs {
+  QE-30: Double-submit CSRF chặn refresh khi X-XSRF-TOKEN lệch cookie.
+}

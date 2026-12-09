@@ -202,28 +202,28 @@ class AuthSeleniumTest extends BaseSeleniumTest {
     }
 
     @Test
-    @DisplayName("TC-AUTH-18 & TC-AUTH-19: Bảo vệ route theo vai trò (STUDENT chặn khỏi /new,/edit,/qr; OWNER chặn khỏi /history)")
+    @DisplayName("TC-AUTH-18 & TC-AUTH-19: Bảo vệ route theo vai trò (STUDENT chặn khỏi /new,/edit,/qr -> /unauthorized; OWNER chặn khỏi /history -> /unauthorized)")
     void tcAuth18_19_roleBasedRouteProtection() {
-        // TC-AUTH-18: Student blocked from owner routes
+        // TC-AUTH-18: Student blocked from owner routes -> /unauthorized (Sprint 2 RequireRole)
         new LoginPage(driver, wait).loginAs(SeleniumConfig.STUDENT_01, SeleniumConfig.demoPassword());
         waitForPath("/events");
 
         openPath("/events/new");
-        waitForPath("/events");
+        waitForPath("/unauthorized");
 
         openPath("/events/" + SeleniumConfig.CLASS_K49CNTT1_ID + "/edit");
-        waitForPath("/events");
+        waitForPath("/unauthorized");
 
         openPath("/events/" + SeleniumConfig.CLASS_K49CNTT1_ID + "/qr");
-        waitForPath("/events");
+        waitForPath("/unauthorized");
 
-        // Switch to Owner -> TC-AUTH-19: Owner blocked from /history
+        // Switch to Owner -> TC-AUTH-19: Owner blocked from /history -> /unauthorized
         clearBrowserStorage();
         new LoginPage(driver, wait).loginAs(SeleniumConfig.OWNER_01, SeleniumConfig.demoPassword());
         waitForPath("/events");
 
         openPath("/history");
-        waitForPath("/events");
+        waitForPath("/unauthorized");
     }
 
     @Test

@@ -1,0 +1,36 @@
+meta {
+  name: S2-REV-03 (QE-43) - BCS K49CNTT1 xem hàng chờ GET /api/v1/review/evidences -> 200 (không lộ storageKey)
+  type: http
+  seq: 3
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/review/evidences?eventId={{s2EvidEvtId}}&status=PENDING&page=0&size=20
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenBcsDual}}
+}
+
+tests {
+  test("HTTP 200 OK thấy cả 2 minh chứng PENDING của lớp K49CNTT1 và không lộ storageKey", function() {
+    expect(res.getStatus()).to.equal(200);
+    const items = res.getBody().content;
+    expect(items).to.be.an("array");
+    expect(items.some((x) => x.id === bru.getVar("s2EvidApproveId"))).to.equal(true);
+    expect(items.some((x) => x.id === bru.getVar("s2EvidRejectId") && x.isProxy === true)).to.equal(true);
+    items.forEach((item) => {
+      expect(Object.prototype.hasOwnProperty.call(item, "storageKey")).to.equal(false);
+    });
+  });
+}
+
+docs {
+  QE-43: Hàng chờ duyệt minh chứng lọc theo bcs_class_assignment và không lộ storageKey.
+}

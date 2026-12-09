@@ -1,0 +1,45 @@
+meta {
+  name: S2-ATT-10 (QE-55) - GPS trong bán kính với accuracyMeters > 100 -> 200 ACCEPTED (không lộ suspiciousFlag)
+  type: http
+  seq: 10
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2GpsEvtId}}/attendance/gps
+  body: json
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{freshIdemKey}}
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+body:json {
+  {
+    "latitude": 13.75970,
+    "longitude": 109.21852,
+    "accuracyMeters": 150.0
+  }
+}
+
+tests {
+  test("HTTP 200 ACCEPTED và tuyệt đối không lộ suspiciousFlag cho sinh viên", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.status).to.equal("ACCEPTED");
+    expect(body.acceptedAt).to.be.a("string").and.not.be.empty;
+    expect(Object.prototype.hasOwnProperty.call(body, "suspiciousFlag")).to.equal(false);
+    expect(Object.prototype.hasOwnProperty.call(body, "suspicious_flag")).to.equal(false);
+  });
+}
+
+docs {
+  QE-55 / A-QE55-03: Điểm danh GPS trong bán kính thành công; accuracyMeters > 100 ghi suspicious_flag nội bộ nhưng ẩn hoàn toàn khỏi phản hồi sinh viên.
+}

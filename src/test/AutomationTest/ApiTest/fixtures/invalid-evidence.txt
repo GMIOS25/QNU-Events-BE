@@ -1,0 +1,1 @@
+This is not an image file — used by Bruno to verify 422 INVALID_EVIDENCE_FILE magic-bytes validation.

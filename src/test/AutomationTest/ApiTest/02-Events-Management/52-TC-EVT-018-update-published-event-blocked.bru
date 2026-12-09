@@ -1,5 +1,5 @@
 meta {
-  name: TC-EVT-018 - Chặn chỉnh sửa sự kiện đã PUBLISHED -> 409 VERSION_CONFLICT
+  name: TC-EVT-018 (QE-102) - PUT sự kiện PUBLISHED chưa có đăng ký -> 200 quay về DRAFT
   type: http
   seq: 52
   tags: [
@@ -19,7 +19,7 @@ auth:bearer {
 
 body:json {
   {
-    "title": "[BRU-{{runSuffix}}] Cố sửa PUBLISHED",
+    "title": "[BRU-{{runSuffix}}] Đã sửa sau PUBLISHED quay về DRAFT",
     "description": "Nội dung chi tiết sự kiện kiểm thử tự động Bruno.",
     "location": "Hội trường A - Trường ĐH Quy Nhơn",
     "startAt": "{{futureStartAt}}",
@@ -34,24 +34,23 @@ body:json {
     ],
     "activityType": "Hội thảo khoa học",
     "activityPoints": 5,
-    "version": 2
+    "version": {{evtMainPublishedVersion}}
   }
 }
 
 tests {
-  test("HTTP 409 và mã lỗi VERSION_CONFLICT", function() {
-    expect(res.getStatus()).to.equal(409);
+  test("Sprint 2 QE-102: HTTP 200, quay về DRAFT, reset previewedVersion và publishedAt = null", function() {
+    expect(res.getStatus()).to.equal(200);
     const body = res.getBody();
     expect(body).to.be.an("object");
-    expect(body.code).to.equal("VERSION_CONFLICT");
-    expect(body.message).to.be.a("string").and.not.be.empty;
-    expect(body.message).to.equal("Chỉ có thể chỉnh sửa sự kiện ở trạng thái bản nháp.");
-    expect(body.traceId).to.be.a("string").and.not.be.empty;
-    expect(body.timestamp).to.be.a("string").and.not.be.empty;
-    expect(body.details).to.be.an("object");
+    expect(body.status).to.equal("DRAFT");
+    expect(body.hasRegistrations).to.equal(false);
+    expect(body.publishedAt).to.be.null;
+    expect(body.previewedVersion).to.be.null;
+    expect(body.version).to.be.greaterThan(Number(bru.getVar("evtMainPublishedVersion")));
   });
 }
 
 docs {
-  TC-EVT-018: Không cho phép PUT chỉnh sửa sự kiện đã PUBLISHED.
+  TC-EVT-018 (Cập nhật Sprint 2 QE-102): Cho phép PUT sự kiện PUBLISHED khi chưa có người đăng ký; hệ thống đưa sự kiện về DRAFT để xem trước & công bố lại (trường hợp đã có đăng ký được kiểm thử chi tiết ở thư mục 09).
 }

@@ -1,0 +1,35 @@
+meta {
+  name: S2-IMP-15 (QE-62) - Thiếu cột bắt buộc -> 400 FILE_MISSING_REQUIRED_COLUMNS
+  type: http
+  seq: 25
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/admin/imports/students?dryRun=true
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+body:multipart-form {
+  file: @file(fixtures/bruno-missing-cols.csv)
+}
+
+tests {
+  test("HTTP 400 FILE_MISSING_REQUIRED_COLUMNS kèm details.missingColumns", function() {
+    expect(res.getStatus()).to.equal(400);
+    const body = res.getBody();
+    expect(body.code).to.equal("FILE_MISSING_REQUIRED_COLUMNS");
+    expect(body.details.missingColumns).to.be.an("array").and.not.be.empty;
+  });
+}
+
+docs {
+  QE-62: Lỗi cấp tệp 400 FILE_MISSING_REQUIRED_COLUMNS khi thiếu cột bắt buộc.
+}

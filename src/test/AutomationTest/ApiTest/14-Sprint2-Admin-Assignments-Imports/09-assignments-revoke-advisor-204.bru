@@ -1,0 +1,29 @@
+meta {
+  name: S2-ADM-09 (QE-103) - Thu hồi phân công CVHT DELETE /admin/class-assignments/advisor/{id} -> 204
+  type: http
+  seq: 9
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/admin/class-assignments/advisor/{{s2AssignAdvId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+tests {
+  test("HTTP 204 No Content", function() {
+    expect(res.getStatus()).to.equal(204);
+  });
+}
+
+docs {
+  QE-103: Thu hồi phân công CVHT.
+}

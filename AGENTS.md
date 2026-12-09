@@ -1,7 +1,7 @@
 # Hướng dẫn & Quy tắc dành cho AI-Agent — QNU-Events
 
-> Tài liệu này là nguồn sự thật (Single Source of Truth) ràng buộc mọi AI-Agent khi tham gia phát triển dự án QNU-Events (Sprint 1 và các Sprint tiếp theo).
-> Chi tiết toàn bộ kế hoạch, hợp đồng API và task card xem tại: [`docs/agent/sprint1-rescue-plan.md`](docs/agent/sprint1-rescue-plan.md).
+> Tài liệu này là nguồn sự thật (Single Source of Truth) ràng buộc mọi AI-Agent khi tham gia phát triển dự án QNU-Events (Sprint 1, Sprint 2 và các Sprint tiếp theo).
+> Chi tiết kế hoạch Sprint 1: [`docs/agent/sprint1-rescue-plan.md`](docs/agent/sprint1-rescue-plan.md) · Lược đồ `V2` đóng băng cho Sprint 2: [`docs/Design/v2-schema-blueprint.md`](docs/Design/v2-schema-blueprint.md) · Nhật ký quyết định: [`docs/decisions.md`](docs/decisions.md).
 
 ---
 
@@ -24,15 +24,15 @@
 
 ---
 
-## 2. Bảng Phân công & Phạm vi Thư mục / File (Scope Table)
+## 2. Bảng Phân công & Phạm vi Thư mục / File (Scope Table — Cập nhật Sprint 2)
 
-| Agent | Thành viên (Owner) | Nhiệm vụ chính | Phạm vi file được phép sửa đổi |
+| Agent | Thành viên (Owner) | Nhiệm vụ chính (Sprint 1 → Sprint 2+) | Phạm vi file được phép sửa đổi |
 |---|---|---|---|
-| **A0** | **Trần Thanh Cường** (`@GMIOS25`) | Nền tảng hạ tầng, Auth, Session, Flyway core, FE scaffold, CI/CD | `config/`, `auth/`, `common/`, `db/migration/V1*`, root FE scaffold, `.github/`, `docs/agent/` |
-| **A1** | **Hoàng** (`@hoangkq157`) | Quản lý Sự kiện (QE-65, QE-66) | `event/`, `FE src/features/events/` |
-| **A2** | **Dương** (`@YangKlee`) | Giữ suất & QA (QE-71, QE-28) | `registration/`, `FE src/features/registration/`, `src/test/**/e2e/`, `docs/test/` |
-| **A3** | **Đan** (`@Dan28-05`) | Dynamic QR & Điểm danh (QE-56, QE-57) | `attendance/`, `FE src/features/attendance/` |
-| **A4** | **Khánh** (`@KHANHSKY0808`) | Lịch sử, Audit log & Tài liệu (QE-72, QE-61, QE-80) | `audit/`, `student/` (history), `FE src/features/history/`, `docs/design/` |
+| **A0** | **Trần Thanh Cường** (`@GMIOS25`) | Duy nhất tạo migration `V2__sprint2_core_extensions.sql` (`R6`), `V2` + `Outbox` + `Notifications` + `EvidenceStoragePort` + P0 (`QE-101`), `Auth` hardening & Google OAuth (`QE-30`, `QE-74`), CI/CD & OpenAPI (`QE-84`) | `config/`, `auth/` (`QE-30`, `QE-74`), `common/`, `outbox/`, `notification/`, `evidence/EvidenceStoragePort*` & `LocalPrivateFsEvidenceStorage*`, `db/migration/`, root FE scaffold & `src/features/auth/`, `.github/`, `docs/agent/` |
+| **A1** | **Nguyễn Huy Hoàng** (`@hoangkq157`) | Quản lý Sự kiện (`QE-65`, `QE-66`, `QE-12`, `QE-32`, `QE-102` / `UC005–UC007`, `QE-75`, `QE-105`), quản trị tài khoản, phân công BCS/CVHT & cấp TK SV (`QE-35`, `QE-73`, `QE-103` phối hợp A0), phối hợp A2 (`QE-39`, `QE-40`) | `event/`, `admin/` (user/role & class assignments), phối hợp `auth/` & `registration/`, `FE src/features/events/` & `admin/` |
+| **A2** | **Khánh Dương Nguyễn** (`@YangKlee`) | Giữ suất, Waiting List & Hủy (`QE-71`, `QE-39`, `QE-40`), Chế tài No-show (`QE-14`), CSV/Excel Import (`QE-104`, `QE-62` / `UC025–UC026`) & Export (`QE-63`), QA & Load/E2E (`QE-28`, `QE-85`, `QE-46`, `QE-51`) | `registration/`, `importer/`, `FE src/features/registration/` & FE import, `src/test/**/e2e/`, `docs/test/` |
+| **A3** | **Huỳnh Hữu Đan** (`@Dan28-05`) | Dynamic QR & Điểm danh (`QE-56`, `QE-57`, `QE-54`), GPS (`QE-55`), Offline Sync (`QE-33`, `QE-76..78`), Upload/Proxy Evidence & BCS duyệt (`QE-19`, `QE-42`, `QE-43`) | `attendance/`, `evidence/` *(đồng sở hữu với A4; không sửa `EvidenceStoragePort*` của A0)*, `FE src/features/attendance/`, `FE src/features/evidence/` |
+| **A4** | **Nguyễn Nhật Khánh** (`@KHANHSKY0808`) | Lịch sử (`QE-72`, `QE-58`), Audit log & tra cứu (`QE-61`, `QE-23` / `UC028`), Khiếu nại 2 vòng (`QE-59`, `QE-60`), Evidence visibility/retention (`QE-24`, `QE-47`), Backup & Security/Docs (`QE-48`, `QE-49`, `QE-10`, `QE-80`) | `audit/`, `student/` (history), `appeal/`, `evidence/` *(đồng sở hữu với A3; không sửa `EvidenceStoragePort*` của A0)*, `FE src/features/history/`, `FE src/features/appeal/`, `docs/` |
 
 ---
 
@@ -46,8 +46,8 @@
 # Chạy toàn bộ Unit test + Integration test (cần PostgreSQL 17 đang chạy)
 .\mvnw.cmd -B -ntp verify -Pintegration
 
-# Format code và kiểm tra style
-.\mvnw.cmd spotless:check
+# Kiểm tra compile và unit tests (Lưu ý: pom.xml chưa cấu hình plugin định dạng tự động)
+.\mvnw.cmd -B -ntp verify
 ```
 
 ### Frontend (React 19 + TypeScript + Vite)

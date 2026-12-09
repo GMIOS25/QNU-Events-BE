@@ -7,12 +7,13 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
 public record EventUpsert(
         @NotBlank(message = "Tiêu đề sự kiện không được để trống")
-        @Size(min = 3, max = 200, message = "Tiêu đề phải từ 3 đến 200 ký tự")
+        @Size(min = 3, max = 255, message = "Tiêu đề phải từ 3 đến 255 ký tự")
         String title,
 
         String description,
@@ -53,6 +54,81 @@ public record EventUpsert(
         @Min(value = 0, message = "Điểm rèn luyện phải lớn hơn hoặc bằng 0")
         Integer activityPoints,
 
-        Integer version
-) {}
+        Integer version,
 
+        Double gpsLat,
+
+        Double gpsLng,
+
+        Integer allowedRadiusMeters,
+
+        Instant evidenceDeadline,
+
+        String bannerUrl,
+
+        String organizerUnit,
+
+        String participationConditions,
+
+        String participationFee,
+
+        Boolean allowOfflineSync,
+
+        List<EventPoolUpsert> pools
+) {
+    @com.fasterxml.jackson.annotation.JsonCreator
+    public EventUpsert {
+    }
+
+    public EventUpsert(
+            String title,
+            String description,
+            String location,
+            Instant startAt,
+            Instant endAt,
+            Instant registrationDeadline,
+            Instant attendanceOpenAt,
+            Instant attendanceCloseAt,
+            AttendanceMethod attendanceMethod,
+            Integer quotaTotal,
+            Set<UUID> audienceClassIds,
+            String activityType,
+            Integer activityPoints,
+            Integer version,
+            Double gpsLat,
+            Double gpsLng,
+            Integer allowedRadiusMeters
+    ) {
+        this(
+                title, description, location, startAt, endAt, registrationDeadline,
+                attendanceOpenAt, attendanceCloseAt, attendanceMethod, quotaTotal,
+                audienceClassIds, activityType, activityPoints, version,
+                gpsLat, gpsLng, allowedRadiusMeters,
+                null, null, null, null, null, null, null
+        );
+    }
+
+    public EventUpsert(
+            String title,
+            String description,
+            String location,
+            Instant startAt,
+            Instant endAt,
+            Instant registrationDeadline,
+            Instant attendanceOpenAt,
+            Instant attendanceCloseAt,
+            AttendanceMethod attendanceMethod,
+            Integer quotaTotal,
+            Set<UUID> audienceClassIds,
+            String activityType,
+            Integer activityPoints,
+            Integer version
+    ) {
+        this(
+                title, description, location, startAt, endAt, registrationDeadline,
+                attendanceOpenAt, attendanceCloseAt, attendanceMethod, quotaTotal,
+                audienceClassIds, activityType, activityPoints, version,
+                null, null, null, null, null, null, null, null, null, null
+        );
+    }
+}

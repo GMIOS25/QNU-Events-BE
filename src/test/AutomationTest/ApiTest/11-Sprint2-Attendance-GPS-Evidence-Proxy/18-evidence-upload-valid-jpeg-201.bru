@@ -1,0 +1,52 @@
+meta {
+  name: S2-ATT-18 (QE-42) - Nộp ảnh minh chứng JPEG hợp lệ kèm Idempotency-Key -> 201 PENDING
+  type: http
+  seq: 18
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvidEvtId}}/attendance/evidence
+  body: multipartForm
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{s2EvidKey1}}
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+body:multipart-form {
+  file: @file(fixtures/valid-evidence.jpg)
+}
+
+script:pre-request {
+  bru.setVar("s2EvidKey1", "bru-evid-" + bru.getVar("runSuffix"));
+}
+
+script:post-response {
+  if (res.getStatus() === 201 || res.getStatus() === 200) {
+    const body = res.getBody();
+    bru.setVar("s2EvidApproveId", body.evidenceId);
+    bru.setVar("s2EvidApproveAttId", body.attendanceId);
+  }
+}
+
+tests {
+  test("HTTP 201 Created với status = PENDING, có attendanceId và evidenceId", function() {
+    expect(res.getStatus()).to.equal(201);
+    const body = res.getBody();
+    expect(body.status).to.equal("PENDING");
+    expect(body.attendanceId).to.be.a("string").and.not.be.empty;
+    expect(body.evidenceId).to.be.a("string").and.not.be.empty;
+  });
+}
+
+docs {
+  QE-42: Nộp minh chứng JPEG hợp lệ tạo bản ghi PENDING chờ BCS duyệt.
+}

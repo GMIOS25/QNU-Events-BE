@@ -1,0 +1,2 @@
+SpecializationCode,SpecializationName,DepartmentCode,DepartmentId,SpecializationId,ParentSpecializationId,Abbreviation,EnglishName,IsActive
+9901,Ngành Kiểm thử Tự động Bruno,BRU901,,,,BRU,Bruno Automation Testing,true

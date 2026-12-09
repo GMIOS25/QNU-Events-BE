@@ -1,0 +1,42 @@
+meta {
+  name: S2-ADM-07 (QE-103) - Phân công CVHT POST /admin/class-assignments/advisor -> 201 Created
+  type: http
+  seq: 7
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/admin/class-assignments/advisor
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+body:json {
+  {
+    "userId": "{{brunoCvhtOtherUserId}}",
+    "classId": "{{classK49Cntt1}}"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201) bru.setVar("s2AssignAdvId", res.getBody().id);
+}
+
+tests {
+  test("HTTP 201 Created phân công CVHT thành công", function() {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().id).to.be.a("string").and.not.be.empty;
+    expect(res.getBody().userId).to.equal(bru.getEnvVar("brunoCvhtOtherUserId"));
+  });
+}
+
+docs {
+  QE-103: Phân công CVHT bruno_cvht_other bổ sung lớp K49CNTT1.
+}

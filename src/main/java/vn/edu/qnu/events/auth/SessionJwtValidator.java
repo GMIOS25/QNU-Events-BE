@@ -86,6 +86,21 @@ public class SessionJwtValidator implements OAuth2TokenValidator<Jwt> {
             return OAuth2TokenValidatorResult.failure(error);
         }
 
+        AppUser user = userOpt.get();
+        Object versionClaim = jwt.getClaims().get("ver");
+        if (versionClaim == null) {
+            versionClaim = jwt.getClaims().get("tokenVersion");
+        }
+        if (versionClaim instanceof Number number) {
+            if (number.intValue() != user.getAuthVersion()) {
+                OAuth2Error error = new OAuth2Error("session_revoked", "SESSION_REVOKED", null);
+                return OAuth2TokenValidatorResult.failure(error);
+            }
+        } else if (user.getAuthVersion() > 0) {
+            OAuth2Error error = new OAuth2Error("session_revoked", "SESSION_REVOKED", null);
+            return OAuth2TokenValidatorResult.failure(error);
+        }
+
         return OAuth2TokenValidatorResult.success();
     }
 }

@@ -18,6 +18,7 @@ public final class SeleniumConfig {
     public static final String STUDENT_02 = "sv002";
     public static final String STUDENT_03 = "sv003";
     public static final String ADMIN_01 = "admin01";
+    public static final String CVHT_01 = "cvht01";
 
     public static final String CLASS_K49CNTT1_ID = "00000000-0000-0000-0000-000000000001";
     public static final String CLASS_K49CNTT2_ID = "00000000-0000-0000-0000-000000000002";
@@ -52,8 +53,17 @@ public final class SeleniumConfig {
         return Long.parseLong(resolve("selenium.timeoutSeconds", "SELENIUM_TIMEOUT_SECONDS", "15"));
     }
 
+    public static int qrEpochSeconds() {
+        return Integer.parseInt(resolve("qr.epochSeconds", "QR_EPOCH_SECONDS", "10"));
+    }
+
     public static Path screenshotDir() {
         String dir = resolve("selenium.screenshotDir", "SELENIUM_SCREENSHOT_DIR", "target/selenium-screenshots");
+        return Path.of(dir);
+    }
+
+    public static Path evidenceDir() {
+        String dir = resolve("app.storage.evidenceDir", "APP_STORAGE_EVIDENCE_DIR", "./data/evidence");
         return Path.of(dir);
     }
 

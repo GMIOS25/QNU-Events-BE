@@ -176,7 +176,8 @@ class EventManagementSeleniumTest extends BaseSeleniumTest {
         String eventId = apiCreateDraftEvent(ownerToken, SeleniumTestDataFactory.validFutureEventPayload(
                 SeleniumTestDataFactory.uniqueTitle("Edit & Conflict Base"), 50, List.of(SeleniumConfig.CLASS_K49CNTT1_ID)));
 
-        new LoginPage(driver, wait).loginAs(SeleniumConfig.OWNER_01, SeleniumConfig.demoPassword());
+        // Sprint 2 QE-30: rememberMe=true shares HTTP-only refresh cookie across tabs for multi-tab conflict test
+        new LoginPage(driver, wait).loginAs(SeleniumConfig.OWNER_01, SeleniumConfig.demoPassword(), true);
         waitForPath("/events");
 
         // Tab 1 opens /edit (loads version = 0)
@@ -219,10 +220,11 @@ class EventManagementSeleniumTest extends BaseSeleniumTest {
         EventDetailPage detail = new EventDetailPage(driver, wait).open(eventId);
         assertTrue(detail.getMainText().contains("Bản nháp"));
 
-        // TC-EVT-019: Open preview modal & cancel -> stays DRAFT
+        // TC-EVT-019: Open preview modal & cancel -> stays DRAFT (badge has CSS uppercase transform)
         detail.clickPreviewAndPublish();
         String modalText = detail.waitForPreviewModalText();
-        assertTrue(modalText.contains("Xem trước sự kiện (Version 0)"));
+        assertTrue(modalText.toLowerCase(java.util.Locale.ROOT).contains("xem trước sự kiện (version 0)"),
+                "Modal xem trước phải hiển thị 'Xem trước sự kiện (Version 0)', nhận được: " + modalText);
         assertTrue(modalText.contains(title));
         assertTrue(modalText.contains("40 sinh viên"));
 

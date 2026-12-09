@@ -25,6 +25,8 @@ class MigrationIT {
     @AfterEach
     void cleanUp() {
         jdbcClient.sql("DELETE FROM attendance_attempts").update();
+        // attendance_evidences tham chiếu attendances -> xóa con trước
+        jdbcClient.sql("DELETE FROM attendance_evidences").update();
         jdbcClient.sql("DELETE FROM attendances").update();
         jdbcClient.sql("DELETE FROM registrations").update();
         jdbcClient.sql("DELETE FROM event_audience").update();

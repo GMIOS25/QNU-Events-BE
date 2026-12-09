@@ -1,0 +1,37 @@
+meta {
+  name: S2-ADM-08 (QE-103) - Phân công trùng CVHT đang hoạt động -> 409 VERSION_CONFLICT
+  type: http
+  seq: 8
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/admin/class-assignments/advisor
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+body:json {
+  {
+    "userId": "{{brunoCvhtOtherUserId}}",
+    "classId": "{{classK49Cntt1}}"
+  }
+}
+
+tests {
+  test("HTTP 409 VERSION_CONFLICT", function() {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody().code).to.equal("VERSION_CONFLICT");
+  });
+}
+
+docs {
+  QE-103: Ngăn phân công trùng CVHT trên cùng lớp.
+}

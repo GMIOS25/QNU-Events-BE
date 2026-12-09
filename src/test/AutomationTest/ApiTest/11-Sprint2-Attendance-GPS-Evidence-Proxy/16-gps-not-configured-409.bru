@@ -1,0 +1,42 @@
+meta {
+  name: S2-ATT-16 (QE-55) - Điểm danh GPS trên sự kiện GPS chưa cấu hình tọa độ -> 409 GPS_NOT_CONFIGURED
+  type: http
+  seq: 16
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{brunoGpsUnconfiguredEventId}}/attendance/gps
+  body: json
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{freshIdemKey}}
+}
+
+auth:bearer {
+  token: {{tokenSv002}}
+}
+
+body:json {
+  {
+    "latitude": 13.75966,
+    "longitude": 109.21850,
+    "accuracyMeters": 10.0
+  }
+}
+
+tests {
+  test("HTTP 409 GPS_NOT_CONFIGURED (counted=false, không trừ lượt)", function() {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody().code).to.equal("GPS_NOT_CONFIGURED");
+  });
+}
+
+docs {
+  QE-55: Sự kiện chưa cấu hình tọa độ GPS trả 409 GPS_NOT_CONFIGURED.
+}

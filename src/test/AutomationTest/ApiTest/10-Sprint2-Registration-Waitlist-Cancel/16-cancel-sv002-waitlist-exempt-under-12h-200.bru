@@ -1,0 +1,29 @@
+meta {
+  name: S2-REG-16 (QE-40) - sv002 (WAITING_LIST) được miễn cutoff < 12h -> 200 CANCELLED
+  type: http
+  seq: 16
+  tags: [
+    sprint2
+  ]
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/events/{{s2RegSoonId}}/registrations/me
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv002}}
+}
+
+tests {
+  test("HTTP 200 OK status = CANCELLED (WAITING_LIST miễn mốc 12h)", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("CANCELLED");
+  });
+}
+
+docs {
+  QE-40: Sinh viên WAITING_LIST được rút khỏi hàng chờ bất kỳ lúc nào kể cả < 12h.
+}

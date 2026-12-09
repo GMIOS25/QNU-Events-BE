@@ -1,4 +1,4 @@
 /**
- * Evidence feature; implementation follows the MVP proposal.
+ * Attendance evidence storage port, local private filesystem adapter, and upcoming review workflows.
  */
 package vn.edu.qnu.events.evidence;

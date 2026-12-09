@@ -3,6 +3,7 @@ package vn.edu.qnu.events.attendance;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.env.MockEnvironment;
 import vn.edu.qnu.events.common.ErrorCode;
 
 import java.time.Instant;
@@ -183,6 +184,77 @@ class QrTokenServiceTest {
 
         assertThat(result.isValid()).isFalse();
         assertThat(result.errorCode()).isEqualTo(ErrorCode.QR_EXPIRED);
+    }
+
+    @Test
+    @DisplayName("14. Đọc cấu hình app.qr.epoch-seconds và grace-period-seconds & fallback khi vượt biên (QE-42)")
+    void usesConfiguredEpochAndGraceSecondsWithSafeFallback() {
+        QrTokenService custom = new QrTokenService(
+                "test-secret-key-at-least-32-chars-long-1234567890!", 15, 5
+        );
+        assertThat(custom.getDefaultEpochSeconds()).isEqualTo(15);
+        assertThat(custom.getDefaultGraceSeconds()).isEqualTo(5);
+        assertThat(custom.resolveEpochSeconds(0)).isEqualTo(15);
+        assertThat(custom.resolveGraceSeconds(-1)).isEqualTo(5);
+
+        // Epoch 15s: t = 150 -> epoch 10; t = 170 -> epoch 11, 5s into epoch -> hợp lệ với grace = 5s
+        String token = custom.issue(eventId, Instant.ofEpochSecond(150));
+        assertThat(custom.verify(token, eventId, Instant.ofEpochSecond(170)).isValid()).isTrue();
+        assertThat(custom.verify(token, eventId, Instant.ofEpochSecond(171)).errorCode())
+                .isEqualTo(ErrorCode.QR_EXPIRED);
+
+        QrTokenService outOfRange = new QrTokenService(
+                "test-secret-key-at-least-32-chars-long-1234567890!", 999, 99
+        );
+        assertThat(outOfRange.getDefaultEpochSeconds()).isEqualTo(QrTokenService.DEFAULT_EPOCH_SECONDS);
+        assertThat(outOfRange.getDefaultGraceSeconds()).isEqualTo(QrTokenService.DEFAULT_GRACE_SECONDS);
+    }
+
+    @Test
+    @DisplayName("15. Environment prod fail-fast khi thiếu QR_SIGNING_SECRET; dev tự sinh secret và giữ config epoch/grace")
+    void environmentConstructorFailsFastInProdAndUsesConfigInDev() {
+        MockEnvironment prodEnv = new MockEnvironment();
+        prodEnv.setActiveProfiles("prod");
+        assertThatThrownBy(() -> new QrTokenService("", 12, 4, prodEnv))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("32 byte");
+
+        MockEnvironment devEnv = new MockEnvironment();
+        devEnv.setActiveProfiles("dev");
+        QrTokenService devService = new QrTokenService("", 12, 4, devEnv);
+        assertThat(devService.getDefaultEpochSeconds()).isEqualTo(12);
+        assertThat(devService.getDefaultGraceSeconds()).isEqualTo(4);
+        String token = devService.issue(eventId, Instant.ofEpochSecond(120));
+        assertThat(devService.verify(token, eventId, Instant.ofEpochSecond(136)).isValid()).isTrue();
+    }
+
+    @Test
+    @DisplayName("16. resolveEpochSeconds / resolveGraceSeconds fallback về config khi giá trị event vượt biên")
+    void resolveEpochAndGraceFallBackForInvalidEventValues() {
+        QrTokenService service = new QrTokenService(
+                "test-secret-key-at-least-32-chars-long-1234567890!", 20, 4
+        );
+
+        assertThat(service.resolveEpochSeconds(4)).isEqualTo(20);
+        assertThat(service.resolveEpochSeconds(121)).isEqualTo(20);
+        assertThat(service.resolveEpochSeconds(30)).isEqualTo(30);
+
+        assertThat(service.resolveGraceSeconds(-1)).isEqualTo(4);
+        assertThat(service.resolveGraceSeconds(11)).isEqualTo(4);
+        assertThat(service.resolveGraceSeconds(0)).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("17. issue/verify overload dùng config mặc định xử lý đúng chuyển tiếp epoch")
+    void defaultOverloadRespectsConfiguredEpochBoundary() {
+        QrTokenService service = new QrTokenService(
+                "test-secret-key-at-least-32-chars-long-1234567890!", 10, 2
+        );
+        // epoch 100: [1000..1009], epoch 101: [1010..1019], grace=2 -> hợp lệ tới giây 1012, hết hạn tại 1013
+        String token = service.issue(eventId, Instant.ofEpochSecond(1009));
+        assertThat(service.verify(token, eventId, Instant.ofEpochSecond(1012)).isValid()).isTrue();
+        assertThat(service.verify(token, eventId, Instant.ofEpochSecond(1013)).errorCode())
+                .isEqualTo(ErrorCode.QR_EXPIRED);
     }
 }
 

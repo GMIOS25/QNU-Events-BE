@@ -1,0 +1,34 @@
+meta {
+  name: S2-EVT-10 - sv001 đăng ký lấy suất 1/1 của pool K49CNTT1 -> 201 REGISTERED
+  type: http
+  seq: 10
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtPoolId}}/registrations
+  body: none
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{freshIdemKey}}
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+tests {
+  test("HTTP 201 REGISTERED vào pool K49CNTT1", function() {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().status).to.equal("REGISTERED");
+    expect(res.getBody().poolId).to.be.a("string").and.not.be.empty;
+  });
+}
+
+docs {
+  sv001 chiếm suất 1/1 của pool K49CNTT1 (allowOverflow=false).
+}

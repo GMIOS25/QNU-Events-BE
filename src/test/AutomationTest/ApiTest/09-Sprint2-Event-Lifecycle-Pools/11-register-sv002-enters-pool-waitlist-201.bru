@@ -1,0 +1,34 @@
+meta {
+  name: S2-EVT-11 - sv002 đăng ký khi pool K49CNTT1 đầy (allowOverflow=false) -> 201 WAITING_LIST
+  type: http
+  seq: 11
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtPoolId}}/registrations
+  body: none
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{freshIdemKey}}
+}
+
+auth:bearer {
+  token: {{tokenSv002}}
+}
+
+tests {
+  test("HTTP 201 WAITING_LIST (không mượn chỗ pool ALL vì allowOverflow=false)", function() {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().status).to.equal("WAITING_LIST");
+    expect(res.getBody().waitPosition).to.equal(1);
+  });
+}
+
+docs {
+  QE-39 Rule A3: Pool K49CNTT1 có allowOverflow=false nên sv002 vào WAITING_LIST chờ mở rộng sức chứa.
+}

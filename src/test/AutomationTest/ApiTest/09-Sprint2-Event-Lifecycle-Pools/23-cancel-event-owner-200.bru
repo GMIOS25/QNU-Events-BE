@@ -1,0 +1,38 @@
+meta {
+  name: S2-EVT-23 (QE-32) - Owner hủy sự kiện hợp lệ -> 200 CANCELLED + cancelReason
+  type: http
+  seq: 23
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtPoolId}}/cancel
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "reason": "Thay đổi lịch hội trường đột xuất theo thông báo nhà trường."
+  }
+}
+
+tests {
+  test("HTTP 200 OK chuyển trạng thái CANCELLED kèm cancelReason & cancelledAt", function() {
+    expect(res.getStatus()).to.equal(200);
+    const e = res.getBody();
+    expect(e.status).to.equal("CANCELLED");
+    expect(e.cancelReason).to.equal("Thay đổi lịch hội trường đột xuất theo thông báo nhà trường.");
+    expect(e.cancelledAt).to.be.a("string").and.not.be.empty;
+  });
+}
+
+docs {
+  QE-32: Hủy sự kiện thành công, đẩy NOTIFY_EVENT_CANCELLED vào outbox_events.
+}

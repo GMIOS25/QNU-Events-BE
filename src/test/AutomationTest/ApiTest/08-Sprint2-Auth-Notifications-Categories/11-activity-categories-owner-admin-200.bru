@@ -1,0 +1,30 @@
+meta {
+  name: S2-CAT-02 - SYSTEM_ADMIN gọi GET /api/v1/activity-categories -> 200 OK
+  type: http
+  seq: 11
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/activity-categories
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+tests {
+  test("HTTP 200 OK cho SYSTEM_ADMIN", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()).to.be.an("array");
+    expect(res.getBody().length).to.be.at.least(8);
+  });
+}
+
+docs {
+  QE-12: Xác nhận SYSTEM_ADMIN cũng đọc được danh mục hoạt động.
+}

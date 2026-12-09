@@ -1,0 +1,25 @@
+meta {
+  name: S2-NOTIF-06 - Ẩn danh gọi GET /api/v1/me/notifications -> 401 UNAUTHENTICATED
+  type: http
+  seq: 18
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/me/notifications
+  body: none
+  auth: none
+}
+
+tests {
+  test("HTTP 401 UNAUTHENTICATED", function() {
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getBody().code).to.equal("UNAUTHENTICATED");
+  });
+}
+
+docs {
+  QE-101: Chặn truy cập ẩn danh vào danh sách thông báo.
+}

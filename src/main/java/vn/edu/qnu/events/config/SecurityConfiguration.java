@@ -8,6 +8,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
@@ -24,10 +25,12 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -62,6 +65,7 @@ public class SecurityConfiguration {
     private static final Pattern PUBLISH_PATTERN = Pattern.compile("^/api/v1/events/([^/]+)/publish/?$");
 
     @Bean
+    @Order(2)
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             @Value("${springdoc.api-docs.enabled:false}") boolean docsEnabled,
@@ -87,7 +91,7 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(requests -> {
                     // Public endpoints
                     requests.requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll();
-                    requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll();
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh").permitAll();
 
                     if (docsEnabled) {
                         requests.requestMatchers(
@@ -97,28 +101,83 @@ public class SecurityConfiguration {
                     }
 
                     // Authenticated general endpoints
-                    requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").authenticated();
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/logout", "/api/v1/auth/logout-all").authenticated();
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/auth/me").authenticated();
-                    requests.requestMatchers("/api/v1/test/**", "/api/v1/test-*").authenticated();
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/me/notifications").authenticated();
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/activity-categories").authenticated();
+                    requests.requestMatchers(HttpMethod.PATCH, "/api/v1/me/notifications/{id}/read", "/api/v1/me/notifications/read-all")
+                            .authenticated();
 
-                    // Event listing & viewing: STUDENT or EVENT_OWNER
+                    // Event listing & viewing: STUDENT, CLASS_REPRESENTATIVE, CVHT or EVENT_OWNER
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events", "/api/v1/events/{id}")
-                            .hasAnyRole("STUDENT", "EVENT_OWNER");
+                            .hasAnyRole("STUDENT", "CLASS_REPRESENTATIVE", "CVHT", "EVENT_OWNER");
 
                     // Event management: EVENT_OWNER
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events").hasRole("EVENT_OWNER");
                     requests.requestMatchers(HttpMethod.PUT, "/api/v1/events/{id}").hasRole("EVENT_OWNER");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/preview").hasRole("EVENT_OWNER");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/publish").hasRole("EVENT_OWNER");
+                    requests.requestMatchers(HttpMethod.PATCH, "/api/v1/events/{id}/state").hasRole("EVENT_OWNER");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/cancel").hasRole("EVENT_OWNER");
+                    requests.requestMatchers(HttpMethod.DELETE, "/api/v1/events/{id}").hasRole("EVENT_OWNER");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/qr").hasRole("EVENT_OWNER");
-                    requests.requestMatchers(HttpMethod.GET, "/api/v1/classes").hasRole("EVENT_OWNER");
+                    // SYSTEM_ADMIN cũng cần danh sách lớp cho màn phân công BCS/CVHT
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/classes").hasAnyRole("EVENT_OWNER", "SYSTEM_ADMIN");
+
+                    // Class assignments for BCS / CVHT: SYSTEM_ADMIN
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/class-assignments").hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/admin/class-assignments/bcs", "/api/v1/admin/class-assignments/advisor")
+                            .hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.DELETE, "/api/v1/admin/class-assignments/bcs/{id}", "/api/v1/admin/class-assignments/advisor/{id}")
+                            .hasRole("SYSTEM_ADMIN");
+
+                    // Student CSV/XLSX import & template download: SYSTEM_ADMIN (UC025 / QE-62)
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/admin/imports/students").hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/imports/students/template").hasRole("SYSTEM_ADMIN");
+
+                    // Academic catalog CSV/XLSX import & template download: SYSTEM_ADMIN (UC026 / QE-104; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.POST,
+                            "/api/v1/admin/imports/departments",
+                            "/api/v1/admin/imports/specializations",
+                            "/api/v1/admin/imports/intake-programs",
+                            "/api/v1/admin/imports/classes"
+                    ).hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.GET,
+                            "/api/v1/admin/imports/departments/template",
+                            "/api/v1/admin/imports/specializations/template",
+                            "/api/v1/admin/imports/intake-programs/template",
+                            "/api/v1/admin/imports/classes/template"
+                    ).hasRole("SYSTEM_ADMIN");
 
                     // Student registration & attendance: STUDENT
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/registrations").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/registrations/me").hasRole("STUDENT");
+                    requests.requestMatchers(HttpMethod.DELETE, "/api/v1/events/{id}/registrations/me").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/attendance/qr").hasRole("STUDENT");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/attendance/gps").hasRole("STUDENT");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/attendance/evidence").hasRole("STUDENT");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/attendance/proxy").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/attendance/me").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/me/history").hasRole("STUDENT");
+
+                    // Evidence review: CLASS_REPRESENTATIVE (QE-43 / UC020)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/review/evidences").hasRole("CLASS_REPRESENTATIVE");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/review/evidences/{id}/approve").hasRole("CLASS_REPRESENTATIVE");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/review/evidences/{id}/reject").hasRole("CLASS_REPRESENTATIVE");
+                    // Evidence file proxy: per-request scope check in EvidenceFileService (QE-24 / QE-161)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/review/evidences/{id}/file")
+                            .hasAnyRole("STUDENT", "CLASS_REPRESENTATIVE", "CVHT", "EVENT_OWNER");
+
+                    // Student appeals: round 1, round 2 escalation & own list (QE-59 / QE-155)
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/appeals").hasRole("STUDENT");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/appeals/{id}/escalate").hasRole("STUDENT");
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/me/appeals").hasRole("STUDENT");
+
+                    // Appeal review queues & decisions: CVHT round 1, EVENT_OWNER round 2 / NO_SHOW_WAIVER (QE-60 / QE-158)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/advisor/appeals").hasRole("CVHT");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/advisor/appeals/{id}/decide").hasRole("CVHT");
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/owner/appeals").hasRole("EVENT_OWNER");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/owner/appeals/{id}/decide").hasRole("EVENT_OWNER");
 
                     // Deny all other requests
                     requests.anyRequest().denyAll();
@@ -188,13 +247,7 @@ public class SecurityConfiguration {
         ObjectMapper objectMapper = objectMapperProvider.getIfAvailable(SecurityConfiguration::createFallbackObjectMapper);
         return (request, response, authException) -> {
             String traceId = GlobalExceptionHandler.resolveTraceId(request);
-            ErrorCode errorCode = ErrorCode.UNAUTHENTICATED;
-            if (authException != null) {
-                String message = authException.getMessage();
-                if (message != null && (message.contains("SESSION_REVOKED") || message.contains("session_revoked"))) {
-                    errorCode = ErrorCode.SESSION_REVOKED;
-                }
-            }
+            ErrorCode errorCode = resolveAuthenticationErrorCode(authException);
             ApiError error = new ApiError(
                     errorCode.name(),
                     errorCode.getDefaultMessage(),
@@ -204,6 +257,42 @@ public class SecurityConfiguration {
             );
             writeJsonError(response, HttpStatus.UNAUTHORIZED, error, objectMapper);
         };
+    }
+
+    private static ErrorCode resolveAuthenticationErrorCode(AuthenticationException authException) {
+        if (authException == null) {
+            return ErrorCode.UNAUTHENTICATED;
+        }
+        if (authException.getCause() instanceof JwtValidationException jwtValidationException) {
+            for (OAuth2Error oauthError : jwtValidationException.getErrors()) {
+                String code = oauthError.getErrorCode();
+                String desc = oauthError.getDescription();
+                if ("session_revoked".equalsIgnoreCase(code)
+                        || "user_locked".equalsIgnoreCase(code)
+                        || containsIgnoreCase(desc, "SESSION_REVOKED")) {
+                    return ErrorCode.SESSION_REVOKED;
+                }
+                if ("session_expired".equalsIgnoreCase(code)
+                        || containsIgnoreCase(desc, "SESSION_EXPIRED")
+                        || containsIgnoreCase(desc, "Jwt expired")) {
+                    return ErrorCode.SESSION_EXPIRED;
+                }
+            }
+        }
+        String message = authException.getMessage();
+        if (containsIgnoreCase(message, "SESSION_REVOKED") || containsIgnoreCase(message, "session_revoked")) {
+            return ErrorCode.SESSION_REVOKED;
+        }
+        if (containsIgnoreCase(message, "SESSION_EXPIRED")
+                || containsIgnoreCase(message, "session_expired")
+                || containsIgnoreCase(message, "Jwt expired")) {
+            return ErrorCode.SESSION_EXPIRED;
+        }
+        return ErrorCode.UNAUTHENTICATED;
+    }
+
+    private static boolean containsIgnoreCase(String value, String needle) {
+        return value != null && value.toLowerCase().contains(needle.toLowerCase());
     }
 
     @Bean
@@ -271,11 +360,18 @@ public class SecurityConfiguration {
     @Bean
     CorsConfigurationSource corsConfigurationSource(
             @Value("${app.cors.allowed-origins:}") List<String> allowedOrigins) {
+        if (allowedOrigins != null && allowedOrigins.stream().anyMatch(origin -> "*".equals(origin.trim()))) {
+            throw new IllegalStateException("CORS allowed-origins không được phép chứa '*' khi bật allowCredentials.");
+        }
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(allowedOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
-        configuration.setAllowCredentials(false);
+        configuration.setAllowedHeaders(List.of(
+                "Authorization", "Content-Type", "Idempotency-Key",
+                "X-Request-Id", "X-Trace-Id", "X-XSRF-TOKEN"
+        ));
+        configuration.setExposedHeaders(List.of("X-Request-Id", "X-Trace-Id"));
+        configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);

@@ -1,0 +1,37 @@
+meta {
+  name: S2-APP-03 (QE-59) - Nộp khiếu nại với reason < 10 ký tự -> 400 VALIDATION_FAILED
+  type: http
+  seq: 3
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{brunoAppealPastEventId}}/appeals
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+body:json {
+  {
+    "category": "ATTENDANCE_MISSING",
+    "reason": "Quá ngắn"
+  }
+}
+
+tests {
+  test("HTTP 400 VALIDATION_FAILED khi reason < 10 ký tự", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(res.getBody().code).to.equal("VALIDATION_FAILED");
+  });
+}
+
+docs {
+  QE-59 / A-REV-09: Lý do khiếu nại bắt buộc từ 10 đến 2000 ký tự.
+}

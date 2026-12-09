@@ -114,7 +114,7 @@ class EventListSeleniumTest extends BaseSeleniumTest {
         String sv2Token = apiLogin(SeleniumConfig.STUDENT_02);
 
         String titleOpen = SeleniumTestDataFactory.uniqueTitle("Detail Open K49");
-        String openId = apiCreateAndPublishEvent(ownerToken, SeleniumTestDataFactory.activeNowEventPayload(
+        String openId = apiCreateAndPublishEvent(ownerToken, SeleniumTestDataFactory.validFutureEventPayload(
                 titleOpen, 1, List.of(SeleniumConfig.CLASS_K49CNTT1_ID)));
         String draftId = apiCreateDraftEvent(ownerToken, SeleniumTestDataFactory.validFutureEventPayload(
                 SeleniumTestDataFactory.uniqueTitle("Detail Owner Draft"), 10, List.of(SeleniumConfig.CLASS_K49CNTT1_ID)));
@@ -148,21 +148,23 @@ class EventListSeleniumTest extends BaseSeleniumTest {
         detail.open(openId);
         assertTrue(detail.getMainText().contains("Bạn đã giữ chỗ thành công!"));
 
-        // TC-4.3-10: sv002 sees full quota (0 remaining) -> "Đã đóng đăng ký" on card & "Sự kiện đã hết suất tham gia." on detail
+        // TC-4.3-10 (Sprint 2 QE-29): sv002 sees full quota (0 remaining, before deadline) -> "Hết suất · Mở hàng chờ" & waitlist CTA
         clearBrowserStorage();
         new LoginPage(driver, wait).loginAs(SeleniumConfig.STUDENT_02, SeleniumConfig.demoPassword());
         EventsPage sv2List = new EventsPage(driver, wait).waitUntilLoaded();
         sv2List.search(titleOpen);
         sv2List.waitForEventCardVisible(titleOpen);
-        assertTrue(sv2List.getEventCardText(titleOpen).contains("Đã đóng đăng ký"));
+        assertTrue(sv2List.getEventCardText(titleOpen).contains("Hết suất · Mở hàng chờ"));
 
         EventDetailPage sv2Detail = new EventDetailPage(driver, wait).open(openId);
         assertFalse(sv2Detail.isRegisterButtonVisible());
-        assertTrue(sv2Detail.getMainText().contains("Sự kiện đã hết suất tham gia."));
+        assertTrue(sv2Detail.isJoinWaitlistButtonVisible(), "Sprint 2 phải hiển thị nút 'Đăng ký danh sách chờ' khi hết suất còn hạn");
+        assertTrue(sv2Detail.getMainText().contains("Sự kiện đã hết suất chính thức."));
 
         // TC-4.3-12: Owner opens own DRAFT & PUBLISHED detail
         clearBrowserStorage();
         new LoginPage(driver, wait).loginAs(SeleniumConfig.OWNER_01, SeleniumConfig.demoPassword());
+        waitForPath("/events");
         EventDetailPage ownerDraft = new EventDetailPage(driver, wait).open(draftId);
         assertTrue(ownerDraft.getMainText().contains("Bản nháp"));
         assertTrue(ownerDraft.isEditButtonVisible());

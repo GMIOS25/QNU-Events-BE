@@ -1,0 +1,45 @@
+meta {
+  name: S2-APP-04 (QE-59) - SV nộp khiếu nại Vòng 1 ATTENDANCE_MISSING -> 201 (assignedRole=CVHT)
+  type: http
+  seq: 4
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{brunoAppealPastEventId}}/appeals
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+body:json {
+  {
+    "category": "ATTENDANCE_MISSING",
+    "reason": "Em có mặt đầy đủ tại hội trường nhưng bị mất kết nối mạng lúc điểm danh."
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201) bru.setVar("s2AppealR1Id", res.getBody().id);
+}
+
+tests {
+  test("HTTP 201 Created với round=1, assignedRole=CVHT, status=PENDING", function() {
+    expect(res.getStatus()).to.equal(201);
+    const body = res.getBody();
+    expect(body.round).to.equal(1);
+    expect(body.assignedRole).to.equal("CVHT");
+    expect(body.status).to.equal("PENDING");
+    expect(body.category).to.equal("ATTENDANCE_MISSING");
+  });
+}
+
+docs {
+  QE-59: Nộp đơn Vòng 1 ATTENDANCE_MISSING định tuyến tới CVHT.
+}

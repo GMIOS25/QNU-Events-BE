@@ -1,9 +1,10 @@
 meta {
-  name: TC-AUTH-25 - Đăng nhập sai lần 1/5 (owner02) -> 401
+  name: TC-AUTH-25 - Đăng nhập sai lần 1/5 (bruno_lockout01) -> 401
   type: http
   seq: 20
   tags: [
     auth
+    db-fixture
   ]
 }
 
@@ -15,7 +16,7 @@ post {
 
 body:json {
   {
-    "loginId": "{{owner02}}",
+    "loginId": "{{brunoLockoutUser}}",
     "password": "WrongAttempt@1"
   }
 }
@@ -34,5 +35,5 @@ tests {
 }
 
 docs {
-  TC-AUTH-25 (BVA-08): Lần sai 1/5 trong phạm vi Sprint 1 (chưa tự khóa REQ-AUTH-015).
+  TC-AUTH-25 (Sprint 2 QE-30): Lần sai 1/5 trên tài khoản cô lập bruno_lockout01 (tránh khóa owner02).
 }

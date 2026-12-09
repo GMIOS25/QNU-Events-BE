@@ -3,8 +3,8 @@
 > **Mã tài liệu:** `CONTRACT-IMP-STUDENT-v1.0`
 > **Liên kết Jira:** `QE-45` (Xác định CSV import contract và báo cáo lỗi), `QE-26` (Backend Import hồ sơ sinh viên), `QE-62` (UI Import Preview), `QE-73` (System Admin cấp tài khoản sinh viên), đồng bộ với `QE-36` (Xác thực & vòng đời phiên) và `QE-74` (Google OAuth2 QNU)
 > **Liên kết SRS:** `UC025` (UC6.1), `REQ-DATA-001` → `REQ-DATA-007`, `REQ-DATA-010`, `NFR-PERF-005`, `NFR-SEC-003`, `NFR-SEC-009`, `NFR-SEC-012`, `NFR-QUAL-012`, `OTH-DATA-001` → `OTH-DATA-003`, `OTH-I18N-001`, `TBD-DATA-01`, `TBD-AUTH-01`, `TBD-AUTH-03`
-> **Tài liệu đồng bộ:** [`auth-and-session-lifecycle.md`](../architecture/auth-and-session-lifecycle.md) (`QE-36` — PR #15), [`decisions.md`](../decisions.md) (`A-AUTH-05`, `A-AUTH-08`), [`AGENTS.md`](../../AGENTS.md) (`R6`, `R7`, `R11`, `R12`)
-> **Trạng thái:** Đề xuất chuẩn hóa cho `QE-45` (`ASSUMPTION` chưa duyệt, chờ Stakeholder phê duyệt để đóng `TBD-DATA-01` và chốt `TBD-AUTH-01` / `TBD-AUTH-03`)
+> **Tài liệu đồng bộ:** [`auth-and-session-lifecycle.md`](../architecture/auth-and-session-lifecycle.md) (`QE-36`), [`v2-schema-blueprint.md`](../Design/v2-schema-blueprint.md), [`decisions.md`](../decisions.md) (`A-AUTH-05`, `A-AUTH-08`, `D-3`, `D-10`), [`AGENTS.md`](../../AGENTS.md) (`R6`, `R7`, `R11`, `R12`)  
+> **Trạng thái:** ✅ **APPROVED (`28/11/2026` — `D-3`, `D-10`):** Đã chốt quyền Import độc quyền của **`SYSTEM_ADMIN`**, cơ chế `allowClassTransfer = false` mặc định + audit Override, credential 1 lần/activation token, và allowlist domain `APP_GOOGLE_ALLOWED_DOMAINS=st.qnu.edu.vn,qnu.edu.vn` (`Q-AUTH-03` Google Console credentials giữ mở đến bước triển khai).
 
 ---
 
@@ -13,7 +13,7 @@
 Tài liệu này định nghĩa **Hợp đồng kỹ thuật (Data & API Contract)** cho chức năng nhập (import) danh sách sinh viên từ tệp CSV/Excel vào hệ thống **QNU-Events**, dựa trên:
 1. **Lược đồ CSDL hiện hành** ([`V1__sprint1_core_schema.sql`](../../src/main/resources/db/migration/V1__sprint1_core_schema.sql)) và Model Java ([`AppUser.java`](../../src/main/java/vn/edu/qnu/events/auth/AppUser.java), [`OrgClass.java`](../../src/main/java/vn/edu/qnu/events/student/OrgClass.java)).
 2. **Tập dữ liệu thực tế của Trường Đại học Quy Nhơn (QNU)** gồm 6.435 bản ghi sinh viên thuộc 4 khóa (`student/sv_k46.csv`, `sv_k47.csv`, `sv_k48.csv`, `sv_k49.csv`) và danh mục tổ chức (`khoa.csv`, `nganh.csv`, `khoahoc.csv`, `lop.csv`).
-3. **Đặc tả yêu cầu phần mềm (SRS v1.0)** mục 3.6 (`UC025`, `REQ-DATA-001..007`) và **Đặc tả kiến trúc xác thực `QE-36`** ([`auth-and-session-lifecycle.md`](../architecture/auth-and-session-lifecycle.md)).
+3. **Đặc tả yêu cầu phần mềm (`SRS v1.1`)** mục 3.6 (`UC025`, `REQ-DATA-001..007`) và **Đặc tả kiến trúc xác thực `QE-36`** ([`auth-and-session-lifecycle.md`](../architecture/auth-and-session-lifecycle.md)).
 
 Mọi kịch bản kiểm thử tự động của `QE-26`, `QE-62` và `QE-73` phải bám sát cấu trúc cột, mã lỗi, quy tắc bảo mật credential và ngữ nghĩa giao dịch trong tài liệu này — **không tự giả định cấu trúc tệp hay dùng mật khẩu mặc định chung**.
 
@@ -28,7 +28,7 @@ Mọi kịch bản kiểm thử tự động của `QE-26`, `QE-62` và `QE-73` 
 > - **`QE-26` *(Import Hồ sơ Sinh viên — `UC025`)*:** Chịu trách nhiệm đọc, kiểm tra định dạng/encoding, ánh xạ cột, đối chiếu khóa ngoại tổ chức (`org_class`, khoa/ngành), kiểm tra trùng lặp/xung đột định danh, thực thi `dryRun` preview (`QE-62`), nhập/đồng bộ **thông tin hồ sơ sinh viên** (`student_code`, `full_name`, `class_id`, trạng thái học vụ, các trường hồ sơ mở rộng ở `V2`) và xuất báo cáo `ImportReport`.
 > - **`QE-73` *(System Admin Cấp Tài khoản Sinh viên từ Import Trường)*:** Chịu trách nhiệm **khởi tạo tài khoản đăng nhập (`app_user` + `user_role = 'STUDENT'`)** do `SYSTEM_ADMIN` thực hiện (cấm tự đăng ký *no self-signup*), tuân thủ 4 nguyên tắc bắt buộc:
 >   1. **Bỏ hoàn toàn giả định mật khẩu khởi tạo dùng chung theo cấu hình hệ thống:** Tuyệt đối **không** dùng một mật khẩu mặc định chung (như `Demo@12345` hay ngày sinh dễ đoán) cho hàng loạt sinh viên.
->   2. **Cấp credential ngẫu nhiên / activation token riêng cho từng sinh viên (`ASSUMPTION A-AUTH-08`, chờ chốt `TBD-AUTH-01` / `Q-AUTH-04`):** Khi tạo tài khoản mới, hệ thống sinh **token kích hoạt / đặt mật khẩu một lần** có thời hạn (lưu hash SHA-256 của token trong DB, gửi qua email QNU đã xác nhận ở `TBD-AUTH-03`; trong thời gian chưa kích hoạt khi `V1` đặt `app_user.password_hash NOT NULL`, lưu hash `BCrypt(12)` của chuỗi ngẫu nhiên mật mã không đoán được), **hoặc** sinh **mật khẩu tạm ngẫu nhiên mạnh một lần** (băm `BCrypt(12)` vào `password_hash`, kèm cờ `must_change_password = true` ở `V2__...`).
+>   2. **Cấp credential ngẫu nhiên / activation token riêng cho từng sinh viên (`APPROVED A-AUTH-08`, `D-10` — đóng `TBD-AUTH-01` / `Q-AUTH-04`):** Khi tạo tài khoản mới, hệ thống sinh **token kích hoạt / đặt mật khẩu một lần** có thời hạn (lưu hash SHA-256 của token trong DB, gửi qua email QNU hợp lệ thuộc `APP_GOOGLE_ALLOWED_DOMAINS=st.qnu.edu.vn,qnu.edu.vn`; trong thời gian chưa kích hoạt khi `V1` đặt `app_user.password_hash NOT NULL`, lưu hash `BCrypt(12)` của chuỗi ngẫu nhiên mật mã không đoán được), **hoặc** sinh **mật khẩu tạm ngẫu nhiên mạnh một lần** (băm `BCrypt(12)` vào `password_hash`, kèm cờ `must_change_password = true` ở `V2__...`).
 >   3. **Nguyên tắc Idempotent & *No Silent Overwrite* (`QE-73` AC):** Khi re-import sinh viên đã tồn tại theo `student_code`, **tuyệt đối không** reset/ghi đè `password_hash`, không tự mở khóa tài khoản đang bị `SYSTEM_ADMIN` khóa (`status = LOCKED`), không xóa các vai trò bổ sung (`CLASS_REPRESENTATIVE`), và không ghi đè `google_sub` đã liên kết (`QE-74`).
 >   4. **Cấm log / xuất plaintext credential (`R7`, `NFR-SEC-012`):** Tuyệt đối không lưu, không trả trong API response (`ImportReport`, file kết quả lỗi), và không ghi vào `audit_logs.details` hoặc application logs (`Slf4j`) bất kỳ mật khẩu plaintext, mật khẩu tạm, `password_hash`, activation token gốc hay JWT nào. Chỉ ghi sự kiện audit (`USER_IMPORT_BATCH`, `USER_PROVISION`) với `target_id` (UUID), `batchId` và `reasonCode`.
 
@@ -38,14 +38,14 @@ Trong lược đồ [`V1__sprint1_core_schema.sql`](../../src/main/resources/db/
 |---|---|---|---|---|
 | `id` | `id` | `uuid` | `PK DEFAULT gen_random_uuid()` | Giữ nguyên `id` nếu đã tồn tại theo `student_code`; sinh `UUID.randomUUID()` nếu tạo mới. |
 | `login_id` | `loginId` | `varchar(50)` | `NOT NULL UNIQUE` | Gán bằng chính `StudentID` (MSSV 10 chữ số, đã `trim()`, khớp `REQ-AUTH-014`). Từ chối dòng lỗi nếu `login_id` đã bị tài khoản khác chiếm dụng. |
-| `password_hash` | `passwordHash` | `varchar(100)` | `NOT NULL` | **`[Phạm vi QE-73]`** Khi **tạo mới**: lưu hash `BCrypt(12)` của **mật khẩu ngẫu nhiên mạnh một lần** (kèm `must_change_password = true`) hoặc **chuỗi ngẫu nhiên mật mã không đoán được** trong lúc chờ kích hoạt qua activation token một lần (`ASSUMPTION A-AUTH-08`, chờ chốt `TBD-AUTH-01`). **Không dùng mật khẩu mặc định chung**; **không log/trả plaintext**. Khi **re-import/cập nhật**: giữ nguyên `password_hash` hiện có (*No Silent Overwrite*). |
+| `password_hash` | `passwordHash` | `varchar(100)` | `NOT NULL` | **`[Phạm vi QE-73]`** Khi **tạo mới**: lưu hash `BCrypt(12)` của **mật khẩu ngẫu nhiên mạnh một lần** (kèm `must_change_password = true`) hoặc **chuỗi ngẫu nhiên mật mã không đoán được** trong lúc chờ kích hoạt qua activation token một lần (`APPROVED A-AUTH-08`, `D-10`). **Không dùng mật khẩu mặc định chung**; **không log/trả plaintext**. Khi **re-import/cập nhật**: giữ nguyên `password_hash` hiện có (*No Silent Overwrite*). |
 | `full_name` | `fullName` | `varchar(150)` | `NOT NULL` | **`[Phạm vi QE-26]`** Lấy từ cột `StudentName` (hoặc ghép `LastName.trim() + " " + FirstName.trim()` nếu `StudentName` trống nhưng có họ/tên tách rời). Chuẩn hóa Unicode NFC. |
 | `student_code` | `studentCode` | `varchar(30)` | `UNIQUE` | **`[Phạm vi QE-26]`** Lấy từ cột `StudentID` (chuỗi 10 chữ số `^\d{10}$` — khóa đối chiếu nghiệp vụ bất biến). |
 | `class_id` | `classId` | `uuid` | `FK REFERENCES org_class(id)` | **`[Phạm vi QE-26]`** Phân giải từ `ClassId` hoặc `ClassCode` / `ClassStudentName` sang `org_class.id` (xem Mục 5). |
 | `status` | `status` | `varchar(20)` | `CHECK IN ('ACTIVE','LOCKED')` | Khi **tạo mới (`QE-73`)**: ánh xạ từ `StudyStatusID` / `StudyStatusName` (`1` `Còn học` → `ACTIVE`; `2, 3, 4, 7` `Nghỉ học tạm thời`, `Buộc thôi học`, `Thôi học`, `Chuyển trường` → `LOCKED`; mặc định `ACTIVE` nếu trống). Khi **re-import**: theo *No Silent Overwrite* (`QE-73`), **không tự mở khóa** tài khoản đang ở trạng thái khóa quản trị `LOCKED`. |
 | `user_role.role` | `roles` | `varchar(30)` | `PK (user_id, role)` | **`[Phạm vi QE-73]`** Đảm bảo gán `'STUDENT'` khi tạo mới; khi re-import tuyệt đối không xóa các role bổ sung như `'CLASS_REPRESENTATIVE'` nếu sinh viên đã được gán BCS trước đó. |
 
-### 2.2. Đề xuất mở rộng Schema V2 (Tổng hợp bởi A0 theo `R6`) & Quy định Miền Email QNU (`TBD-AUTH-03`)
+### 2.2. Yêu cầu mở rộng Schema V2 (Tổng hợp bởi A0 theo `R6`) & Quy định Miền Email QNU (`D-10` — Closed)
 
 > [!NOTE]
 > **Quy tắc Flyway Migration (`R6` — [`AGENTS.md`](../../AGENTS.md)):**
@@ -56,13 +56,12 @@ Trong lược đồ [`V1__sprint1_core_schema.sql`](../../src/main/resources/db/
 1. **Trường định danh Xác thực trên `app_user` *(thuộc phạm vi `QE-36` / `QE-73` / `QE-74`)*:**
    - `email varchar(255)` với unique index không phân biệt hoa thường (`CREATE UNIQUE INDEX uq_app_user_email_lower ON app_user (LOWER(email)) WHERE email IS NOT NULL`) — lưu **email định danh do QNU cấp** phục vụ cấp phát (`QE-73`) và đối chiếu Google OAuth2 (`QE-74`).
    - `google_sub varchar(128) UNIQUE`, `must_change_password boolean` (cùng các cột phiên/brute-force theo đặc tả `QE-36`).
-   - **Cảnh báo mục mở `TBD-AUTH-03` (`R11`, `R12`):** Dạng địa chỉ `<student_code>@st.qnu.edu.vn` (cũng như tập miền `@st.qnu.edu.vn` / `@qnu.edu.vn`) hiện **là điểm mở `TBD-AUTH-03` chờ stakeholder chốt** (`Q-AUTH-01` trong [`auth-and-session-lifecycle.md` §7.1](../architecture/auth-and-session-lifecycle.md)), **CHƯA phải giá trị đã duyệt**. Vì vậy:
-     * Không được hardcode quy tắc tự suy/tạo địa chỉ `<student_code>@st.qnu.edu.vn` như quy chuẩn chính thức cho đến khi stakeholder phê duyệt `TBD-AUTH-03` (hoặc tệp CSV import do nhà trường xuất có cột email QNU tường minh).
-     * Việc kiểm tra miền email hợp lệ khi Google OAuth2 (`QE-74`) bắt buộc đọc từ **allowlist tường minh qua biến môi trường** (ví dụ `APP_GOOGLE_ALLOWED_DOMAINS`); **cấm** dùng kiểm tra chuỗi lỏng như `endsWith("qnu.edu.vn")`.
-     * Khi CSV có cung cấp email QNU để đối chiếu `QE-73`, nếu cùng một `email` bị gán cho hai `student_code` khác nhau phải từ chối dòng xung đột (không ghi đè ngầm).
+   - **Quy chuẩn Allowlist Miền Email QNU (`D-10` — Approved `28/11/2026`, đóng `TBD-AUTH-03` về mặt kiến trúc):**
+     * Sử dụng danh sách allowlist tường minh qua biến môi trường **`APP_GOOGLE_ALLOWED_DOMAINS=st.qnu.edu.vn,qnu.edu.vn`** (so khớp chính xác phần sau `@`, **cấm** dùng `endsWith("qnu.edu.vn")`), mở cho mọi vai trò đã cấp phát trước trong `app_user` (`QE-74`).
+     * Chỉ giữ mở thông tin vận hành Google Cloud Console (`Q-AUTH-03`) ở bước cấu hình staging/prod; khi tệp CSV có cung cấp email QNU để đối chiếu `QE-73`, nếu cùng `email` bị gán cho hai `student_code` khác nhau phải từ chối dòng xung đột (`DUPLICATE_EMAIL`).
 2. **Trường hồ sơ sinh viên từ CSV đào tạo *(lưu ở bảng `student_profile` hoặc cột hồ sơ mở rộng trong `V2__...` — thuộc phạm vi `QE-26`)*:**
    - `personal_email varchar(150)` *(email cá nhân trích từ cột `Email` trong `sv_k46..k49.csv` — **tách biệt hoàn toàn** với `app_user.email` định danh QNU)*: **không đặt `UNIQUE` cứng** vì dữ liệu thật QNU có các trường hợp thí sinh thi lại khóa sau dùng chung email cá nhân; **không** dùng trường này làm định danh đăng nhập Google SSO `QE-74`.
-   - `birth_date date`, `gender varchar(10)`, `id_card varchar(20)`, `study_status_code smallint`, `intake_no smallint`, `specialization_code varchar(10)`, `department_code varchar(10)`.
+   - `birth_date date`, `gender varchar(10)`, `id_card varchar(20)`, `study_status_code smallint`, `intake_no smallint`, `specialization_code varchar(10)`, `department_code varchar(30)`.
 
 ---
 
@@ -98,10 +97,11 @@ Bộ parser của `QE-26` phải hỗ trợ đồng thời **2 profile cột** t
 | 6 | `DepartmentName` | `department_name`, `faculty_name`, `ten_khoa` | Tùy chọn | Text (2–150) | Tên khoa (chấp nhận có hoặc không có tiền tố `[105] `). Nếu có, phải khớp với `org_class.faculty_name`. | `Khoa Công nghệ thông tin` |
 | 7 | `SpecializationCode` | `specialization_code`, `ma_nganh` | Tùy chọn (Khuyến nghị) | Text (3–10) | Mã ngành (`^\d{3,4}$`, ví dụ `105`, `119`, `1051`). Nếu có, kiểm tra đối chiếu với ngành của Lớp và 3 chữ số ngành trong MSSV. | `105` |
 | 8 | `IntakeNo` | `intake_no`, `cohort`, `khoa_hoc` | Tùy chọn | Integer (2) | Số hiệu khóa học (`40`..`60`). Nếu có, phải khớp với 2 chữ số đầu của `StudentID` và khóa của Lớp. | `46` |
-| 9 | `Email` | `email` | Tùy chọn | Text (≤ 150) | Nếu khác rỗng: phải đúng định dạng email RFC 5322. **Lưu ý dữ liệu thực tế QNU**: Cột `Email` trong `sv_k46..k49.csv` chứa **email cá nhân** (`personal_email`), không phải email QNU cho `QE-74` (vốn chờ chốt ở `TBD-AUTH-03`). Giá trị `"0"` hoặc `"N/A"` hoặc `"-"` trong dữ liệu nguồn phải bị từ chối với mã `ROW_INVALID_EMAIL` (hoặc cảnh báo nếu chạy chế độ sanitize). | `anhoaivo101@gmail.com` |
+| 9 | `Email` | `email` | Tùy chọn | Text (≤ 150) | Nếu khác rỗng: phải đúng định dạng email RFC 5322. **Lưu ý dữ liệu thực tế QNU (`A-DATA-01`):** Cột `Email` trong `sv_k46..k49.csv` chứa **email cá nhân** (`student_profile.personal_email`), tách biệt hoàn toàn với `app_user.email` QNU (dùng cho `QE-73`/`QE-74`). Giá trị `"0"` hoặc `"N/A"` hoặc `"-"` trong dữ liệu nguồn bị từ chối với mã `ROW_INVALID_EMAIL`. | `anhoaivo101@gmail.com` |
 | 10 | `BirthDay` | `birth_day`, `birth_date`, `ngay_sinh` | Tùy chọn | Date (10) | Định dạng `dd/MM/yyyy` (chuẩn xuất của QNU, ví dụ `01/03/2005`) hoặc ISO `yyyy-MM-dd` (`2005-03-01`). Năm sinh hợp lệ trong khoảng `1970`..`2015`. | `01/03/2005` |
 | 11 | `Genders` | `gender_text`, `gioi_tinh` | Tùy chọn | Enum Text | Chấp nhận `Nam`, `Nữ`, `Khác` (hoặc cột boolean `Gender`: `true` = Nam, `false` = Nữ). | `Nữ` |
 | 12 | `StudyStatusID` | `study_status_id`, `status` | Tùy chọn | Enum / Int | Chấp nhận mã số QNU (`1`=Còn học, `2`=Nghỉ học tạm thời, `3`=Buộc thôi học, `4`=Thôi học, `7`=Chuyển trường) hoặc trạng thái hệ thống (`ACTIVE`, `LOCKED`). Mặc định `1` (`ACTIVE`). | `1` |
+| 13 | `QnuEmail` *(Tùy chọn ghi đè)* | `qnu_email`, `school_email` | Tùy chọn | Email QNU (`≤ 255`) | Nếu **bỏ trống**, `app_user.email` được tự sinh theo công thức chuẩn **`<ten-khong-dau-viet-thuong><student_code>@st.qnu.edu.vn`** (`A-DATA-01`: lấy từ cuối của họ tên, chuẩn hóa UTF-8 NFC bỏ dấu, `đ -> d`, viết thường — vd `Trần Thanh Cường` / `4651050034` → `cuong4651050034@st.qnu.edu.vn`). Nếu có cung cấp `QnuEmail`, phải thuộc `APP_GOOGLE_ALLOWED_DOMAINS` (`st.qnu.edu.vn`/`qnu.edu.vn`) và duy nhất (`ROW_DUPLICATE_QNU_EMAIL`). | `cuong4651050034@st.qnu.edu.vn` |
 
 > **Các cột phụ trong Profile A (45 cột từ `student/sv_k46..k49.csv`) được phép có mặt và không gây lỗi cấu trúc**:
 > `LastName`, `FirstName`, `BirthPlace`, `Gender`, `EthnicName`, `ReligionName`, `PermanentResidence`, `StudentNameWithID`, `IDCard` (`^\d{9}|\d{12}$` bảo toàn số `0` đầu), `GraduateLevelName`, `GraduateLevelID`, `StudyTypeID`, `StudentTypeName`, `StudyStatusName`, `CourseID`, `CourseName`, `CourseTime`, `DepartmentId`, `SpecializationId`, `SpecializationName`, `IntakeId`, `IntakeProgramId`, `IntakeProgramCode`, `ProgramId`, `ProgramLevelCode`, `TrainingModeCode`, `InferredSpecializationCode`, `IntakeMatchMethod`, `SpecializationMatchMethod`, `NeedsReview`, `DataIssues`, `SourceFile`, `SourceFiles`.
@@ -207,7 +207,7 @@ Khi đã xác định được lớp đích `targetClass` thuộc bảng `org_cl
 | **Khóa học (`IntakeNo` / 2 số đầu MSSV) vs Lớp (`targetClass.cohort_year`)** | Khóa suy từ 2 số đầu của `StudentID` (`KK`) quy đổi ra `cohortYear = 1977 + KK` (hoặc `IntakeNo = KK`). Nếu lệch với `targetClass.cohort_year` (ví dụ SV khóa 46 xếp vào lớp K47 do học ghép/lưu ban): | **Cảnh báo (`WARNING`)**: `WARN_COHORT_CLASS_DIFF` — Vẫn cho phép nhập vào lớp chỉ định nếu lớp tồn tại, nhưng gắn cảnh báo để Admin rà soát. |
 | **3 chữ số ngành trong MSSV (`StudentID[3..5]`) vs `SpecializationCode` của Lớp** | Thông thường `StudentID.substring(3, 6)` trùng với `SpecializationCode` của lớp. Nếu khác (ví dụ sinh viên chuyển ngành hoặc ngành mới `412`, `502`, `503` ở K49): | **Cảnh báo (`WARNING`)**: `WARN_STUDENT_ID_SPEC_DIFF` — Không chặn import nếu `ClassId`/`ClassStudentName` đã tồn tại hợp lệ trong `org_class`. |
 | **Thiếu `IntakeProgramId` trong `khoahoc.csv`** | Trong `sv_k49.csv` có 1.730 dòng có `DataIssues = "Chưa có chương trình theo ngành/khóa tương ứng trong khoahoc.csv"`. | **Bỏ qua / Cảnh báo (`WARNING`)**: `WARN_MISSING_INTAKE_PROGRAM` — Hệ thống QNU-Events không tính điểm học phần nên việc thiếu CTĐT trong `khoahoc.csv` **không chặn** import sinh viên. |
-| **Đổi lớp (`class_id`) của sinh viên đã tồn tại (`REQ-DATA-010`)** | Nếu sinh viên đã tồn tại trong DB với `class_id = A`, mà tệp CSV cập nhật sang `class_id = B` (`A ≠ B`):<br>• Nếu cờ `allowClassTransfer=false` (mặc định an toàn): từ chối dòng với lỗi `ROW_CLASS_CHANGE_REQUIRES_CONFIRMATION`.<br>• Nếu Admin bật `allowClassTransfer=true`: cho phép cập nhật `class_id = B` và bắt buộc ghi ` AuditLog` (`STUDENT_CLASS_TRANSFER`). | Bảo đảm tuân thủ `REQ-DATA-010` (không âm thầm làm thay đổi phạm vi BCS hoặc audience của sinh viên). |
+| **Đổi lớp (`class_id`) của sinh viên đã tồn tại (`REQ-DATA-010`, `D-10`)** | Mặc định **`allowClassTransfer = false`** (thống nhất `Proposal §11.2`: MVP không tự động đổi lớp sau nhập học) → từ chối dòng đổi lớp với mã `ROW_CLASS_CHANGE_REQUIRES_CONFIRMATION`.<br>• Chỉ cho phép **`SYSTEM_ADMIN`** chủ động bật cờ `allowClassTransfer = true` khi cần đính chính dữ liệu nhập sai ban đầu, kèm bắt buộc ghi `audit_logs` (`STUDENT_CLASS_TRANSFER`). | Bảo đảm tuân thủ `REQ-DATA-010` và `D-10` (`28/11/2026`). |
 
 ---
 
@@ -216,7 +216,7 @@ Khi đã xác định được lớp đích `targetClass` thuộc bảng `org_cl
 ### 6.1. Endpoint Import Sinh viên (`QE-26` & `QE-62`)
 
 - **Endpoint**: `POST /api/v1/admin/imports/students`
-- **Quyền hạn (RBAC)**: Chỉ `SYSTEM_ADMIN` (`ROLE_SYSTEM_ADMIN`). Nếu role khác (`EVENT_OWNER`, `STUDENT`, `CLASS_REPRESENTATIVE`) gọi → Trả `403 FORBIDDEN`; chưa đăng nhập → `401 UNAUTHENTICATED` (`REQ-DATA-002`).
+- **Quyền hạn (RBAC)**: Chỉ `SYSTEM_ADMIN` (`ROLE_SYSTEM_ADMIN`). Nếu role khác (`EVENT_OWNER`, `STUDENT`, `CLASS_REPRESENTATIVE`, `CVHT`) gọi → Trả `403 FORBIDDEN`; chưa đăng nhập → `401 UNAUTHENTICATED` (`REQ-DATA-002`).
 - **Content-Type**: `multipart/form-data`
 - **Form / Query Parameters**:
   - `file` (`MultipartFile`, bắt buộc): Tệp `.csv` hoặc `.xlsx`.
@@ -238,11 +238,11 @@ Khi tệp hợp lệ về mặt cấu trúc (dù có dòng lỗi hay không), AP
   "durationMs": 145,
   "summary": {
     "totalRows": 12,
-    "validRows": 4,
+    "validRows": 3,
     "createdCount": 3,
-    "updatedCount": 1,
+    "updatedCount": 0,
     "unchangedCount": 0,
-    "errorCount": 8,
+    "errorCount": 9,
     "warningCount": 1
   },
   "errors": [
@@ -303,6 +303,14 @@ Khi tệp hợp lệ về mặt cấu trúc (dù có dòng lỗi hay không), AP
       "message": "Địa chỉ email '0' không đúng định dạng chuẩn."
     },
     {
+      "rowNumber": 10,
+      "identifier": "4651050177",
+      "field": "BirthDay",
+      "errorCode": "ROW_INVALID_BIRTH_DATE",
+      "rejectedValue": "31/02/2005",
+      "message": "Ngày sinh '31/02/2005' không hợp lệ (định dạng dd/MM/yyyy hoặc yyyy-MM-dd, năm 1970-2015)."
+    },
+    {
       "rowNumber": 11,
       "identifier": "4651050188",
       "field": "StudentName",
@@ -335,7 +343,8 @@ Khi tệp hợp lệ về mặt cấu trúc (dù có dòng lỗi hay không), AP
 |---:|---|---|
 | `400` | `FILE_EMPTY` | Tệp tải lên có kích thước 0 byte hoặc không có dòng dữ liệu nào ngoài header. |
 | `400` | `FILE_INVALID_ENCODING` | Tệp CSV không phải bảng mã UTF-8 hợp lệ (chứa chuỗi byte không giải mã được). |
-| `400` | `FILE_MALFORMED_CSV` | Cấu trúc CSV/XLSX bị hỏng (dấu nháy kép `" ` không đóng, file zip `.xlsx` lỗi). |
+| `400` | `FILE_MALFORMED_CSV` | Cấu trúc CSV bị hỏng (dấu nháy kép `"` không đóng, số cột lệch cấu trúc RFC 4180). |
+| `400` | `FILE_CORRUPTED` | Tệp Excel `.xlsx` bị hỏng cấu trúc ZIP/OOXML hoặc không có sheet hợp lệ để đọc. |
 | `400` | `FILE_MISSING_REQUIRED_COLUMNS` | Dòng Header thiếu các cột bắt buộc tối thiểu (`StudentID`, `StudentName`, `ClassId`/`ClassStudentName`). `details.missingColumns` liệt kê các cột thiếu. |
 | `413` | `FILE_TOO_LARGE` | Kích thước tệp vượt quá 10 MB. |
 | `415` | `FILE_UNSUPPORTED_MEDIA_TYPE` | Phần mở rộng hoặc MIME type không phải `.csv` hoặc `.xlsx`. |
@@ -358,7 +367,8 @@ Khi tệp hợp lệ về mặt cấu trúc (dù có dòng lỗi hay không), AP
 | `ROW_DEPARTMENT_CLASS_MISMATCH` | `DepartmentCode` / `DepartmentName` | Khoa khai báo trên dòng sinh viên không khớp với Khoa của lớp được tham chiếu. |
 | `ROW_SPECIALIZATION_CLASS_MISMATCH` | `SpecializationCode` | Ngành khai báo trên dòng sinh viên không khớp với Ngành của lớp được tham chiếu. |
 | `ROW_CLASS_CHANGE_REQUIRES_CONFIRMATION` | `ClassId` / `ClassStudentName` | Sinh viên đã tồn tại đang thuộc lớp khác và `allowClassTransfer=false` (`REQ-DATA-010`). |
-| `ROW_INVALID_EMAIL` | `Email` | Có giá trị nhưng sai định dạng email (ví dụ `"0"`, `"khongco"`, thiếu `@`). |
+| `ROW_INVALID_EMAIL` | `Email` | Có giá trị nhưng sai định dạng email cá nhân (ví dụ `"0"`, `"khongco"`, thiếu `@`). |
+| `ROW_DUPLICATE_QNU_EMAIL` | `QnuEmail` *(hoặc email QNU tự sinh)* | Giá trị `QnuEmail` trùng lặp trong tệp hoặc xung đột với `app_user.email` của sinh viên khác đã tồn tại trong DB (`A-DATA-01`). |
 | `ROW_INVALID_BIRTH_DATE` | `BirthDay` | Có giá trị nhưng sai định dạng ngày (`dd/MM/yyyy` hoặc `yyyy-MM-dd`) hoặc ngày không tồn tại (ví dụ `31/02/2005`). |
 | `ROW_INVALID_STUDY_STATUS` | `StudyStatusID` | Mã trạng thái học tập không nằm trong tập hợp lệ (`1, 2, 3, 4, 7` hoặc `ACTIVE, LOCKED`). |
 | `ROW_FORMULA_INJECTION_DETECTED` | Bất kỳ trường text | Giá trị bắt đầu bằng `=`, `+`, `-`, `@` có nguy cơ thực thi công thức độc hại (`NFR-SEC-009`). |
@@ -376,7 +386,7 @@ Hai tệp mẫu phục vụ kiểm thử tự động đã được tạo sẵn 
    - Kỳ vọng khi import lại lần 2 cùng tệp: `totalRows=10, createdCount=0, updatedCount=0, unchangedCount=10, errorCount=0` (`REQ-DATA-007`).
 
 2. **File mẫu lỗi (Hỗn hợp Hợp lệ + Lỗi)**: [`samples/student-invalid-sample.csv`](./samples/student-invalid-sample.csv)
-   - Gồm **12 dòng** (4 dòng hợp lệ + 8 dòng lỗi đa dạng):
+   - Gồm **12 dòng** (3 dòng hợp lệ + 9 dòng lỗi đa dạng):
      - Dòng 2: Hợp lệ (`4651050001` - Võ Hoài An).
      - Dòng 3: Lỗi `ROW_INVALID_STUDENT_ID_FORMAT` (`465105009A` chứa chữ cái).
      - Dòng 4: Lỗi `ROW_MISSING_REQUIRED_FIELD` (`4651050347` trống cả `StudentName`, `LastName`, `FirstName` — mẫu lỗi thật từ `sv_k46.csv`).
@@ -389,7 +399,7 @@ Hai tệp mẫu phục vụ kiểm thử tự động đã được tạo sẵn 
      - Dòng 11: Lỗi `ROW_FORMULA_INJECTION_DETECTED` (`StudentName = "=CMD|' /C calc'!A0"`).
      - Dòng 12: Hợp lệ kèm cảnh báo `WARN_MISSING_INTAKE_PROGRAM` (`4951010001` - Lê Tuấn Anh).
      - Dòng 13: Hợp lệ (`4851010001` - Nguyễn Tuấn Anh).
-   - Kỳ vọng khi import (`importMode=UPSERT`): `totalRows=12, validRows=4, createdCount=4, errorCount=8, warningCount=1`.
+   - Kỳ vọng khi import (`importMode=UPSERT`): `totalRows=12, validRows=3, createdCount=3, errorCount=9, warningCount=1`.
 
 ---
 
@@ -399,8 +409,8 @@ Hai tệp mẫu phục vụ kiểm thử tự động đã được tạo sẵn 
 |---|---|---|
 | `TC-IMP-STU-01` | `SYSTEM_ADMIN` tải lên `student-valid-sample.csv` lần đầu (`UPSERT`) | HTTP 200; `createdCount=10`, `errorCount=0`; 10 bản ghi `app_user` + `user_role(STUDENT)` trong DB; `password_hash` mỗi tài khoản là hash `BCrypt(12)` (`$2a$`/`$2b$`) riêng biệt sinh từ credential ngẫu nhiên/activation token (`A-AUTH-08`, không dùng mật khẩu mặc định chung); response và `audit_logs` không chứa plaintext password, hash hay token (`R7`). |
 | `TC-IMP-STU-02` | `SYSTEM_ADMIN` tải lại đúng `student-valid-sample.csv` lần thứ 2 (`UPSERT`) | HTTP 200; `createdCount=0, updatedCount=0, unchangedCount=10, errorCount=0`; tổng số dòng trong `app_user` không tăng thêm (`REQ-DATA-007`) và `password_hash` hiện có không bị thay đổi. |
-| `TC-IMP-STU-03` | `SYSTEM_ADMIN` tải lên `student-invalid-sample.csv` (`UPSERT`, Partial Import) | HTTP 200; `createdCount=4, errorCount=8`; 8 phần tử trong `errors[]` khớp đúng `rowNumber`, `field`, `errorCode`; 4 dòng hợp lệ vẫn được lưu vào DB (`REQ-DATA-005`). |
-| `TC-IMP-STU-04` | `SYSTEM_ADMIN` tải lên `student-invalid-sample.csv` với `dryRun=true` (`QE-62`) | HTTP 200; báo cáo trả về `createdCount=4, errorCount=8` nhưng DB không có bản ghi nào được thêm mới. |
+| `TC-IMP-STU-03` | `SYSTEM_ADMIN` tải lên `student-invalid-sample.csv` (`UPSERT`, Partial Import) | HTTP 200; `createdCount=3, errorCount=9`; 9 phần tử trong `errors[]` khớp đúng `rowNumber`, `field`, `errorCode`; 3 dòng hợp lệ vẫn được lưu vào DB (`REQ-DATA-005`). |
+| `TC-IMP-STU-04` | `SYSTEM_ADMIN` tải lên `student-invalid-sample.csv` với `dryRun=true` (`QE-62`) | HTTP 200; báo cáo trả về `createdCount=3, errorCount=9` nhưng DB không có bản ghi nào được thêm mới. |
 | `TC-IMP-STU-05` | Tải lên tệp thiếu cột `StudentID` hoặc tệp `.pdf`/`.exe` | HTTP 400 `FILE_MISSING_REQUIRED_COLUMNS` hoặc HTTP 415 `FILE_UNSUPPORTED_MEDIA_TYPE`; không thay đổi DB (`REQ-DATA-003`). |
 | `TC-IMP-STU-06` | `EVENT_OWNER` hoặc `STUDENT` gọi API import | HTTP 403 `FORBIDDEN`; không thay đổi DB (`REQ-DATA-002`). |
 | `TC-IMP-STU-07` | Sinh viên đã tồn tại ở lớp A, import tệp đổi sang lớp B khi `allowClassTransfer=false` | Dòng đó bị từ chối với `ROW_CLASS_CHANGE_REQUIRES_CONFIRMATION`; `class_id` trong DB giữ nguyên là lớp A (`REQ-DATA-010`). |

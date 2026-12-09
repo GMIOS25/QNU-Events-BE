@@ -1,0 +1,35 @@
+meta {
+  name: S2-EVT-22 (QE-32) - STUDENT gọi POST /cancel -> 403 FORBIDDEN
+  type: http
+  seq: 22
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtPoolId}}/cancel
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+body:json {
+  {
+    "reason": "Sinh viên không được phép hủy sự kiện của ban tổ chức."
+  }
+}
+
+tests {
+  test("HTTP 403 FORBIDDEN cho vai trò STUDENT", function() {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().code).to.equal("FORBIDDEN");
+  });
+}
+
+docs {
+  QE-32: STUDENT bị chặn 403 FORBIDDEN khi gọi POST /cancel.
+}

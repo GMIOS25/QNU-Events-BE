@@ -30,11 +30,12 @@ body:json {
 
 script:pre-request {
   const epoch = Number(bru.getVar("qrGraceEpoch") || 0);
+  const rot = Number(bru.getVar("qrGraceRotationSeconds") || 10);
   const offset = Number(bru.getVar("qrClockOffsetMs") || 0);
   if (epoch > 0) {
-    const targetServerMs = ((epoch + 1) * 10 + 4) * 1000 + 400;
+    const targetServerMs = ((epoch + 1) * rot + 4) * 1000 + 400;
     const waitMs = targetServerMs - (Date.now() + offset);
-    if (waitMs > 0 && waitMs < 18000) {
+    if (waitMs > 0 && waitMs < (rot + 10) * 1000) {
       await new Promise((r) => setTimeout(r, waitMs));
     }
   }

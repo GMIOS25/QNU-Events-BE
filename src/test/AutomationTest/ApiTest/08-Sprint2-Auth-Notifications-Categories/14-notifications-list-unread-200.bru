@@ -1,0 +1,34 @@
+meta {
+  name: S2-NOTIF-02 - GET /api/v1/me/notifications?unreadOnly=true -> 200 (unreadCount >= 2)
+  type: http
+  seq: 14
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/me/notifications?unreadOnly=true&page=0&size=20
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenNotifSv}}
+}
+
+tests {
+  test("HTTP 200 OK trả về danh sách thông báo chưa đọc và unreadCount >= 2", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.content).to.be.an("array");
+    expect(body.unreadCount).to.be.at.least(2);
+    expect(body.content.some((n) => n.id === bru.getEnvVar("brunoNotifId1"))).to.equal(true);
+    expect(body.content.some((n) => n.id === bru.getEnvVar("brunoNotifOtherId"))).to.equal(false);
+  });
+}
+
+docs {
+  QE-101: GET /api/v1/me/notifications chỉ trả thông báo của chính người dùng.
+}

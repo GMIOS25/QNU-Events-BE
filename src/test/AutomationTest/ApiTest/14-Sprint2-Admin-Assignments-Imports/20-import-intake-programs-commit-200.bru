@@ -1,0 +1,35 @@
+meta {
+  name: S2-IMP-10 (QE-104) - Import khóa đào tạo commit (dryRun=false) -> 200
+  type: http
+  seq: 20
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/admin/imports/intake-programs?importMode=UPSERT&dryRun=false
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenAdmin01}}
+}
+
+body:multipart-form {
+  file: @file(fixtures/bruno-intake-programs.csv)
+}
+
+tests {
+  test("HTTP 200 OK commit khóa đào tạo 9901DHCQK49", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().entityType).to.equal("INTAKE_PROGRAM");
+    expect(res.getBody().summary.validRows).to.equal(1);
+    expect(res.getBody().summary.errorCount).to.equal(0);
+  });
+}
+
+docs {
+  QE-104: Ghi khóa đào tạo synthetic 9901DHCQK49.
+}

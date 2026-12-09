@@ -1,0 +1,28 @@
+meta {
+  name: S2-ATT-12 - Preview sự kiện Evidence & Proxy -> 200
+  type: http
+  seq: 12
+  tags: [
+    sprint2
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/v1/events/{{s2EvidEvtId}}/preview
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+tests {
+  test("HTTP 200 OK", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Preview sự kiện s2EvidEvtId.
+}

@@ -1,0 +1,37 @@
+meta {
+  name: S2-APP-15 (QE-60) - Owner gửi lặp đúng quyết định ACCEPTED (Idempotent) -> 200
+  type: http
+  seq: 15
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/owner/appeals/{{s2AppealR2Id}}/decide
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "decision": "ACCEPTED",
+    "note": "Gọi lặp cùng quyết định."
+  }
+}
+
+tests {
+  test("HTTP 200 OK trả lại kết quả ACCEPTED hiện có (idempotent)", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("ACCEPTED");
+  });
+}
+
+docs {
+  QE-60: Gửi lặp đúng quyết định đã có trả 200 idempotent.
+}

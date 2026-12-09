@@ -1,0 +1,38 @@
+meta {
+  name: S2-AUTH-05 - Tạo phiên thứ 2 cho bruno_auth_s2 trước khi gọi logout-all -> 200
+  type: http
+  seq: 5
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "loginId": "{{brunoAuthS2User}}",
+    "password": "{{demoPassword}}",
+    "rememberMe": false
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 200) bru.setVar("s2AuthAccess3", res.getBody().accessToken);
+}
+
+tests {
+  test("HTTP 200 OK tạo phiên thứ 2", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().accessToken).to.be.a("string").and.not.be.empty;
+  });
+}
+
+docs {
+  Tạo thêm phiên thứ 2 để chứng minh POST /api/v1/auth/logout-all thu hồi toàn bộ phiên đang hoạt động.
+}

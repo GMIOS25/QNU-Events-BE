@@ -1,0 +1,52 @@
+meta {
+  name: S2-ATT-11 - Tạo sự kiện DYNAMIC_QR (không có GPS) đang mở điểm danh để test GPS_NOT_CONFIGURED, Evidence & Proxy -> 201
+  type: http
+  seq: 11
+  tags: [
+    sprint2
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "title": "[BRU-{{runSuffix}}] Sự kiện Evidence & Proxy Sprint 2",
+    "location": "Hội trường A - ĐH Quy Nhơn",
+    "startAt": "{{activeStartAt}}",
+    "endAt": "{{activeEndAt}}",
+    "registrationDeadline": "{{activeRegDeadline}}",
+    "attendanceOpenAt": "{{activeAttOpen}}",
+    "attendanceCloseAt": "{{activeAttClose}}",
+    "evidenceDeadline": "{{activeEvidenceDeadline}}",
+    "attendanceMethod": "DYNAMIC_QR",
+    "quotaTotal": 20,
+    "audienceClassIds": [
+      "{{classK49Cntt1}}"
+    ],
+    "activityType": "SCIENCE_SEMINAR",
+    "activityPoints": 5
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201) bru.setVar("s2EvidEvtId", res.getBody().id);
+}
+
+tests {
+  test("HTTP 201 Created", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+}
+
+docs {
+  QE-42 / QE-19 / QE-55: Sự kiện đang mở điểm danh, không có GPS, dùng cho Evidence, Proxy và BCS Review.
+}

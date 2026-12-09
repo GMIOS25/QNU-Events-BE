@@ -1,0 +1,37 @@
+meta {
+  name: S2-APP-05 (QE-59) - Nộp trùng đơn Vòng 1 cùng sự kiện -> 409 APPEAL_ALREADY_SUBMITTED
+  type: http
+  seq: 5
+  tags: [
+    sprint2
+    db-fixture
+  ]
+}
+
+post {
+  url: {{baseUrl}}/api/v1/events/{{brunoAppealPastEventId}}/appeals
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenSv001}}
+}
+
+body:json {
+  {
+    "category": "ATTENDANCE_MISSING",
+    "reason": "Thử nộp đơn khiếu nại vòng 1 lần thứ hai cho cùng một sự kiện."
+  }
+}
+
+tests {
+  test("HTTP 409 APPEAL_ALREADY_SUBMITTED", function() {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody().code).to.equal("APPEAL_ALREADY_SUBMITTED");
+  });
+}
+
+docs {
+  QE-59: Tối đa 01 đơn Vòng 1 cho mỗi (event_id, student_id).
+}

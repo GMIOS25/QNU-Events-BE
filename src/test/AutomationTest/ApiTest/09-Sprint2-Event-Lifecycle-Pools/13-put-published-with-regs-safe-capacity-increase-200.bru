@@ -1,0 +1,78 @@
+meta {
+  name: S2-EVT-13 (QE-102) - PUT sự kiện PUBLISHED tăng quota & pool capacity tự đôn WAITING_LIST -> 200
+  type: http
+  seq: 13
+  tags: [
+    sprint2
+  ]
+}
+
+put {
+  url: {{baseUrl}}/api/v1/events/{{s2EvtPoolId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{tokenOwner01}}
+}
+
+body:json {
+  {
+    "title": "[BRU-{{runSuffix}}] Sự kiện Pools Đã Tăng Sức Chứa",
+    "description": "Đã cập nhật mô tả và tăng sức chứa pool K49CNTT1 từ 1 lên 2.",
+    "location": "Hội trường A - Trường ĐH Quy Nhơn",
+    "startAt": "{{s2PoolStartAt}}",
+    "endAt": "{{s2PoolEndAt}}",
+    "registrationDeadline": "{{s2PoolRegDeadline}}",
+    "attendanceOpenAt": "{{s2PoolAttOpen}}",
+    "attendanceCloseAt": "{{s2PoolAttClose}}",
+    "attendanceMethod": "DYNAMIC_QR",
+    "quotaTotal": 3,
+    "audienceClassIds": [
+      "{{classK49Cntt1}}",
+      "{{classK49Cntt2}}"
+    ],
+    "activityType": "SCIENCE_SEMINAR",
+    "activityPoints": 5,
+    "version": {{s2EvtPoolVer}},
+    "bannerUrl": "https://events.qnu.edu.vn/banners/bruno-test.png",
+    "organizerUnit": "Khoa Công nghệ Thông tin",
+    "participationConditions": "Sinh viên K49 ngành CNTT",
+    "participationFee": "Miễn phí",
+    "allowOfflineSync": true,
+    "pools": [
+      {
+        "scopeType": "LOP",
+        "scopeRef": "K49CNTT1",
+        "capacity": 2,
+        "priority": 1,
+        "allowOverflow": false,
+        "isMandatory": false
+      },
+      {
+        "scopeType": "ALL",
+        "scopeRef": "ALL",
+        "capacity": 1,
+        "priority": 2,
+        "allowOverflow": false,
+        "isMandatory": false
+      }
+    ]
+  }
+}
+
+tests {
+  test("HTTP 200 OK giữ nguyên PUBLISHED, tăng quotaTotal=3 và tự động đôn sv002 (registeredCount=2)", function() {
+    expect(res.getStatus()).to.equal(200);
+    const e = res.getBody();
+    expect(e.status).to.equal("PUBLISHED");
+    expect(e.quotaTotal).to.equal(3);
+    expect(e.registeredCount).to.equal(2);
+    expect(e.hasRegistrations).to.equal(true);
+  });
+}
+
+docs {
+  QE-102: Sửa các trường an toàn (title, description, quotaTotal, pools[].capacity) trên PUBLISHED đã có đăng ký thành công và tự động đôn FIFO WAITING_LIST.
+}
