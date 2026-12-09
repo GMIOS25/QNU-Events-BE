@@ -61,7 +61,7 @@ public class AdminAssignmentsAndImportSeleniumTest extends BaseSeleniumTest {
         trackUserForCleanup(cvhtUserId);
 
         new LoginPage(driver, wait).open().loginAs(SeleniumConfig.ADMIN_01, SeleniumConfig.demoPassword());
-        waitForPath("/events");
+        waitForPath("/admin/assignments");
 
         AdminAssignmentsPage page = new AdminAssignmentsPage(driver, wait).open();
         assertTrue(page.getHeading().contains("Phân công BCS / CVHT theo lớp"),
@@ -100,7 +100,7 @@ public class AdminAssignmentsAndImportSeleniumTest extends BaseSeleniumTest {
     @DisplayName("S2-ADM-02: SYSTEM_ADMIN downloads templates, runs Dry-Run + Commit for synthetic Department & partial Student CSV")
     void s2Adm02_adminImportsOrgCatalogDepartmentAndSyntheticStudents() throws Exception {
         new LoginPage(driver, wait).open().loginAs(SeleniumConfig.ADMIN_01, SeleniumConfig.demoPassword());
-        waitForPath("/events");
+        waitForPath("/admin/assignments");
 
         AdminImporterPage importer = new AdminImporterPage(driver, wait).open();
         assertTrue(importer.getHeading().contains("Nhập dữ liệu hệ thống"),

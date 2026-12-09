@@ -124,11 +124,17 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    @DisplayName("MaxUploadSizeExceededException trên /api/v1/admin/imports/students -> 413 FILE_TOO_LARGE")
-    void handleMaxUploadSizeExceededReturns413ForStudentImportPath() {
+    @DisplayName("MaxUploadSizeExceededException trên tất cả 5 endpoint /api/v1/admin/imports/* -> 413 FILE_TOO_LARGE")
+    void handleMaxUploadSizeExceededReturns413ForAllAdminImportPaths() {
         MaxUploadSizeExceededException ex = new MaxUploadSizeExceededException(10L * 1024 * 1024);
 
-        for (String uri : new String[]{"/api/v1/admin/imports/students", "/api/v1/admin/imports/students/"}) {
+        for (String uri : new String[]{
+                "/api/v1/admin/imports/students", "/api/v1/admin/imports/students/",
+                "/api/v1/admin/imports/departments", "/api/v1/admin/imports/departments/",
+                "/api/v1/admin/imports/specializations", "/api/v1/admin/imports/specializations/",
+                "/api/v1/admin/imports/intake-programs", "/api/v1/admin/imports/intake-programs/",
+                "/api/v1/admin/imports/classes", "/api/v1/admin/imports/classes/"
+        }) {
             MockHttpServletRequest request = new MockHttpServletRequest("POST", uri);
             request.addHeader("X-Request-Id", "import-413-trace");
 

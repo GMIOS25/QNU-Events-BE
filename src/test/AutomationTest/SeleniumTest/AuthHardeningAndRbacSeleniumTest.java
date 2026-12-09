@@ -79,7 +79,7 @@ class AuthHardeningAndRbacSeleniumTest extends BaseSeleniumTest {
         // 4. CVHT
         clearBrowserStorage();
         loginPage.loginAs(SeleniumConfig.CVHT_01, SeleniumConfig.demoPassword());
-        waitForPath("/events");
+        waitForPath("/advisor/appeals");
         assertTrue(layout.getHeaderText().contains("Cố vấn học tập"));
         assertTrue(layout.hasSidebarHref("/advisor/appeals"));
         assertFalse(layout.hasSidebarHref("/owner/appeals"));
@@ -89,10 +89,11 @@ class AuthHardeningAndRbacSeleniumTest extends BaseSeleniumTest {
         // 5. SYSTEM_ADMIN
         clearBrowserStorage();
         loginPage.loginAs(SeleniumConfig.ADMIN_01, SeleniumConfig.demoPassword());
-        waitForPath("/events");
+        waitForPath("/admin/assignments");
         assertTrue(layout.getHeaderText().contains("Quản trị hệ thống"));
         assertTrue(layout.hasSidebarHref("/admin/assignments"));
         assertTrue(layout.hasSidebarHref("/admin/imports"));
+        assertFalse(layout.hasSidebarHref("/events"));
         assertFalse(layout.hasSidebarHref("/review"));
         assertFalse(layout.hasSidebarHref("/events/new"));
         assertFalse(layout.hasSidebarHref("/history"));
@@ -123,7 +124,7 @@ class AuthHardeningAndRbacSeleniumTest extends BaseSeleniumTest {
         // CLASS_REPRESENTATIVE (pure) blocked from history, appeals, admin, owner
         clearBrowserStorage();
         loginPage.loginAs(bcsLogin, SeleniumConfig.demoPassword());
-        waitForPath("/events");
+        waitForPath("/review");
         for (String forbidden : List.of("/history", "/advisor/appeals", "/owner/appeals", "/admin/assignments", "/admin/imports", "/events/new")) {
             openPath(forbidden);
             waitForPath("/unauthorized");
@@ -144,17 +145,17 @@ class AuthHardeningAndRbacSeleniumTest extends BaseSeleniumTest {
         // CVHT blocked from history, review, owner appeals, admin, create event
         clearBrowserStorage();
         loginPage.loginAs(SeleniumConfig.CVHT_01, SeleniumConfig.demoPassword());
-        waitForPath("/events");
+        waitForPath("/advisor/appeals");
         for (String forbidden : List.of("/history", "/review", "/owner/appeals", "/admin/assignments", "/admin/imports", "/events/new")) {
             openPath(forbidden);
             waitForPath("/unauthorized");
         }
 
-        // SYSTEM_ADMIN blocked from student history, review, appeals, create event
+        // SYSTEM_ADMIN blocked from events, student history, review, appeals, create event
         clearBrowserStorage();
         loginPage.loginAs(SeleniumConfig.ADMIN_01, SeleniumConfig.demoPassword());
-        waitForPath("/events");
-        for (String forbidden : List.of("/history", "/review", "/advisor/appeals", "/owner/appeals", "/events/new")) {
+        waitForPath("/admin/assignments");
+        for (String forbidden : List.of("/events", "/history", "/review", "/advisor/appeals", "/owner/appeals", "/events/new")) {
             openPath(forbidden);
             waitForPath("/unauthorized");
         }
