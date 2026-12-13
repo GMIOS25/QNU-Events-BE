@@ -137,6 +137,8 @@ class RoleMatrixTest {
             Endpoint.roles(GET, "/api/v1/admin/imports/intake-programs/template", SYSTEM_ADMIN),
             Endpoint.roles(POST, "/api/v1/admin/imports/classes", SYSTEM_ADMIN),
             Endpoint.roles(GET, "/api/v1/admin/imports/classes/template", SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/admin/audit-logs", SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/admin/audit-logs/actions", SYSTEM_ADMIN),
             // registration, attendance, history (sinh viên)
             Endpoint.roles(POST, "/api/v1/events/{id}/registrations", STUDENT),
             Endpoint.roles(GET, "/api/v1/events/{id}/registrations/me", STUDENT),
