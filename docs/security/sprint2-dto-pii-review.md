@@ -43,6 +43,7 @@ Cột "Trường cần lưu ý" chỉ liệt kê trường có thể gây thắc
 | `GET /admin/imports/students/template` | Admin | File mẫu (`byte[]`) | Không chứa dữ liệu thật | Đạt |
 | `POST /admin/imports/{departments,specializations,intake-programs,classes}` (QE-104) | Admin | `ImportReport` | `rejectedValue`/`message` chỉ chứa dữ liệu danh mục (mã/tên khoa, ngành, CTĐT, lớp), không có PII cá nhân | Đạt |
 | `GET /admin/imports/{departments,specializations,intake-programs,classes}/template` (QE-104) | Admin | File mẫu (`byte[]`) | Không chứa dữ liệu thật | Đạt |
+| `GET /admin/audit-logs`, `/admin/audit-logs/actions` (QE-207) | Admin | `AuditLogItem`, `string[]` | `details` là Map tự do: khóa nhạy cảm bị che `[REDACTED]` (A-AUD-04); có MSSV/họ tên người thực hiện, mỗi lần tra cứu ghi `AUDIT_LOG_SEARCHED` (A-AUD-03) | Đạt |
 | `POST /events/{id}/registrations`, `GET …/me` | SV | `RegistrationResponse`, `MyRegistrationResponse` | – | Đạt |
 | `DELETE /events/{id}/registrations/me` (QE-40) | SV | `CancelRegistrationResponse` (`id`, `status`) | Chỉ đăng ký của chính mình | Đạt |
 | `POST /events/{id}/attendance/qr`, `gps`, `evidence`, `proxy` | SV | JSON tự tuần tự hóa từ `CheckInResponse`, `GpsCheckInResponse`, `EvidenceCheckInResponse`, `ProxyEvidenceCheckInResponse` | GPS chỉ trả `distanceMeters`/`allowedRadiusMeters`, không trả lại tọa độ SV gửi lên | Đạt |
@@ -70,6 +71,7 @@ Không có phát hiện nào làm lộ trường cấm ở §1 qua response. Cá
 - `NotificationResponse.payload` lấy toàn bộ khóa của payload outbox trừ `userId`, `userIds`, `title`, `body`. Các payload hiện có (`APPEAL_DECIDED`, `EVENT_CANCELLED`) chỉ gồm id, vòng, quyết định, tên và lý do hủy sự kiện, nên đạt.
 - **Khuyến nghị:** dùng danh sách khóa được phép theo từng loại thông báo, để module sau này không vô tình đưa PII vào payload.
 - `SensitiveDataExposureTest.opaqueMapFieldsAreReviewed` buộc rà lại khi xuất hiện trường Map mới trong response.
+- `AuditLogItem.details` (QE-207) đã rà và thêm vào danh sách: giá trị khóa nhạy cảm bị che khi trả về (A-AUD-04).
 
 ### 4.3. Log lỗi ràng buộc DB có thể chứa PII — A0 (`common/GlobalExceptionHandler`), A2 (`importer/StudentImportService`)
 

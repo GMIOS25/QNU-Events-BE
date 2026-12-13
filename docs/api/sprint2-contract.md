@@ -247,7 +247,37 @@ interface AppealDto {
 | `POST` | `/api/v1/admin/imports/students` | `SYSTEM_ADMIN` | `multipart/form-data`: `file`; Query: `importMode?` (`UPSERT` \| `CREATE_ONLY` \| `SKIP_EXISTING`), `dryRun?` (`boolean`, mặc định `false`), `allowClassTransfer?` (`boolean`, mặc định `false`) | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/student-import-contract.md` |
 | `GET` | `/api/v1/admin/imports/students/template` | `SYSTEM_ADMIN` | Query: `format=csv\|xlsx` (mặc định `csv`) | File stream (`text/csv;charset=UTF-8` có BOM / `.xlsx` cột mã định dạng Text) | Trả `400 VALIDATION_FAILED` nếu `format` ngoài `csv\|xlsx`. CORS chỉ expose `X-Request-Id`/`X-Trace-Id` (không expose `Content-Disposition`) nên FE đặt tên tệp `qnu-students-template.{csv\|xlsx}`. |
 | `GET` | `/api/v1/events/{id}/export` | `EVENT_OWNER` / `SYSTEM_ADMIN` | Query: `format=csv\|xlsx` | File stream (`UTF-8 BOM` / `.xlsx`) | Chống Formula Injection (`'=`, `'+`, `'-`, `'@`), **không** xuất URL ảnh Evidence (`QE-63`). |
-| `GET` | `/api/v1/admin/audit-logs` | `SYSTEM_ADMIN` | Query: `actorId?`, `action?`, `targetType?`, `from?`, `to?`, `page`, `size` | `200 Page<AuditLogDto>` | Phân trang & lọc đa tiêu chí (`QE-23`). |
+| `GET` | `/api/v1/admin/audit-logs` | `SYSTEM_ADMIN` | Query: `action?`, `actorId?`, `actorLoginId?`, `actorRole?`, `targetType?`, `targetId?`, `outcome?` (`SUCCESS`\|`REJECTED`\|`DENIED`), `requestId?`, `from?`, `to?` (ISO-8601, ví dụ `2026-12-01T00:00:00Z`), `page`, `size` | `200 Page<AuditLogDto>` | Lọc đa tiêu chí kết hợp AND, mới nhất trước (`QE-23` / `QE-207`, `A-AUD-01..05`). Chi tiết ở mục `AuditLogDto` bên dưới. |
+| `GET` | `/api/v1/admin/audit-logs/actions` | `SYSTEM_ADMIN` | – | `200 string[]` | Danh sách `action` đã từng ghi, theo thứ tự chữ cái; dùng cho bộ lọc trên giao diện (`QE-207`). |
+
+### `AuditLogDto` & quy tắc tra cứu nhật ký (`QE-23`, `QE-207`)
+
+```typescript
+interface AuditLogDto {
+  id: string;
+  occurredAt: string;
+  actorId: string | null;        // null khi hệ thống thực hiện (job, outbox)
+  actorLoginId: string | null;
+  actorFullName: string | null;
+  actorRole: string | null;      // STUDENT | CLASS_REPRESENTATIVE | EVENT_OWNER | CVHT | SYSTEM_ADMIN | SYSTEM
+  action: string;                // ví dụ EVENT_UPDATE, APPEAL_DECIDED, EVIDENCE_FILE_VIEWED, AUDIT_LOG_SEARCHED
+  targetType: string;
+  targetId: string | null;
+  outcome: "SUCCESS" | "REJECTED" | "DENIED";
+  reasonCode: string | null;
+  details: Record<string, unknown>; // khóa nhạy cảm bị thay bằng "[REDACTED]"
+  requestId: string | null;
+}
+```
+
+- **Lọc:** mọi tham số tùy chọn, kết hợp AND, khớp chính xác.
+  - `action`, `actorRole`, `targetType`, `outcome` không phân biệt hoa thường; `actorLoginId` cũng không phân biệt hoa thường.
+  - `from` tính cả mốc, `to` không tính mốc (`occurredAt ∈ [from, to)`).
+- **Sắp xếp:** luôn `occurredAt` giảm dần rồi `id` giảm dần; tham số `sort` của client bị bỏ qua.
+- **Phân trang:** `size` mặc định `20`, tối đa `100` (lớn hơn thì tự giới hạn về `100`).
+- **Lỗi:** `outcome` ngoài 3 giá trị, `from >= to`, thời gian hoặc `actorId` sai định dạng → `400 VALIDATION_FAILED`.
+- **Chỉ đọc:** không có API tạo/sửa/xóa nhật ký; `POST`/`PUT`/`DELETE` trả `403`. Bảng `audit_logs` có trigger chặn `UPDATE`/`DELETE`.
+- **Ghi vết tra cứu:** mỗi lần gọi danh sách ghi `AUDIT_LOG_SEARCHED` (`targetType = AUDIT_LOG`, `details` gồm bộ lọc, `page`, `size`, `totalElements`; `requestId` lấy từ header `X-Request-Id`). `/actions` không ghi.
 
 ### `ImportReport` & Mã lỗi Cấp Tệp (`QE-104`, `QE-62`)
 
