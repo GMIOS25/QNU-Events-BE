@@ -46,7 +46,11 @@ class MigrationIT {
             WHERE login_id NOT IN ('owner01', 'owner02', 'sv001', 'sv002', 'sv003', 'admin01')
             AND id NOT IN (SELECT actor_id FROM audit_logs WHERE actor_id IS NOT NULL)
         """).update();
-        jdbcClient.sql("DELETE FROM org_class WHERE code NOT IN ('K49CNTT1', 'K49CNTT2')").update();
+        jdbcClient.sql("""
+            DELETE FROM org_class
+            WHERE code NOT IN ('K49CNTT1', 'K49CNTT2')
+            AND id NOT IN (SELECT class_id FROM app_user WHERE class_id IS NOT NULL)
+        """).update();
     }
 
     @Test
