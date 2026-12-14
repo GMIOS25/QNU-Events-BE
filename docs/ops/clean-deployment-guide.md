@@ -86,9 +86,10 @@ docker compose --env-file .env.staging -f compose.staging.yaml logs -f backend c
 
 ## 5. Sao lưu & Khôi phục Nhanh (Rollback)
 
-- **Sao lưu DB & Minh chứng trước mỗi đợt nâng cấp:**
+- **Sao lưu DB & Minh chứng trước mỗi đợt nâng cấp** (và định kỳ `15` phút qua cron) bằng script có kiểm chứng đọc lại — chi tiết, khôi phục và quay lui xem [`backup-restore-runbook.md`](backup-restore-runbook.md):
   ```bash
-  docker exec qnu-events-staging-postgres-1 pg_dump -U "$DB_USERNAME" "$DB_NAME" | gzip > "backup_$(date +%Y%m%d_%H%M%S).sql.gz"
-  docker run --rm -v staging_evidence_staging_data:/data -v "$(pwd)":/backup alpine tar czf /backup/evidence_backup.tar.gz /data
+  COMPOSE_FILE=deploy/staging/compose.staging.yaml COMPOSE_ENV_FILE=deploy/staging/.env.staging \
+    EVIDENCE_VOLUME=qnu-events-staging_evidence_staging_data BACKUP_ROOT=/var/backups/qnu-events \
+    scripts/ops/backup.sh
   ```
 - **Rollback phiên bản ứng dụng:** Checkout lại commit/tag ổn định trước đó trên `BE`/`FE`, chạy `docker compose ... up -d --build` (lưu ý chỉ rollback DB từ bản dump nếu có migration mới, tuân thủ `R6`).
