@@ -8,6 +8,7 @@ COPY .mvn .mvn
 RUN sed -i 's/\r$//' mvnw && chmod +x mvnw && sh ./mvnw -B -ntp dependency:go-offline
 
 COPY src src
+COPY docs/import-contract/samples docs/import-contract/samples
 RUN sh ./mvnw -B -ntp package
 
 FROM eclipse-temurin:21-jre-alpine AS runtime

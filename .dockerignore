@@ -4,7 +4,10 @@
 target
 data
 deploy
-docs
+docs/*
+!docs/import-contract/
+docs/import-contract/*
+!docs/import-contract/samples/
 *.log
 .env
 .env.*
