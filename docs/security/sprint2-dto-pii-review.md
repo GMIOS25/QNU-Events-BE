@@ -66,27 +66,25 @@ Không có phát hiện nào làm lộ trường cấm ở §1 qua response. Cá
 - Riêng log: `StudentImportService` ghi `mostSpecificMessage` khi commit theo lô bị xung đột ràng buộc. Thông báo này có thể chứa giá trị gây trùng (xem §4.3).
 - **Khuyến nghị:** che giá trị với các cột `IDCard`, `PersonalEmail`, `BirthDate` (ví dụ `0791****1234`, `ng***@gmail.com`) trước khi báo cáo được lưu, xuất file hoặc gửi qua thông báo.
 
-### 4.2. Trường Map tự do trong response — A0 (`notification/`, `common/`)
+### 4.2. Trường Map tự do trong response — A0 (`notification/`, `common/`) — ✅ ĐÃ XỬ LÝ (`QE-49`)
 
 - `NotificationResponse.payload` lấy toàn bộ khóa của payload outbox trừ `userId`, `userIds`, `title`, `body`. Các payload hiện có (`APPEAL_DECIDED`, `EVENT_CANCELLED`) chỉ gồm id, vòng, quyết định, tên và lý do hủy sự kiện, nên đạt.
-- **Khuyến nghị:** dùng danh sách khóa được phép theo từng loại thông báo, để module sau này không vô tình đưa PII vào payload.
+- **Đã triển khai (`NotificationOutboxHandler`):** áp dụng whitelist khóa theo từng `eventType` (`ALLOWED_METADATA_KEYS`: `EVENT_CANCELLED` -> `eventId`, `eventTitle`, `reason`; `APPEAL_DECIDED` -> `appealId`, `eventId`, `round`, `decision`) thay cho cơ chế blacklist, ngăn module mới vô tình đưa PII vào payload thông báo.
 - `SensitiveDataExposureTest.opaqueMapFieldsAreReviewed` buộc rà lại khi xuất hiện trường Map mới trong response.
 - `AuditLogItem.details` (QE-207) đã rà và thêm vào danh sách: giá trị khóa nhạy cảm bị che khi trả về (A-AUD-04).
 
-### 4.3. Log lỗi ràng buộc DB có thể chứa PII — A0 (`common/GlobalExceptionHandler`), A2 (`importer/StudentImportService`)
+### 4.3. Log lỗi ràng buộc DB có thể chứa PII — A0 (`common/GlobalExceptionHandler`), A2 (`importer/StudentImportService`) — ✅ A0 ĐÃ XỬ LÝ (`QE-49`)
 
-- `GlobalExceptionHandler.handleDataIntegrityViolation` ghi `mostSpecificCause.getMessage()`; `StudentImportService` cũng ghi thông báo này khi chuyển từ commit theo lô sang commit từng dòng. Với lỗi unique, PostgreSQL đưa giá trị vào thông báo (`Key (email)=(…) already exists`), nên log có thể chứa email hoặc mã SV.
+- `GlobalExceptionHandler.handleDataIntegrityViolation` trước đây ghi `mostSpecificCause.getMessage()`; `StudentImportService` cũng ghi thông báo này khi chuyển từ commit theo lô sang commit từng dòng. Với lỗi unique, PostgreSQL đưa giá trị vào thông báo (`Key (email)=(…) already exists`), nên log có thể chứa email hoặc mã SV.
 - Response đã trả thông báo chung.
-- **Khuyến nghị:** chỉ ghi tên constraint và SQLState, không ghi `detail`.
+- **Đã triển khai tại A0 (`GlobalExceptionHandler.describeDataIntegrityViolation`):** chỉ ghi `sqlState`, `constraintName` và `exceptionClass`, loại bỏ hoàn toàn `detail` / chuỗi giá trị vi phạm khỏi log (phạm vi `importer/StudentImportService` giữ cho A2 xử lý theo R8).
 
-### 4.4. Header bổ sung — A0 (`config/SecurityConfiguration`)
+### 4.4. Header bổ sung — A0 (`config/SecurityConfiguration`) — ✅ ĐÃ XỬ LÝ (`QE-49`)
 
-- Hiện chỉ dùng header mặc định của Spring Security (đã kiểm ở §2).
-- **Khuyến nghị bổ sung:**
+- Đã bổ sung vào `SecurityConfiguration` và xác minh trong `SecurityHeadersIT.assertStandardHeaders`:
   - `Referrer-Policy: no-referrer`
-  - `Permissions-Policy: camera=(), microphone=(), geolocation=()`. API không cần các quyền này; FE tự khai báo quyền camera/vị trí ở phía mình.
-  - `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` cho response API (JSON và ảnh minh chứng không cần tải tài nguyên khác).
-- Khi A0 thêm, cập nhật `SecurityHeadersIT.assertStandardHeaders`.
+  - `Permissions-Policy: camera=(), microphone=(), geolocation=()` (API không cần các quyền này; FE tự khai báo quyền camera/vị trí ở phía mình).
+  - `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` cho các endpoint API `/api/**` và `/actuator/**` (JSON và ảnh minh chứng không cần tải tài nguyên khác).
 
 ## 5. Còn lại
 
