@@ -1,8 +1,7 @@
 package vn.edu.qnu.events.audit;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -10,6 +9,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import vn.edu.qnu.events.common.ApiException;
 import vn.edu.qnu.events.common.CurrentUser;
 import vn.edu.qnu.events.common.CurrentUserProvider;
@@ -33,6 +35,8 @@ import java.util.UUID;
  */
 @Service
 public class AuditLogQueryService {
+
+    private static final Logger log = LoggerFactory.getLogger(AuditLogQueryService.class);
 
     static final int DEFAULT_PAGE_SIZE = 20;
     static final int MAX_PAGE_SIZE = 100;
@@ -61,16 +65,19 @@ public class AuditLogQueryService {
 
     private final JdbcTemplate jdbcTemplate;
     private final AuditService auditService;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper;
 
-    public AuditLogQueryService(JdbcTemplate jdbcTemplate, AuditService auditService) {
+    /** {@code objectMapper}: bean Jackson 3 do Spring Boot cấu hình, dùng chung với tầng HTTP. */
+    public AuditLogQueryService(JdbcTemplate jdbcTemplate, AuditService auditService, ObjectMapper objectMapper) {
         this.jdbcTemplate = jdbcTemplate;
         this.auditService = auditService;
+        this.objectMapper = objectMapper;
     }
 
     /**
      * Tìm nhật ký theo bộ lọc, mới nhất trước ({@code occurred_at DESC, id DESC}); bỏ qua tham số {@code sort}
-     * của client. Mỗi lần tra cứu ghi một dòng {@code AUDIT_LOG_SEARCHED} (A-AUD-03).
+     * của client. Mỗi lần tra cứu ghi một dòng {@code AUDIT_LOG_SEARCHED} (A-AUD-03); ghi lỗi thì vẫn trả kết quả
+     * và ghi log, theo quy tắc ghi audit ngoài giao dịch chính (A-QE42-04).
      */
     public Page<AuditLogItem> search(AuditLogFilter filter, Pageable pageable, String requestId) {
         CurrentUser admin = CurrentUserProvider.require();
@@ -82,8 +89,14 @@ public class AuditLogQueryService {
 
         Page<AuditLogItem> result = query(normalized, page);
 
-        auditService.record(admin.userId(), "SYSTEM_ADMIN", ACTION_AUDIT_LOG_SEARCHED, TARGET_TYPE_AUDIT_LOG, null,
-                "SUCCESS", null, searchDetails(normalized, page, result.getTotalElements()), requestId);
+        try {
+            auditService.record(admin.userId(), "SYSTEM_ADMIN", ACTION_AUDIT_LOG_SEARCHED, TARGET_TYPE_AUDIT_LOG,
+                    null, "SUCCESS", null, searchDetails(normalized, page, result.getTotalElements()), requestId);
+        } catch (RuntimeException ex) {
+            // Không ghi bộ lọc vào log (có thể chứa login/requestId); chỉ đủ để tra theo requestId.
+            log.error("Không thể ghi audit {} [actorId={}, requestId={}]: {}",
+                    ACTION_AUDIT_LOG_SEARCHED, admin.userId(), requestId, ex.getClass().getSimpleName());
+        }
         return result;
     }
 
@@ -183,7 +196,7 @@ public class AuditLogQueryService {
         }
         try {
             return objectMapper.readValue(json, MAP_TYPE);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             // details luôn là jsonb object theo schema; phòng dữ liệu lạ thì trả rỗng thay vì 500.
             return Collections.emptyMap();
         }
