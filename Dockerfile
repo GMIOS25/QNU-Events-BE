@@ -1,15 +1,14 @@
 # syntax=docker/dockerfile:1
 
-FROM eclipse-temurin:21-jdk-alpine AS builder
+FROM maven:3.9-eclipse-temurin-21-alpine AS builder
 WORKDIR /workspace
 
-COPY mvnw pom.xml ./
-COPY .mvn .mvn
-RUN sed -i 's/\r$//' mvnw && chmod +x mvnw && sh ./mvnw -B -ntp dependency:go-offline
+COPY pom.xml ./
+RUN mvn -B -ntp dependency:go-offline
 
 COPY src src
 COPY docs/import-contract/samples docs/import-contract/samples
-RUN sh ./mvnw -B -ntp package
+RUN mvn -B -ntp package
 
 FROM eclipse-temurin:21-jre-alpine AS runtime
 WORKDIR /app
