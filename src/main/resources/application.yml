@@ -63,6 +63,12 @@ app:
     google-allowed-domains: ${APP_GOOGLE_ALLOWED_DOMAINS:st.qnu.edu.vn,qnu.edu.vn}
   storage:
     evidence-dir: ${APP_STORAGE_EVIDENCE_DIR:./data/evidence}
+  retention:
+    enabled: ${APP_RETENTION_ENABLED:false}
+    cron: ${APP_RETENTION_CRON:0 30 2 * * *}
+    archive-dir: ${APP_RETENTION_ARCHIVE_DIR:./data/evidence-archive}
+    batch-size: ${APP_RETENTION_BATCH_SIZE:500}
+    orphan-grace-hours: ${APP_RETENTION_ORPHAN_GRACE_HOURS:24}
   attendance:
     offline-sync-max-window-hours: ${OFFLINE_SYNC_MAX_WINDOW_HOURS:24}
   qr:
