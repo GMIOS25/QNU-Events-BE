@@ -111,6 +111,24 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    @DisplayName("describeDataIntegrityViolation chỉ giữ sqlState/constraintName, không rò PII từ PG Detail")
+    void describeDataIntegrityViolationOmitsRawPostgresDetailPii() {
+        java.sql.SQLException pgEx = new java.sql.SQLException(
+                "ERROR: duplicate key value violates unique constraint \"uq_app_user_email_lower\"\n"
+                        + "  Detail: Key (lower(email))=(cuong4651050034@st.qnu.edu.vn) already exists.",
+                "23505"
+        );
+        org.hibernate.exception.ConstraintViolationException hibernateEx =
+                new org.hibernate.exception.ConstraintViolationException("could not execute statement", pgEx, "uq_app_user_email_lower");
+        DataIntegrityViolationException springEx = new DataIntegrityViolationException("wrapper", hibernateEx);
+
+        String summary = GlobalExceptionHandler.describeDataIntegrityViolation(springEx);
+
+        assertThat(summary).contains("sqlState=23505").contains("constraint=uq_app_user_email_lower");
+        assertThat(summary).doesNotContain("cuong4651050034", "st.qnu.edu.vn", "already exists");
+    }
+
+    @Test
     @DisplayName("MaxUploadSizeExceededException trên /attendance/evidence -> 422 INVALID_EVIDENCE_FILE")
     void handleMaxUploadSizeExceededReturns422ForEvidencePath() {
         MaxUploadSizeExceededException ex = new MaxUploadSizeExceededException(10L * 1024 * 1024);

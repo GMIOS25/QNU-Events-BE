@@ -195,7 +195,6 @@ public class AuthService {
                 appUserRepository.save(user);
             }
 
-            evictOldestSessionsIfNeeded(user.getId(), now);
             return TxLoginResult.success(issueSessionForAuthenticatedUser(user, request.isRememberMe(), now));
         });
 
