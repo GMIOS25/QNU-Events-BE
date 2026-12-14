@@ -1,0 +1,11 @@
+.git
+.github
+.mvn/wrapper/*.jar
+target
+data
+deploy
+docs
+*.log
+.env
+.env.*
+!.env.example
