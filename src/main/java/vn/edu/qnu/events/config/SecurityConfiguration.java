@@ -149,6 +149,10 @@ public class SecurityConfiguration {
                             "/api/v1/admin/imports/classes/template"
                     ).hasRole("SYSTEM_ADMIN");
 
+                    // Audit log search: SYSTEM_ADMIN, read-only (UC028 / QE-23, QE-207; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/audit-logs", "/api/v1/admin/audit-logs/actions")
+                            .hasRole("SYSTEM_ADMIN");
+
                     // Student registration & attendance: STUDENT
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/registrations").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/registrations/me").hasRole("STUDENT");
