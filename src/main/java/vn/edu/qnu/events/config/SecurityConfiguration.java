@@ -91,7 +91,7 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(requests -> {
                     // Public endpoints
                     requests.requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll();
-                    requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh").permitAll();
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/google", "/api/v1/auth/refresh").permitAll();
 
                     if (docsEnabled) {
                         requests.requestMatchers(

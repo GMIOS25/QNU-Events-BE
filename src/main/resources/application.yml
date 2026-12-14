@@ -58,6 +58,8 @@ app:
     jwt-access-token-validity-seconds: ${JWT_ACCESS_TOKEN_VALIDITY_SECONDS:28800}
     jwt-refresh-token-validity-seconds: ${JWT_REFRESH_TOKEN_VALIDITY_SECONDS:604800}
     cookie-secure: ${AUTH_COOKIE_SECURE:true}
+    google-client-id: ${GOOGLE_CLIENT_ID:}
+    google-jwk-set-uri: ${GOOGLE_JWK_SET_URI:https://www.googleapis.com/oauth2/v3/certs}
     google-allowed-domains: ${APP_GOOGLE_ALLOWED_DOMAINS:st.qnu.edu.vn,qnu.edu.vn}
   storage:
     evidence-dir: ${APP_STORAGE_EVIDENCE_DIR:./data/evidence}

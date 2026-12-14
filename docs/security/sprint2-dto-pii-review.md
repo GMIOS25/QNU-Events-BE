@@ -29,7 +29,7 @@ Cột "Trường cần lưu ý" chỉ liệt kê trường có thể gây thắc
 
 | Endpoint | Vai trò | DTO trả về | Trường cần lưu ý | Kết luận |
 |---|---|---|---|---|
-| `POST /auth/login`, `/auth/refresh` | Công khai | `LoginResponse` | `accessToken` (thiết kế); refresh token chỉ nằm trong cookie HttpOnly | Đạt |
+| `POST /auth/login`, `/auth/google`, `/auth/refresh` | Công khai | `LoginResponse` | `accessToken` (thiết kế); refresh token chỉ nằm trong cookie HttpOnly; không lộ `google_sub` hay `email` trong `UserInfo` | Đạt |
 | `GET /auth/me` | Đã đăng nhập | `UserInfo` | `loginId`, `studentCode`, `classId` của chính mình | Đạt |
 | `GET /me/notifications`, `PATCH …/read`, `…/read-all` | Đã đăng nhập | `NotificationPageResponse`, `NotificationResponse` | `payload` là Map tự do (§4.2) | Đạt, có khuyến nghị |
 | `GET /activity-categories` | Đã đăng nhập | `ActivityCategoryItem` | – | Đạt |

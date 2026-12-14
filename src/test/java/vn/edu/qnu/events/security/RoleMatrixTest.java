@@ -100,6 +100,7 @@ class RoleMatrixTest {
     static final List<Endpoint> MATRIX = List.of(
             // auth
             Endpoint.publicEndpoint(POST, "/api/v1/auth/login"),
+            Endpoint.publicEndpoint(POST, "/api/v1/auth/google"),
             Endpoint.publicEndpoint(POST, "/api/v1/auth/refresh"),
             Endpoint.authenticated(POST, "/api/v1/auth/logout"),
             Endpoint.authenticated(POST, "/api/v1/auth/logout-all"),
