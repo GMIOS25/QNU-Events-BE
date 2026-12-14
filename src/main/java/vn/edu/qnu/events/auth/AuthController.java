@@ -18,10 +18,16 @@ import vn.edu.qnu.events.common.ApiException;
 public class AuthController {
 
     private final AuthService authService;
+    private final GoogleAuthService googleAuthService;
     private final AuthCookieHelper authCookieHelper;
 
-    public AuthController(AuthService authService, AuthCookieHelper authCookieHelper) {
+    public AuthController(
+            AuthService authService,
+            GoogleAuthService googleAuthService,
+            AuthCookieHelper authCookieHelper
+    ) {
         this.authService = authService;
+        this.googleAuthService = googleAuthService;
         this.authCookieHelper = authCookieHelper;
     }
 
@@ -29,6 +35,16 @@ public class AuthController {
     @SecurityRequirements
     public LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletResponse response) {
         AuthService.LoginOutcome outcome = authService.loginWithCookies(request);
+        if (outcome.rawRefreshToken() != null) {
+            authCookieHelper.addAuthCookies(response, outcome.rawRefreshToken());
+        }
+        return outcome.response();
+    }
+
+    @PostMapping("/google")
+    @SecurityRequirements
+    public LoginResponse loginWithGoogle(@Valid @RequestBody GoogleLoginRequest request, HttpServletResponse response) {
+        AuthService.LoginOutcome outcome = googleAuthService.loginWithGoogle(request);
         if (outcome.rawRefreshToken() != null) {
             authCookieHelper.addAuthCookies(response, outcome.rawRefreshToken());
         }

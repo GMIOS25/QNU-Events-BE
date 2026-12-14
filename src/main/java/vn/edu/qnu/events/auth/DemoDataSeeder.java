@@ -67,18 +67,18 @@ public class DemoDataSeeder implements ApplicationRunner {
 
         String hash = passwordEncoder.encode(demoPassword);
 
-        seedUser("owner01", hash, "Nguyễn Văn Chủ Sự Kiện", null, null, Set.of("EVENT_OWNER"));
-        seedUser("owner02", hash, "Lê Văn Chủ Sự Kiện 2", null, null, Set.of("EVENT_OWNER"));
-        seedUser("sv001", hash, "Trần Sinh Viên 1", "4901040001", class1.getId(), Set.of("STUDENT"));
-        seedUser("sv002", hash, "Lê Sinh Viên 2", "4901040002", class1.getId(), Set.of("STUDENT"));
-        seedUser("sv003", hash, "Phạm Sinh Viên 3", "4901040003", class2.getId(), Set.of("STUDENT"));
-        seedUser("admin01", hash, "Quản Trị Viên Hệ Thống", null, null, Set.of("SYSTEM_ADMIN"));
-        seedUser("cvht01", hash, "Cố Vấn Học Tập 1", null, class1.getId(), Set.of("CVHT"));
+        seedUser("owner01", hash, "Nguyễn Văn Chủ Sự Kiện", null, "owner01@qnu.edu.vn", null, Set.of("EVENT_OWNER"));
+        seedUser("owner02", hash, "Lê Văn Chủ Sự Kiện 2", null, "owner02@qnu.edu.vn", null, Set.of("EVENT_OWNER"));
+        seedUser("sv001", hash, "Trần Sinh Viên 1", "4901040001", "sv001@st.qnu.edu.vn", class1.getId(), Set.of("STUDENT"));
+        seedUser("sv002", hash, "Lê Sinh Viên 2", "4901040002", "sv002@st.qnu.edu.vn", class1.getId(), Set.of("STUDENT"));
+        seedUser("sv003", hash, "Phạm Sinh Viên 3", "4901040003", "sv003@st.qnu.edu.vn", class2.getId(), Set.of("STUDENT"));
+        seedUser("admin01", hash, "Quản Trị Viên Hệ Thống", null, "admin01@qnu.edu.vn", null, Set.of("SYSTEM_ADMIN"));
+        seedUser("cvht01", hash, "Cố Vấn Học Tập 1", null, "cvht01@qnu.edu.vn", class1.getId(), Set.of("CVHT"));
 
         log.info("DemoDataSeeder completed successfully.");
     }
 
-    private void seedUser(String loginId, String passwordHash, String fullName, String studentCode, UUID classId, Set<String> roles) {
+    private void seedUser(String loginId, String passwordHash, String fullName, String studentCode, String email, UUID classId, Set<String> roles) {
         appUserRepository.findByLoginId(loginId).ifPresentOrElse(user -> {
             boolean dirty = false;
             if (roles != null && !roles.isEmpty() && (user.getRoles() == null || !user.getRoles().containsAll(roles))) {
@@ -90,11 +90,16 @@ public class DemoDataSeeder implements ApplicationRunner {
                 user.setClassId(classId);
                 dirty = true;
             }
+            if (email != null && (user.getEmail() == null || user.getEmail().isBlank())) {
+                user.setEmail(email);
+                dirty = true;
+            }
             if (dirty) {
                 appUserRepository.save(user);
             }
         }, () -> {
             AppUser user = new AppUser(UUID.randomUUID(), loginId, passwordHash, fullName, studentCode, classId, roles);
+            user.setEmail(email);
             appUserRepository.save(user);
         });
     }
