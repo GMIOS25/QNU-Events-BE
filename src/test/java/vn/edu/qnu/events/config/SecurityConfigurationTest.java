@@ -90,6 +90,11 @@ class SecurityConfigurationTest {
             return "proxy-ok";
         }
 
+        @PostMapping("/api/v1/events/{id}/attendance/offline-sync")
+        public String postOfflineSyncAttendance() {
+            return "offline-sync-ok";
+        }
+
         @GetMapping("/api/v1/review/evidences")
         public String getReviewEvidences() {
             return "review-list-ok";
@@ -527,6 +532,28 @@ class SecurityConfigurationTest {
     @WithMockUser(roles = "STUDENT")
     void proxyAttendanceEndpointAllowsStudentRole() throws Exception {
         mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/proxy"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void offlineSyncAttendanceEndpointRejectsAnonymousWith401() throws Exception {
+        mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/offline-sync"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = {"CLASS_REPRESENTATIVE", "EVENT_OWNER", "CVHT", "SYSTEM_ADMIN"})
+    void offlineSyncAttendanceEndpointRejectsNonStudentRolesWith403() throws Exception {
+        mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/offline-sync"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void offlineSyncAttendanceEndpointAllowsStudentRole() throws Exception {
+        mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/offline-sync"))
                 .andExpect(status().isOk());
     }
 
