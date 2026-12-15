@@ -47,6 +47,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -364,5 +365,132 @@ class OfflineSyncIT {
                         .content("{\"items\":[]}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @DisplayName("6. QE-76: Dùng chung trần 3 lượt thử giữa online /attendance/qr và /attendance/offline-sync; chặn STUDENT gọi GET /qr (cấm Prefetch)")
+    void offlineQrSharesThreeAttemptQuotaWithOnlineQrAndDeniesStudentQrPrefetch() throws Exception {
+        Instant now = Instant.now();
+        Instant openAt = now.minus(30, ChronoUnit.MINUTES);
+        Instant closeAt = now.plus(30, ChronoUnit.MINUTES);
+        Event event = createEvent(AttendanceMethod.DYNAMIC_QR, openAt, closeAt, true);
+        registerStudent(event.getId(), student1Id, RegistrationStatus.REGISTERED);
+
+        // Cấm STUDENT tải mã QR từ màn chiếu (cấm Offline Prefetch)
+        mockMvc.perform(get("/api/v1/events/{id}/qr", event.getId())
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        // 2 lần thử thất bại qua kênh online /attendance/qr
+        for (int i = 1; i <= 2; i++) {
+            mockMvc.perform(post("/api/v1/events/{id}/attendance/qr", event.getId())
+                            .header("Authorization", "Bearer " + student1Token)
+                            .header("Idempotency-Key", "qe76-it-online-fail-" + i)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"token\":\"qr1." + event.getId() + ".1.badSignature\"}"))
+                    .andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.code").value("QR_BAD_SIGNATURE"));
+        }
+
+        // Lần 3 sai chữ ký + lần 4 mã đúng trong cùng batch offline-sync -> lần 3 trừ nốt lượt cuối, lần 4 bị 409 ATTEMPT_LIMIT_REACHED
+        String validToken = qrTokenService.issue(event.getId(), now.minus(5, ChronoUnit.MINUTES), 10);
+        String tamperedToken = validToken.substring(0, validToken.length() - 2) + "zz";
+        String batchBody = objectMapper.writeValueAsString(Map.of("items", List.of(
+                Map.of(
+                        "clientAttemptId", "qe76-it-offline-fail-3",
+                        "payloadSha256", OfflineSyncService.computeQrPayloadSha256(event.getId(), tamperedToken),
+                        "method", "OFFLINE_QR",
+                        "capturedAt", openAt.plus(5, ChronoUnit.MINUTES).toString(),
+                        "token", tamperedToken
+                ),
+                Map.of(
+                        "clientAttemptId", "qe76-it-offline-blocked-4",
+                        "payloadSha256", OfflineSyncService.computeQrPayloadSha256(event.getId(), validToken),
+                        "method", "OFFLINE_QR",
+                        "capturedAt", now.minus(5, ChronoUnit.MINUTES).toString(),
+                        "token", validToken
+                )
+        )));
+
+        mockMvc.perform(post("/api/v1/events/{id}/attendance/offline-sync", event.getId())
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", "qe76-it-shared-quota-batch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(batchBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("REJECTED"))
+                .andExpect(jsonPath("$.results[0].reasonCode").value("QR_BAD_SIGNATURE"))
+                .andExpect(jsonPath("$.results[0].attemptCount").value(3))
+                .andExpect(jsonPath("$.results[0].remainingAttempts").value(0))
+                .andExpect(jsonPath("$.results[0].canRetry").value(false))
+                .andExpect(jsonPath("$.results[1].outcome").value("REJECTED"))
+                .andExpect(jsonPath("$.results[1].reasonCode").value("ATTEMPT_LIMIT_REACHED"))
+                .andExpect(jsonPath("$.results[1].httpStatus").value(409));
+
+        assertThat(attemptRepository.countByEventIdAndStudentIdAndCountedTrue(event.getId(), student1Id)).isEqualTo(3L);
+        assertThat(attendanceRepository.countByEventIdAndStatus(event.getId(), "ACCEPTED")).isEqualTo(0L);
+    }
+
+    @Test
+    @DisplayName("7. QE-76: Lùi giờ client không hợp thức hóa token trước giờ mở / sai sự kiện; audit_logs không lộ raw token (R7/R9)")
+    void rewoundClientClockDoesNotAcceptInvalidQrAndAuditSanitizesRawToken() throws Exception {
+        Instant now = Instant.now();
+        Instant openAt = now.minus(2, ChronoUnit.HOURS);
+        Instant closeAt = now.minus(30, ChronoUnit.MINUTES);
+        Event event = createEvent(AttendanceMethod.DYNAMIC_QR, openAt, closeAt, true);
+        registerStudent(event.getId(), student1Id, RegistrationStatus.REGISTERED);
+
+        String preOpenToken = qrTokenService.issue(event.getId(), openAt.minusSeconds(1), 10);
+        String wrongEventToken = qrTokenService.issue(UUID.randomUUID(), openAt.plus(10, ChronoUnit.MINUTES), 10);
+        String validToken = qrTokenService.issue(event.getId(), openAt.plus(20, ChronoUnit.MINUTES), 10);
+
+        String batchBody = objectMapper.writeValueAsString(Map.of("items", List.of(
+                Map.of(
+                        "clientAttemptId", "qe76-it-preopen",
+                        "payloadSha256", OfflineSyncService.computeQrPayloadSha256(event.getId(), preOpenToken),
+                        "method", "OFFLINE_QR",
+                        "capturedAt", openAt.plus(10, ChronoUnit.MINUTES).toString(),
+                        "token", preOpenToken
+                ),
+                Map.of(
+                        "clientAttemptId", "qe76-it-wrongevent",
+                        "payloadSha256", OfflineSyncService.computeQrPayloadSha256(event.getId(), wrongEventToken),
+                        "method", "OFFLINE_QR",
+                        "capturedAt", openAt.plus(10, ChronoUnit.MINUTES).toString(),
+                        "token", wrongEventToken
+                ),
+                Map.of(
+                        "clientAttemptId", "qe76-it-valid-drifted",
+                        "payloadSha256", OfflineSyncService.computeQrPayloadSha256(event.getId(), validToken),
+                        "method", "OFFLINE_QR",
+                        "capturedAt", openAt.minus(24, ChronoUnit.HOURS).toString(),
+                        "token", validToken
+                )
+        )));
+
+        mockMvc.perform(post("/api/v1/events/{id}/attendance/offline-sync", event.getId())
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", "qe76-it-clock-audit")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(batchBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].reasonCode").value("QR_EXPIRED"))
+                .andExpect(jsonPath("$.results[1].reasonCode").value("QR_WRONG_EVENT"))
+                .andExpect(jsonPath("$.results[2].outcome").value("ACCEPTED"))
+                .andExpect(jsonPath("$.results[2].isOfflineLateSync").value(true));
+
+        List<String> auditDetailsJson = jdbcClient.sql(
+                        "SELECT details::text FROM audit_logs WHERE action IN ('ATTENDANCE_OFFLINE_SYNC_ACCEPT', 'ATTENDANCE_OFFLINE_SYNC_REJECT') AND actor_id = :sid"
+                )
+                .param("sid", student1Id)
+                .query(String.class)
+                .list();
+        assertThat(auditDetailsJson).isNotEmpty();
+        assertThat(auditDetailsJson).allSatisfy(details -> {
+            assertThat(details).doesNotContain(preOpenToken);
+            assertThat(details).doesNotContain(wrongEventToken);
+            assertThat(details).doesNotContain(validToken);
+        });
     }
 }
