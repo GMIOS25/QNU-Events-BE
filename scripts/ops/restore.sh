@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# QE-48 / QE-205 — Khôi phục một bộ backup do backup.sh tạo ra.
+#
+# Cách dùng:
+#   scripts/ops/restore.sh <set|latest> [tùy chọn]
+#
+# Tùy chọn:
+#   --target-db NAME         DB đích (mặc định qnu_events_restore_<UTC>; phải chưa tồn tại)
+#   --replace-live           Thay DB đang chạy bằng bản khôi phục. DB cũ KHÔNG bị xóa mà đổi tên thành
+#                            <db>_pre_restore_<UTC> để quay lui. Bắt buộc kèm --yes-i-understand và phải
+#                            dừng backend trước (docker compose stop backend).
+#   --evidence-dir DIR       Thư mục nhận ảnh khôi phục (mặc định $BACKUP_ROOT/restores/<UTC>/evidence)
+#   --evidence-volume VOL    Hoặc volume Docker nhận ảnh (staging: volume evidence của backend)
+#   --skip-evidence          Chỉ khôi phục CSDL
+#
+# Mặc định an toàn: chỉ tạo DB mới + thư mục ảnh mới, không chạm dữ liệu đang chạy.
+# Script in tổng thời gian chạy để đối chiếu RTO ≤ 4 giờ.
+
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+require_cmd docker
+umask 077
+START="$(now_epoch)"
+STAMP="$(utc_stamp)"
+
+SET_NAME="${1:-}"
+[ -n "$SET_NAME" ] && [ "${SET_NAME#-}" = "$SET_NAME" ] || die "Cần chỉ định bộ backup (tên thư mục trong sets/ hoặc 'latest')."
+shift
+
+TARGET_DB=""
+REPLACE_LIVE=0
+CONFIRMED=0
+SKIP_EVIDENCE=0
+TARGET_EVIDENCE_DIR=""
+TARGET_EVIDENCE_VOLUME=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --target-db)        TARGET_DB="${2:?thiếu giá trị}"; shift 2 ;;
+    --replace-live)     REPLACE_LIVE=1; shift ;;
+    --yes-i-understand) CONFIRMED=1; shift ;;
+    --evidence-dir)     TARGET_EVIDENCE_DIR="${2:?thiếu giá trị}"; shift 2 ;;
+    --evidence-volume)  TARGET_EVIDENCE_VOLUME="${2:?thiếu giá trị}"; shift 2 ;;
+    --skip-evidence)    SKIP_EVIDENCE=1; shift ;;
+    *) die "Tùy chọn không hợp lệ: $1" ;;
+  esac
+done
+
+[ "$REPLACE_LIVE" -eq 1 ] && [ "$CONFIRMED" -ne 1 ] && die "--replace-live cần kèm --yes-i-understand."
+[ "$REPLACE_LIVE" -eq 1 ] && [ -n "$TARGET_DB" ] && die "--replace-live và --target-db không dùng chung."
+[ -n "$TARGET_EVIDENCE_DIR" ] && [ -n "$TARGET_EVIDENCE_VOLUME" ] && die "Chỉ chọn một trong --evidence-dir / --evidence-volume."
+
+SET_DIR="$(resolve_set_dir "$SET_NAME")"
+log "Bộ backup: $SET_DIR (tạo lúc $(info_get "$SET_DIR" created_at_utc), Flyway $(info_get "$SET_DIR" flyway_version))"
+
+# ---------------------------------------------------------------- 1. kiểm checksum trước khi làm gì
+log "Kiểm checksum bộ backup và ảnh trong kho bản sao…"
+verify_set_files "$SET_DIR"
+
+compose ps --status running --services 2>/dev/null | grep -qx "$PG_SERVICE" \
+  || die "Service '$PG_SERVICE' không chạy trong $COMPOSE_FILE."
+LIVE_DB="$(pg_exec 'printf %s "$POSTGRES_DB"')"
+
+if [ "$REPLACE_LIVE" -eq 1 ]; then
+  if compose ps --status running --services 2>/dev/null | grep -qx backend; then
+    die "Backend đang chạy. Dừng trước: docker compose -f $COMPOSE_FILE stop backend"
+  fi
+  TARGET_DB="${LIVE_DB}_restoring_${STAMP,,}"
+else
+  TARGET_DB="${TARGET_DB:-qnu_events_restore_${STAMP,,}}"
+fi
+[[ "$TARGET_DB" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || die "Tên DB đích không hợp lệ: $TARGET_DB"
+[ "$TARGET_DB" = "$LIVE_DB" ] && die "Không khôi phục đè trực tiếp lên DB đang chạy; dùng --replace-live."
+db_exists "$TARGET_DB" && die "DB '$TARGET_DB' đã tồn tại."
+
+# ---------------------------------------------------------------- 2. khôi phục CSDL vào DB mới
+log "Khôi phục CSDL vào '$TARGET_DB'…"
+if ! restore_dump_into "$TARGET_DB" < "$SET_DIR/db.dump"; then
+  drop_db_if_exists "$TARGET_DB"
+  die "pg_restore thất bại; đã xóa DB tạm '$TARGET_DB'."
+fi
+COUNTS="$(check_restored_db "$TARGET_DB")"
+RESTORED_FLYWAY="$(pg_query "$FLYWAY_VERSION_SQL" "$TARGET_DB")"
+[ "$RESTORED_FLYWAY" = "$(info_get "$SET_DIR" flyway_version)" ] \
+  || die "Phiên bản Flyway sau khôi phục ($RESTORED_FLYWAY) khác lúc backup."
+
+# ---------------------------------------------------------------- 3. khôi phục ảnh minh chứng
+RESTORED_FILES=0
+MISSING=0
+if [ "$SKIP_EVIDENCE" -eq 0 ]; then
+  if [ -n "$TARGET_EVIDENCE_VOLUME" ]; then
+    docker volume inspect "$TARGET_EVIDENCE_VOLUME" >/dev/null 2>&1 || die "Không thấy volume '$TARGET_EVIDENCE_VOLUME'."
+    DST_MOUNT="$TARGET_EVIDENCE_VOLUME:/dst"
+    DST_LABEL="volume $TARGET_EVIDENCE_VOLUME"
+  else
+    TARGET_EVIDENCE_DIR="${TARGET_EVIDENCE_DIR:-$BACKUP_ROOT/restores/$STAMP/evidence}"
+    mkdir -p "$TARGET_EVIDENCE_DIR"
+    DST_MOUNT="$(docker_host_path "$(cd "$TARGET_EVIDENCE_DIR" && pwd)"):/dst"
+    DST_LABEL="$TARGET_EVIDENCE_DIR"
+  fi
+  log "Khôi phục ảnh minh chứng vào $DST_LABEL…"
+  # File đã có ở đích phải trùng checksum (ảnh bất biến); file thiếu được chép từ kho bản sao.
+  # Quyền sở hữu theo chủ thư mục đích (vd. appuser trong volume của backend).
+  RESTORED_FILES="$(helper 'set -e
+    owner="$(stat -c %u:%g /dst)"
+    n=0
+    while read -r sum f; do
+      if [ ! -f "/dst/$f" ]; then
+        cp "/mirror/$f" "/dst/.part-$f"
+        chown "$owner" "/dst/.part-$f"
+        mv "/dst/.part-$f" "/dst/$f"
+        n=$((n + 1))
+      fi
+    done < /set/evidence.manifest
+    cd /dst && sha256sum -c -s /set/evidence.manifest || { echo "Ảnh ở đích không khớp manifest" >&2; exit 1; }
+    echo "$n"' \
+    -v "$(docker_host_path "$SET_DIR"):/set:ro" \
+    -v "$(docker_host_path "$BACKUP_ROOT/evidence"):/mirror:ro" \
+    -v "$DST_MOUNT")"
+
+  # Mọi minh chứng còn hiệu lực trong DB khôi phục phải có file ở đích.
+  DST_FILES="$(helper 'ls -1 /dst' -v "$DST_MOUNT")"
+  while IFS= read -r key; do
+    [ -z "$key" ] && continue
+    printf '%s\n' "$DST_FILES" | grep -qxF "$key" || MISSING=$((MISSING + 1))
+  done < <(pg_query "$LIVE_EVIDENCE_KEYS_SQL" "$TARGET_DB")
+  if [ "$MISSING" -gt 0 ]; then
+    log "CẢNH BÁO: $MISSING minh chứng trong DB khôi phục không có file (lúc backup ghi nhận thiếu: $(info_get "$SET_DIR" evidence_referenced_but_missing))."
+  fi
+fi
+
+# ---------------------------------------------------------------- 4. (tùy chọn) hoán đổi DB đang chạy
+if [ "$REPLACE_LIVE" -eq 1 ]; then
+  OLD_DB="${LIVE_DB}_pre_restore_${STAMP,,}"
+  log "Hoán đổi: '$LIVE_DB' -> '$OLD_DB', '$TARGET_DB' -> '$LIVE_DB'…"
+  pg_query "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$LIVE_DB' AND pid <> pg_backend_pid();" postgres >/dev/null
+  pg_query "ALTER DATABASE \"$LIVE_DB\" RENAME TO \"$OLD_DB\";" postgres
+  pg_query "ALTER DATABASE \"$TARGET_DB\" RENAME TO \"$LIVE_DB\";" postgres
+  TARGET_DB="$LIVE_DB"
+  log "DB cũ giữ lại tên '$OLD_DB' để quay lui; xóa thủ công khi đã xác nhận."
+fi
+
+# ---------------------------------------------------------------- 5. báo cáo
+ELAPSED=$(( $(now_epoch) - START ))
+echo "== Kết quả khôi phục =="
+echo "set=$(basename "$SET_DIR")"
+echo "target_db=$TARGET_DB"
+echo "flyway_version=$RESTORED_FLYWAY"
+echo "evidence_files_in_set=$(info_get "$SET_DIR" evidence_files)"
+echo "evidence_files_copied=$RESTORED_FILES"
+echo "evidence_referenced_but_missing=$MISSING"
+echo "elapsed_seconds=$ELAPSED"
+echo "== Số dòng theo bảng (DB khôi phục) =="
+printf '%s\n' "$COUNTS"

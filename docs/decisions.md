@@ -317,6 +317,21 @@
 
 ---
 
+## Nhóm 20 · Sao lưu & Khôi phục CSDL + Kho Minh chứng — `QE-48` / `QE-205` (`A-BKP-01..06`)
+
+> **Nguồn:** `NFR-QUAL-004` (RPO ≤ 15 phút, RTO ≤ 4 giờ), `ARCH-A03` (xác minh backup trước khi xóa evidence), `A-QE42-03`. Jira `QE-205` không có mô tả chi tiết; owner `QE-48` (A4) chốt các mục dưới đây, giữ nhãn **Assumption** theo `R11`. Runbook: [`docs/ops/backup-restore-runbook.md`](ops/backup-restore-runbook.md).
+
+| ID | Nội dung giả định | Lý do & Tác động | Liên quan | Trạng thái |
+|---|---|---|---|---|
+| **A-BKP-01** | **Đạt RPO bằng `pg_dump -Fc` mỗi `15` phút (cron), chưa dùng WAL archiving/PITR.** Mỗi lần chạy tạo một bộ độc lập, giữ `7` ngày (tối thiểu `3` bộ). | Quy mô dữ liệu hiện nhỏ (dump dev ≈ `0,8 MB`, `< 5 giây`), dump logic đủ đáp ứng RPO ≤ 15 phút mà không cần cấu hình thêm PostgreSQL. Nếu dump vượt vài phút thì chuyển sang `pg_basebackup` + WAL archiving. | `QE-48`, `NFR-QUAL-004` | ⏳ **Assumption (chưa duyệt)** |
+| **A-BKP-02** | **Kho bản sao ảnh minh chứng chỉ-thêm + manifest sha256 cho từng bộ.** Mỗi ảnh chỉ chép một lần, không bao giờ bị prune; mỗi bộ backup ghi danh sách ảnh online kèm checksum. | Ảnh bất biến (`ev_<uuid>`, chỉ thêm/xóa) nên chép tăng dần rẻ; khôi phục được trạng thái ảnh của bất kỳ bộ nào còn giữ. Kho này là nơi đối chiếu cho `QE-47` trước khi xóa online. | `QE-48`, `QE-47`, `ARCH-A03` | ⏳ **Assumption (chưa duyệt)** |
+| **A-BKP-03** | **Bộ backup chỉ hợp lệ khi kiểm chứng đọc lại đạt** (`pg_restore --list` có dữ liệu các bảng bắt buộc + `sha256sum -c` ảnh trong kho bản sao); chỉ khi đó mới ghi `BACKUP_OK`. Ảnh được DB tham chiếu nhưng thiếu file online chỉ cảnh báo, không làm hỏng bộ. | Tránh coi một bản dump/ảnh hỏng là backup dùng được. File thiếu từ phía online không sửa được bằng backup, chặn backup lúc đó chỉ làm mất RPO của toàn bộ dữ liệu còn lại. | `QE-205`, `NFR-QUAL-004` | ⏳ **Assumption (chưa duyệt)** |
+| **A-BKP-04** | **Khôi phục mặc định vào DB mới; thay DB đang chạy cần `--replace-live --yes-i-understand`, backend phải dừng, DB cũ được đổi tên `<db>_pre_restore_<UTC>` thay vì xóa.** Script sao lưu/khôi phục không ghi vào bảng ứng dụng; `backup_verified_at` do job `QE-47` cập nhật. | Diễn tập không được đụng dữ liệu thật; sự cố thật vẫn có đường quay lui. Giữ ranh giới: script ops chỉ đọc, nghiệp vụ retention nằm ở BE. | `QE-205`, `QE-206`, `QE-47` | ⏳ **Assumption (chưa duyệt)** |
+| **A-BKP-05** | **Bản sao ngoài máy chủ và mã hóa khi lưu trữ chưa triển khai** — chờ VPS staging/kho lưu trữ ngoài (`R12`). Tạm thời backup nằm trên cùng máy chủ, quyền `700`, ngoài repo. | Backup cùng máy chủ không bảo vệ khi mất máy chủ; cần hạ tầng do Tech Lead cấp. Backup chứa PII nên không đặt trong repo (`data/` không nằm trong `.gitignore`). | `QE-48`, `QE-49`, `R7`, `R12` | ⏳ **Assumption (chưa duyệt) — cần hạ tầng** |
+| **A-BKP-06** | **Sửa ngoài phạm vi (`R8`):** thêm thư mục mới `scripts/ops/` (bảng phạm vi chưa liệt kê `scripts/`) và cập nhật §5 `docs/ops/clean-deployment-guide.md` (tài liệu `QE-84` của A0) để trỏ sang script mới. | `scripts/` đang chứa script của A0/A2; tách `scripts/ops/` riêng để không chạm file của họ. | `QE-205`, `QE-84`, `R8` | ⏳ **Assumption (chưa duyệt)** |
+
+---
+
 ## Nhóm 21 · Job Lưu trữ & Xóa Minh chứng hết hạn — `QE-47` / `QE-203` / `QE-204` (`A-RET-01..06`)
 
 > **Nguồn:** `UC029`, `REQ-DATA-019..021`, `ARCH-A03`/`D-8` (150 ngày từ `events.end_at`, loại trừ Appeal mở, xác minh backup trước khi xóa), `A-QE42-03` (quét tệp mồ côi), `A-QE42-04` (audit sau transaction). AC chi tiết chưa có trong SRS; owner `QE-47` (A4) chốt các mục dưới đây, giữ nhãn **Assumption** theo `R11`.
