@@ -1,0 +1,368 @@
+package vn.edu.qnu.events.attendance;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import vn.edu.qnu.events.auth.AppUserRepository;
+import vn.edu.qnu.events.auth.AuthService;
+import vn.edu.qnu.events.auth.LoginRequest;
+import vn.edu.qnu.events.event.AttendanceMethod;
+import vn.edu.qnu.events.event.Event;
+import vn.edu.qnu.events.event.EventRepository;
+import vn.edu.qnu.events.event.EventStatus;
+import vn.edu.qnu.events.evidence.AttendanceEvidence;
+import vn.edu.qnu.events.evidence.AttendanceEvidenceRepository;
+import vn.edu.qnu.events.evidence.EvidenceFileValidatorTest;
+import vn.edu.qnu.events.evidence.EvidenceStoragePort;
+import vn.edu.qnu.events.registration.Registration;
+import vn.edu.qnu.events.registration.RegistrationRepository;
+import vn.edu.qnu.events.registration.RegistrationStatus;
+import vn.edu.qnu.events.student.OrgClassRepository;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("dev")
+class OfflineSyncIT {
+
+    private static final double QNU_LAT = 13.758900;
+    private static final double QNU_LNG = 109.218300;
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private AuthService authService;
+    @Autowired private EventRepository eventRepository;
+    @Autowired private RegistrationRepository registrationRepository;
+    @Autowired private AttendanceRepository attendanceRepository;
+    @Autowired private AttendanceAttemptRepository attemptRepository;
+    @Autowired private AttendanceEvidenceRepository evidenceRepository;
+    @Autowired private EvidenceStoragePort evidenceStoragePort;
+    @Autowired private QrTokenService qrTokenService;
+    @Autowired private OrgClassRepository orgClassRepository;
+    @Autowired private AppUserRepository appUserRepository;
+    @Autowired private JdbcClient jdbcClient;
+
+    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+    private final Set<UUID> testEventIds = new HashSet<>();
+    private final List<String> createdStorageKeys = new ArrayList<>();
+
+    private String student1Token;
+    private String ownerToken;
+    private UUID k49ClassId;
+    private UUID ownerId;
+    private UUID student1Id;
+
+    @BeforeEach
+    void setUp() {
+        student1Token = authService.login(new LoginRequest("sv001", "Demo@12345")).accessToken();
+        ownerToken = authService.login(new LoginRequest("owner01", "Demo@12345")).accessToken();
+        k49ClassId = orgClassRepository.findByCode("K49CNTT1").orElseThrow().getId();
+        ownerId = appUserRepository.findByLoginId("owner01").orElseThrow().getId();
+        student1Id = appUserRepository.findByLoginId("sv001").orElseThrow().getId();
+    }
+
+    @AfterEach
+    void cleanUp() {
+        for (String key : createdStorageKeys) {
+            try {
+                evidenceStoragePort.delete(key);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        createdStorageKeys.clear();
+
+        for (UUID eventId : testEventIds) {
+            jdbcClient.sql("DELETE FROM attendance_evidences WHERE event_id = :id").param("id", eventId).update();
+            jdbcClient.sql("DELETE FROM attendance_attempts WHERE event_id = :id").param("id", eventId).update();
+            jdbcClient.sql("DELETE FROM attendances WHERE event_id = :id").param("id", eventId).update();
+            jdbcClient.sql("DELETE FROM registrations WHERE event_id = :id").param("id", eventId).update();
+            jdbcClient.sql("DELETE FROM event_audience WHERE event_id = :id").param("id", eventId).update();
+            jdbcClient.sql("DELETE FROM events WHERE id = :id").param("id", eventId).update();
+        }
+        testEventIds.clear();
+    }
+
+    private Event createEvent(
+            AttendanceMethod method,
+            Instant openAt,
+            Instant closeAt,
+            boolean allowOfflineSync
+    ) {
+        UUID id = UUID.randomUUID();
+        Event event = new Event(
+                id,
+                ownerId,
+                "Offline Sync IT " + id.toString().substring(0, 6),
+                "Kiểm thử tích hợp QE-33",
+                "Hội trường A",
+                openAt,
+                closeAt.plus(1, ChronoUnit.HOURS),
+                openAt.minus(1, ChronoUnit.HOURS),
+                openAt,
+                closeAt,
+                method,
+                10,
+                3,
+                100,
+                "WORKSHOP",
+                5,
+                Set.of(k49ClassId)
+        );
+        event.setStatus(EventStatus.PUBLISHED);
+        event.setAllowOfflineSync(allowOfflineSync);
+        if (method == AttendanceMethod.GPS) {
+            event.setGpsLat(QNU_LAT);
+            event.setGpsLng(QNU_LNG);
+            event.setAllowedRadiusMeters(50);
+        }
+        Event saved = eventRepository.saveAndFlush(event);
+        testEventIds.add(saved.getId());
+        return saved;
+    }
+
+    private void registerStudent(UUID eventId, UUID studentId, RegistrationStatus status) {
+        Instant now = Instant.now();
+        registrationRepository.saveAndFlush(new Registration(UUID.randomUUID(), eventId, studentId, status, now, now));
+    }
+
+    @Test
+    @DisplayName("1. OFFLINE_QR đồng bộ muộn trong 24h lưu is_offline_late_sync=true và replay idempotent không tạo trùng")
+    void offlineQrLateSyncPersistsFlagAndReplaysIdempotently() throws Exception {
+        Instant now = Instant.now();
+        Instant openAt = now.minus(4, ChronoUnit.HOURS);
+        Instant closeAt = now.minus(2, ChronoUnit.HOURS);
+        Event event = createEvent(AttendanceMethod.DYNAMIC_QR, openAt, closeAt, true);
+        registerStudent(event.getId(), student1Id, RegistrationStatus.REGISTERED);
+
+        Instant scanTime = openAt.plus(30, ChronoUnit.MINUTES);
+        String token = qrTokenService.issue(event.getId(), scanTime, 10);
+        String hash = OfflineSyncService.computeQrPayloadSha256(event.getId(), token);
+
+        String body = objectMapper.writeValueAsString(Map.of("items", List.of(Map.of(
+                "clientAttemptId", "it-qr-late-1",
+                "payloadSha256", hash,
+                "method", "OFFLINE_QR",
+                "capturedAt", scanTime.toString(),
+                "token", token
+        ))));
+
+        mockMvc.perform(post("/api/v1/events/{id}/attendance/offline-sync", event.getId())
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", "batch-it-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("ACCEPTED"))
+                .andExpect(jsonPath("$.results[0].attendanceStatus").value("ACCEPTED"))
+                .andExpect(jsonPath("$.results[0].isOfflineLateSync").value(true))
+                .andExpect(jsonPath("$.results[0].replayed").value(false));
+
+        Attendance stored = attendanceRepository.findByEventIdAndStudentIdAndStatus(event.getId(), student1Id, "ACCEPTED")
+                .orElseThrow();
+        assertThat(stored.getMethod()).isEqualTo("OFFLINE_QR");
+        assertThat(stored.isOfflineLateSync()).isTrue();
+
+        // Replay cùng batch -> replayed = true, không tạo thêm bản ghi
+        mockMvc.perform(post("/api/v1/events/{id}/attendance/offline-sync", event.getId())
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", "batch-it-1-retry")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("ACCEPTED"))
+                .andExpect(jsonPath("$.results[0].replayed").value(true))
+                .andExpect(jsonPath("$.results[0].attendanceId").value(stored.getId().toString()));
+
+        assertThat(attendanceRepository.countByEventIdAndStatus(event.getId(), "ACCEPTED")).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("2. Đồng bộ sau attendanceCloseAt + 24h bị từ chối 422 OFFLINE_SYNC_WINDOW_EXPIRED và counted=true")
+    void offlineSyncPast24hWindowRejectedWith422AndCounted() throws Exception {
+        Instant now = Instant.now();
+        Instant openAt = now.minus(30, ChronoUnit.HOURS);
+        Instant closeAt = now.minus(25, ChronoUnit.HOURS);
+        Event event = createEvent(AttendanceMethod.DYNAMIC_QR, openAt, closeAt, true);
+        registerStudent(event.getId(), student1Id, RegistrationStatus.REGISTERED);
+
+        Instant scanTime = openAt.plus(1, ChronoUnit.HOURS);
+        String token = qrTokenService.issue(event.getId(), scanTime, 10);
+        String hash = OfflineSyncService.computeQrPayloadSha256(event.getId(), token);
+
+        String body = objectMapper.writeValueAsString(Map.of("items", List.of(Map.of(
+                "clientAttemptId", "it-qr-expired-24h",
+                "payloadSha256", hash,
+                "method", "OFFLINE_QR",
+                "capturedAt", scanTime.toString(),
+                "token", token
+        ))));
+
+        mockMvc.perform(post("/api/v1/events/{id}/attendance/offline-sync", event.getId())
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", "batch-it-expired")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("REJECTED"))
+                .andExpect(jsonPath("$.results[0].reasonCode").value("OFFLINE_SYNC_WINDOW_EXPIRED"))
+                .andExpect(jsonPath("$.results[0].httpStatus").value(422))
+                .andExpect(jsonPath("$.results[0].attemptCount").value(1));
+
+        assertThat(attemptRepository.countByEventIdAndStudentIdAndCountedTrue(event.getId(), student1Id)).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("3. Multipart EVIDENCE offline tạo PENDING trong DB & lưu file qua EvidenceStoragePort")
+    void offlineEvidenceMultipartCreatesPendingAttendanceAndEvidence() throws Exception {
+        Instant now = Instant.now();
+        Instant openAt = now.minus(3, ChronoUnit.HOURS);
+        Instant closeAt = now.minus(1, ChronoUnit.HOURS);
+        Event event = createEvent(AttendanceMethod.EVIDENCE, openAt, closeAt, true);
+        registerStudent(event.getId(), student1Id, RegistrationStatus.REGISTERED);
+
+        byte[] pngBytes = EvidenceFileValidatorTest.createValidImage("png", 40, 40);
+        String sha = OfflineSyncService.computeEvidencePayloadSha256(pngBytes);
+        String payloadJson = objectMapper.writeValueAsString(Map.of("items", List.of(Map.of(
+                "clientAttemptId", "it-ev-1",
+                "payloadSha256", sha,
+                "method", "EVIDENCE",
+                "capturedAt", openAt.plus(30, ChronoUnit.MINUTES).toString(),
+                "fileRef", "file_it-ev-1"
+        ))));
+
+        MockMultipartFile payloadPart = new MockMultipartFile(
+                "payload", "payload.json", MediaType.APPLICATION_JSON_VALUE, payloadJson.getBytes(StandardCharsets.UTF_8)
+        );
+        MockMultipartFile filePart = new MockMultipartFile("file_it-ev-1", "proof.png", "image/png", pngBytes);
+
+        MvcResult mvcResult = mockMvc.perform(multipart("/api/v1/events/{id}/attendance/offline-sync", event.getId())
+                        .file(payloadPart)
+                        .file(filePart)
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", "batch-it-ev-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("PENDING"))
+                .andExpect(jsonPath("$.results[0].attendanceStatus").value("PENDING"))
+                .andExpect(jsonPath("$.results[0].isOfflineLateSync").value(true))
+                .andReturn();
+
+        JsonNode root = objectMapper.readTree(mvcResult.getResponse().getContentAsString());
+        UUID evidenceId = UUID.fromString(root.at("/results/0/evidenceId").asText());
+        AttendanceEvidence savedEv = evidenceRepository.findById(evidenceId).orElseThrow();
+        createdStorageKeys.add(savedEv.getStorageKey());
+        assertThat(evidenceStoragePort.exists(savedEv.getStorageKey())).isTrue();
+    }
+
+    @Test
+    @DisplayName("4. 8 luồng song song đồng bộ cùng 1 sinh viên -> đúng 1 ACCEPTED, 0 lỗi 500, không tạo điểm danh trùng")
+    void parallelOfflineSyncRequestsPreventDuplicateAttendance() throws Exception {
+        Instant now = Instant.now();
+        Instant openAt = now.minus(2, ChronoUnit.HOURS);
+        Instant closeAt = now.minus(10, ChronoUnit.MINUTES);
+        Event event = createEvent(AttendanceMethod.DYNAMIC_QR, openAt, closeAt, true);
+        registerStudent(event.getId(), student1Id, RegistrationStatus.REGISTERED);
+
+        Instant scanTime = openAt.plus(20, ChronoUnit.MINUTES);
+        String token = qrTokenService.issue(event.getId(), scanTime, 10);
+        String hash = OfflineSyncService.computeQrPayloadSha256(event.getId(), token);
+
+        int threads = 8;
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<MvcResult>> futures = new ArrayList<>();
+
+        for (int i = 0; i < threads; i++) {
+            final int idx = i;
+            futures.add(executor.submit(() -> {
+                String body = objectMapper.writeValueAsString(Map.of("items", List.of(Map.of(
+                        "clientAttemptId", "parallel-key-" + idx,
+                        "payloadSha256", hash,
+                        "method", "OFFLINE_QR",
+                        "capturedAt", scanTime.toString(),
+                        "token", token
+                ))));
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                return mockMvc.perform(post("/api/v1/events/{id}/attendance/offline-sync", event.getId())
+                                .header("Authorization", "Bearer " + student1Token)
+                                .header("Idempotency-Key", "parallel-batch-" + idx)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body))
+                        .andReturn();
+            }));
+        }
+
+        assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+        start.countDown();
+
+        int acceptedCount = 0;
+        int alreadyCheckedInCount = 0;
+        for (Future<MvcResult> f : futures) {
+            MvcResult res = f.get(15, TimeUnit.SECONDS);
+            assertThat(res.getResponse().getStatus()).isEqualTo(200);
+            JsonNode item = objectMapper.readTree(res.getResponse().getContentAsString()).at("/results/0");
+            if ("ACCEPTED".equals(item.get("outcome").asText())) {
+                acceptedCount++;
+            } else if ("ALREADY_CHECKED_IN".equals(item.get("reasonCode").asText())) {
+                alreadyCheckedInCount++;
+            }
+        }
+        executor.shutdownNow();
+
+        assertThat(acceptedCount).isEqualTo(1);
+        assertThat(alreadyCheckedInCount).isEqualTo(threads - 1);
+        assertThat(attendanceRepository.countByEventIdAndStatus(event.getId(), "ACCEPTED")).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("5. Phân quyền phủ định: không token -> 401, EVENT_OWNER -> 403")
+    void negativeAuthorizationForAnonymousAndOwner() throws Exception {
+        UUID randomEventId = UUID.randomUUID();
+        mockMvc.perform(post("/api/v1/events/{id}/attendance/offline-sync", randomEventId)
+                        .header("Idempotency-Key", "unauth-key")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"items\":[]}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+
+        mockMvc.perform(post("/api/v1/events/{id}/attendance/offline-sync", randomEventId)
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .header("Idempotency-Key", "owner-key")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"items\":[]}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+}
