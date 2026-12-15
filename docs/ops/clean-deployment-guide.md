@@ -92,4 +92,5 @@ docker compose --env-file .env.staging -f compose.staging.yaml logs -f backend c
     EVIDENCE_VOLUME=qnu-events-staging_evidence_staging_data BACKUP_ROOT=/var/backups/qnu-events \
     scripts/ops/backup.sh
   ```
+- **Sao lưu kho archive minh chứng (`QE-47` / `A-RET-04`):** Trước khi đặt `APP_RETENTION_ENABLED=true` trên `.env.staging`, xác nhận volume `qnu-events-staging_evidence_archive_staging_data` đã mount vào `/var/lib/qnu-events/evidence-archive` và đưa volume này vào phạm vi sao lưu định kỳ (cùng bản sao off-host) bên cạnh `qnu-events-staging_evidence_staging_data`.
 - **Rollback phiên bản ứng dụng:** Checkout lại commit/tag ổn định trước đó trên `BE`/`FE`, chạy `docker compose ... up -d --build` (lưu ý chỉ rollback DB từ bản dump nếu có migration mới, tuân thủ `R6`).

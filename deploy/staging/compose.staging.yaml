@@ -44,6 +44,11 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       APP_GOOGLE_ALLOWED_DOMAINS: ${APP_GOOGLE_ALLOWED_DOMAINS:-st.qnu.edu.vn,qnu.edu.vn}
       APP_STORAGE_EVIDENCE_DIR: /var/lib/qnu-events/evidence
+      APP_RETENTION_ENABLED: ${APP_RETENTION_ENABLED:-false}
+      APP_RETENTION_CRON: ${APP_RETENTION_CRON:-0 30 2 * * *}
+      APP_RETENTION_ARCHIVE_DIR: /var/lib/qnu-events/evidence-archive
+      APP_RETENTION_BATCH_SIZE: ${APP_RETENTION_BATCH_SIZE:-500}
+      APP_RETENTION_ORPHAN_GRACE_HOURS: ${APP_RETENTION_ORPHAN_GRACE_HOURS:-24}
       OFFLINE_SYNC_MAX_WINDOW_HOURS: ${OFFLINE_SYNC_MAX_WINDOW_HOURS:-24}
       SEED_DEMO_DATA: "false"
       SPRINGDOC_API_DOCS_ENABLED: ${SPRINGDOC_API_DOCS_ENABLED:-false}
@@ -51,6 +56,7 @@ services:
       PORT: 8080
     volumes:
       - evidence_staging_data:/var/lib/qnu-events/evidence
+      - evidence_archive_staging_data:/var/lib/qnu-events/evidence-archive
     networks:
       - internal
     healthcheck:
@@ -108,5 +114,6 @@ networks:
 volumes:
   postgres_staging_data:
   evidence_staging_data:
+  evidence_archive_staging_data:
   caddy_data:
   caddy_config:
