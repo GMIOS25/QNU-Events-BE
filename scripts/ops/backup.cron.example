@@ -1,0 +1,7 @@
+# QE-48 / QE-205 — ví dụ crontab trên máy chủ staging (crontab -e của user vận hành, KHÔNG phải root).
+# Chạy mỗi 15 phút để đạt RPO <= 15 phút. Mã thoát khác 0 => không có bộ backup hợp lệ => cần cảnh báo.
+# Đường dẫn giả định repo ở /opt/qnu-events/QNU-Events-BE; sửa cho đúng máy chủ.
+SHELL=/bin/bash
+QE_REPO=/opt/qnu-events/QNU-Events-BE
+
+*/15 * * * * cd "$QE_REPO" && COMPOSE_FILE=deploy/staging/compose.staging.yaml COMPOSE_ENV_FILE=deploy/staging/.env.staging EVIDENCE_VOLUME=qnu-events-staging_evidence_staging_data BACKUP_ROOT=/var/backups/qnu-events KEEP_DAYS=7 scripts/ops/backup.sh >> /var/log/qnu-events/backup.log 2>&1 || logger -t qnu-events-backup "BACKUP FAILED - xem /var/log/qnu-events/backup.log"
