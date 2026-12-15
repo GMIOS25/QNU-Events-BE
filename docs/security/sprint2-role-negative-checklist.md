@@ -78,6 +78,7 @@ Lệnh chạy:
 | `POST /events/{id}/attendance/gps` | 401 | ✅ | 403 | 403 | 403 | 403 |
 | `POST /events/{id}/attendance/evidence` | 401 | ✅ | 403 | 403 | 403 | 403 |
 | `POST /events/{id}/attendance/proxy` | 401 | ✅ | 403 | 403 | 403 | 403 |
+| `POST /events/{id}/attendance/offline-sync` | 401 | ✅ | 403 | 403 | 403 | 403 |
 | `GET /events/{id}/attendance/me` | 401 | ✅ | 403 | 403 | 403 | 403 |
 | `GET /me/history` | 401 | ✅ | 403 | 403 | 403 | 403 |
 | `GET /review/evidences` | 401 | 403 | ✅ | 403 | 403 | 403 |
