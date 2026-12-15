@@ -14,7 +14,7 @@ FROM eclipse-temurin:21-jre-alpine AS runtime
 WORKDIR /app
 
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup \
-    && mkdir -p /var/lib/qnu-events/evidence \
+    && mkdir -p /var/lib/qnu-events/evidence /var/lib/qnu-events/evidence-archive \
     && chown -R appuser:appgroup /app /var/lib/qnu-events
 
 COPY --from=builder /workspace/target/*.jar /app/app.jar
@@ -22,6 +22,7 @@ COPY --from=builder /workspace/target/*.jar /app/app.jar
 USER appuser
 ENV SERVER_PORT=8080 \
     APP_STORAGE_EVIDENCE_DIR=/var/lib/qnu-events/evidence \
+    APP_RETENTION_ARCHIVE_DIR=/var/lib/qnu-events/evidence-archive \
     JAVA_OPTS="-XX:MaxRAMPercentage=75.0"
 
 EXPOSE 8080
