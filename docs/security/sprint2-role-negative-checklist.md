@@ -1,14 +1,14 @@
 # Checklist kiểm thử phủ định 5 vai trò — Sprint 2 (QE-165)
 
 > Story: QE-49 (NFR-SEC). Đi kèm bản rà DTO/header/PII [`sprint2-dto-pii-review.md`](sprint2-dto-pii-review.md) (QE-164).
-> Phạm vi: mọi endpoint REST trên `develop` sau khi merge BE #81, #82, #84, #85, #91, #94; thêm tra cứu nhật ký kiểm toán (QE-207). Chưa gồm QE-63 (export).
+> Phạm vi: mọi endpoint REST trên `develop` sau khi merge BE #81, #82, #84, #85, #91, #94; thêm tra cứu nhật ký kiểm toán (QE-207); thêm lịch sự kiện theo vai trò (QE-105). Chưa gồm QE-63 (export).
 
 ## 1. Cách đọc và chạy
 
 Checklist có hai tầng:
 
 1. **Tầng vai trò (401/403)**, bảng §2. Kiểm tự động bằng `security/RoleMatrixTest` (unit, không cần DB) trên `SecurityConfiguration` thật:
-   - mỗi endpoint × 6 trạng thái (khách + 5 vai trò), tổng 348 ca (58 endpoint);
+   - mỗi endpoint × 6 trạng thái (khách + 5 vai trò), tổng 354 ca (59 endpoint);
    - đường dẫn hoặc method không khai báo: khách 401, mọi vai trò 403 (`denyAll`);
    - `matrixCoversEveryRegisteredEndpoint`: tập endpoint trong ma trận phải trùng khớp tập endpoint thật của các `@RestController`. Thêm endpoint mà không thêm dòng vào ma trận (hoặc ngược lại) thì test fail.
 2. **Tầng phạm vi dữ liệu (404/403)**, bảng §3. Đúng vai trò nhưng sai chủ sở hữu, sai lớp hoặc sai người. Kiểm trong IT của từng module; ca chưa có test được bổ sung ở `security/DataScopeNegativeIT`.
@@ -43,6 +43,7 @@ Lệnh chạy:
 | `PATCH /me/notifications/read-all` | 401 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `GET /activity-categories` | 401 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `GET /events` | 401 | ✅ | ✅ | ✅ | ✅ | 403 |
+| `GET /events/calendar` | 401 | ✅ | 403 | ✅ | ✅ | 403 |
 | `GET /events/{id}` | 401 | ✅ | ✅ | ✅ | ✅ | 403 |
 | `POST /events` | 401 | 403 | 403 | ✅ | 403 | 403 |
 | `PUT /events/{id}` | 401 | 403 | 403 | ✅ | 403 | 403 |
@@ -114,6 +115,7 @@ Lệnh chạy:
 | S-15 | CVHT xử lý đơn lớp không phụ trách hoặc đơn gán Owner; Owner xử lý đơn gán CVHT hoặc sự kiện khác | 404 | `AppealReviewIT` 7 |
 | S-16 | Đánh dấu đã đọc thông báo của người khác | 404 | `NotificationIT.studentReadsMarksOneAndMarksAllWithCrossUserIsolation` |
 | S-17 | Admin thu hồi phân công không tồn tại, đã thu hồi, hoặc sai loại (BCS qua đường CVHT) | 404 | `ClassAssignmentIT.revokingTwiceReturns404`, `revokingUnknownAssignmentReturns404`, `bcsAssignmentCannotBeRevokedThroughAdvisorPath` |
+| S-18 | Lịch sự kiện: SV thấy sự kiện `DRAFT`, của lớp khác, hoặc `CANCELLED` khi không còn dòng đăng ký; Owner thấy sự kiện của Owner khác; CVHT thấy sự kiện của lớp chưa phân công hoặc đã thu hồi phân công; gọi `as` với vai trò mình không có | Không có dòng ngoài phạm vi; `as` sai vai trò 403 | `EventCalendarIT.ownerSeesOwnEventsOfEveryStatusSortedByStart`, `studentSeesPublishedEventsOfOwnClassWithRegistrationStatus`, `studentSeesCancelledEventOnlyWhileStillRegistered`, `advisorSeesPublishedAndCancelledEventsOfAssignedClasses`, `revokedAdvisorAssignmentNoLongerGrantsAccess`, `perspectiveRequiresTheMatchingRole` |
 
 ## 4. Nhận xét
 
