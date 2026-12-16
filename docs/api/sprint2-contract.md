@@ -52,6 +52,33 @@
     - `CANCELLED`: `409 VERSION_CONFLICT` kèm `details.status: "CANCELLED"`.
     - Mọi trạng thái: `version` bắt buộc (thiếu trả `400 VALIDATION_FAILED`), lệch `version` trả `409 VERSION_CONFLICT`.
   - Quy tắc chi tiết vòng đời (`QE-32`): hai endpoint chỉ nhận sự kiện `PUBLISHED` và do chủ sự kiện gọi (khác `PUBLISHED` trả `409 EVENT_NOT_PUBLISHED`); lặp lại thao tác đã đạt trạng thái hoặc hủy lần hai trả trạng thái hiện tại (trừ `CLOSE_ATT`/`OPEN_ATT`/`AUTO_ATT` gọi ngoài khung). `OPEN_REG` sau `registrationDeadline` trả `409 REGISTRATION_CLOSED`. `CLOSE_ATT`, `OPEN_ATT`, `AUTO_ATT` chỉ hợp lệ trong `attendanceOpenAt <= now <= attendanceCloseAt` (ngoài khung trả `409 ATTENDANCE_NOT_OPEN`). Khi `attendanceManualState === "CLOSED"`: lấy mã QR, điểm danh QR và GPS trả `409 ATTENDANCE_NOT_OPEN`; nộp minh chứng và nộp hộ cũng trả `409 ATTENDANCE_NOT_OPEN` nhưng chỉ tới hết `attendanceCloseAt`, sau đó hai phương thức này chạy theo hạn minh chứng (`evidenceDeadline`, mặc định `attendanceCloseAt + 24h`). Thông báo hủy gửi cho sinh viên đang `REGISTERED`/`WAITING_LIST`, nội dung gồm tên sự kiện và lý do; `reason` tính 10–500 ký tự sau khi `trim`. `EventDetail` bổ sung `cancelReason?: string | null`, `cancelledAt?: string | null`.
+- Lịch sự kiện theo vai trò cho `GET /api/v1/events/calendar` (`QE-105`, `UC007`; các điểm chưa có trong SRS ghi tại `A-QE105-01..A-QE105-06` trong [`decisions.md`](../decisions.md)):
+  - Tham số bắt buộc `view` (`WEEK` \| `MONTH`), `from`, `to` (thời điểm ISO-8601) và `to > from`. Cửa sổ tối đa 7 ngày với `WEEK`, 42 ngày (lưới 6 tuần) với `MONTH`. Trả về sự kiện giao với `[from, to)` (`startAt < to` và `endAt > from`), sắp `startAt` tăng dần rồi `title`, `id`. Thiếu tham số, sai định dạng, `to <= from` hoặc vượt giới hạn trả `400 VALIDATION_FAILED`.
+  - Phạm vi dữ liệu theo vai trò (`A-03`):
+
+    | Góc nhìn | Sự kiện được trả về |
+    |---|---|
+    | `EVENT_OWNER` | Mọi sự kiện do mình tạo trong cửa sổ, gồm `DRAFT`, `PUBLISHED`, `CANCELLED`. |
+    | `STUDENT` | `PUBLISHED` có lớp của mình trong `audienceClassIds`; cộng `CANCELLED` của lớp mình khi mình còn dòng đăng ký `REGISTERED`/`WAITING_LIST`. Sinh viên chưa có lớp nhận `[]`. |
+    | `CVHT` | `PUBLISHED` và `CANCELLED` của các lớp đang được phân công (`advisor_class_assignment` còn hiệu lực). CVHT chưa được phân công nhận `[]`. |
+
+  - `as` cho người có nhiều vai trò: `OWNER` \| `STUDENT` \| `CVHT`. Bỏ qua `as` thì theo thứ tự `EVENT_OWNER` → `CVHT` → `STUDENT`. Gọi `as` với vai trò mà tài khoản không có trả `403 FORBIDDEN`; giá trị khác trả `400 VALIDATION_FAILED`.
+  - Ở góc nhìn `CVHT`, mục lịch không mở được trang chi tiết: `GET /api/v1/events/{id}` hiện chỉ phục vụ chủ sự kiện và `STUDENT`, trả `404 NOT_FOUND` cho `CVHT`. Giao diện vì vậy không gắn liên kết chi tiết cho mục lịch ở góc nhìn này (`A-QE105-06`).
+  - `CalendarEventItem`: không phân trang, không có mô tả dài hay tọa độ GPS; chi tiết lấy qua `GET /api/v1/events/{id}`.
+    ```typescript
+    interface CalendarEventItem {
+      id: string;
+      title: string;
+      location: string;
+      startAt: string;
+      endAt: string;
+      status: "DRAFT" | "PUBLISHED" | "CANCELLED";
+      activityType: string;
+      activityPoints: number;
+      cancelReason: string | null;                              // chỉ có giá trị khi status === "CANCELLED"
+      myRegistrationStatus: "REGISTERED" | "WAITING_LIST" | null; // chỉ có ở góc nhìn STUDENT
+    }
+    ```
 
 ### Vòng đời Trạng thái, Hủy, Xóa & Theo dõi
 | Method | Endpoint | Quyền hạn | Request | Response thành công | Quy tắc & Lỗi |
@@ -61,7 +88,7 @@
 | `DELETE` | `/api/v1/events/{id}` | `EVENT_OWNER` (chủ sự kiện) | — | `204 No Content` | Chỉ xóa cứng `DRAFT` chưa có registration (`QE-102`, `A-EVT-02`). Khác `DRAFT` hoặc đã có registration trả `409 VERSION_CONFLICT` kèm `details.status`; gọi lại sau khi đã xóa trả `404 NOT_FOUND`. |
 | `GET` | `/api/v1/events` | `EVENT_OWNER` / `STUDENT` | Query: `q?`, `activityType?`, `as?` (`OWNER` \| `STUDENT`), `page?`, `size?` | `200 Page<EventSummary>` | `as` chọn góc nhìn cho người có cả hai vai trò (`QE-102`). Bỏ qua `as`: giữ hành vi cũ, `EVENT_OWNER` nhận sự kiện của mình. `as=STUDENT`: nhận sự kiện `PUBLISHED` cho lớp mình kèm `myRegistrationStatus`. Thiếu vai trò tương ứng trả `403 FORBIDDEN`; giá trị khác trả `400 VALIDATION_FAILED`. |
 | `GET` | `/api/v1/events/{id}` | `EVENT_OWNER` (chủ sự kiện) / `STUDENT` | Query: `as?` (`OWNER` \| `STUDENT`) | `200 EventDetail` | Bỏ qua `as`: chủ sự kiện xem sự kiện của mình theo góc nhìn chủ sự kiện; người có thêm `STUDENT` xem sự kiện của người khác theo góc nhìn sinh viên. `as=STUDENT` luôn theo góc nhìn sinh viên (ẩn tọa độ GPS, không thấy `DRAFT`); `as=OWNER` chỉ thấy sự kiện của mình (sự kiện của người khác trả `404 NOT_FOUND`). |
-| `GET` | `/api/v1/events/calendar` | `STUDENT` / `EVENT_OWNER` / `CVHT` | Query: `view=WEEK\|MONTH`, `from`, `to` | `200 CalendarEventItem[]` | Lọc phạm vi theo vai trò (`QE-105`), bao gồm sự kiện `CANCELLED` để hiển thị trạng thái. |
+| `GET` | `/api/v1/events/calendar` | `STUDENT` / `EVENT_OWNER` / `CVHT` | Query: `view=WEEK\|MONTH`, `from`, `to` (ISO-8601), `as?` (`OWNER` \| `STUDENT` \| `CVHT`) | `200 CalendarEventItem[]` | Lọc phạm vi theo vai trò (`QE-105`), bao gồm sự kiện `CANCELLED` để hiển thị trạng thái. Quy tắc chi tiết ở phần "Lịch sự kiện theo vai trò" bên trên bảng (`A-QE105-01..06`). |
 | `GET` | `/api/v1/events/{id}/participants` | `EVENT_OWNER` | Query: `status?`, `q?`, `page`, `size` | `200 EventParticipantsPage` | Danh sách SV + live counter điểm danh (`QE-75`). |
 
 ---

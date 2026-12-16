@@ -45,6 +45,11 @@ class SecurityConfigurationTest {
             return "events";
         }
 
+        @GetMapping("/api/v1/events/calendar")
+        public String getEventCalendar() {
+            return "calendar-ok";
+        }
+
         @PostMapping("/api/v1/events")
         public String postEvents() {
             return "created";
@@ -709,6 +714,49 @@ class SecurityConfigurationTest {
 
     private void assertEventDeletionForbidden() throws Exception {
         mockMvc.perform(delete("/api/v1/events/" + EVENT_ID))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void eventCalendarEndpointRejectAnonymousWith401() throws Exception {
+        mockMvc.perform(get("/api/v1/events/calendar"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void eventCalendarEndpointAllowStudentRole() throws Exception {
+        mockMvc.perform(get("/api/v1/events/calendar")).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "CVHT")
+    void eventCalendarEndpointAllowCvhtRole() throws Exception {
+        mockMvc.perform(get("/api/v1/events/calendar")).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void eventCalendarEndpointAllowEventOwnerRole() throws Exception {
+        mockMvc.perform(get("/api/v1/events/calendar")).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "CLASS_REPRESENTATIVE")
+    void eventCalendarEndpointRejectClassRepresentativeWith403() throws Exception {
+        assertEventCalendarForbidden();
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    void eventCalendarEndpointRejectSystemAdminWith403() throws Exception {
+        assertEventCalendarForbidden();
+    }
+
+    private void assertEventCalendarForbidden() throws Exception {
+        mockMvc.perform(get("/api/v1/events/calendar"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }

@@ -112,6 +112,7 @@ class RoleMatrixTest {
             Endpoint.authenticated(GET, "/api/v1/activity-categories"),
             // event
             Endpoint.roles(GET, "/api/v1/events", STUDENT, CLASS_REPRESENTATIVE, CVHT, EVENT_OWNER),
+            Endpoint.roles(GET, "/api/v1/events/calendar", STUDENT, CVHT, EVENT_OWNER),
             Endpoint.roles(GET, "/api/v1/events/{id}", STUDENT, CLASS_REPRESENTATIVE, CVHT, EVENT_OWNER),
             Endpoint.roles(POST, "/api/v1/events", EVENT_OWNER),
             Endpoint.roles(PUT, "/api/v1/events/{id}", EVENT_OWNER),
