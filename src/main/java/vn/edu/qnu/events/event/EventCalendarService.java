@@ -56,16 +56,18 @@ public class EventCalendarService {
         if (student.classId() == null) {
             return List.of();
         }
-        List<Event> events = eventRepository.findVisibleForClassesInWindow(List.of(student.classId()), from, to);
+        List<CalendarEventRow> rows = eventRepository.findVisibleForClassesInWindow(List.of(student.classId()), from, to);
+        if (rows.isEmpty()) {
+            return List.of();
+        }
         Map<UUID, String> registrationStatuses = registrationRepository
-                .findActiveByStudentAndEventIds(student.userId(), events.stream().map(Event::getId).toList())
+                .findActiveByStudentAndEventIds(student.userId(), rows.stream().map(CalendarEventRow::id).toList())
                 .stream()
                 .collect(Collectors.toMap(
                         Registration::getEventId, registration -> registration.getStatus().name(), (first, second) -> first));
-        return events.stream()
-                .filter(event -> event.getStatus() == EventStatus.PUBLISHED
-                        || registrationStatuses.containsKey(event.getId()))
-                .map(event -> CalendarEventItem.from(event, registrationStatuses.get(event.getId())))
+        return rows.stream()
+                .filter(row -> row.status() == EventStatus.PUBLISHED || registrationStatuses.containsKey(row.id()))
+                .map(row -> CalendarEventItem.from(row, registrationStatuses.get(row.id())))
                 .toList();
     }
 
@@ -93,9 +95,9 @@ public class EventCalendarService {
         return new ApiException(ErrorCode.VALIDATION_FAILED, message, Map.of("fields", Map.of("to", message)));
     }
 
-    private static List<CalendarEventItem> toItems(List<Event> events, Map<UUID, String> registrationStatuses) {
-        return events.stream()
-                .map(event -> CalendarEventItem.from(event, registrationStatuses.get(event.getId())))
+    private static List<CalendarEventItem> toItems(List<CalendarEventRow> rows, Map<UUID, String> registrationStatuses) {
+        return rows.stream()
+                .map(row -> CalendarEventItem.from(row, registrationStatuses.get(row.id())))
                 .toList();
     }
 }

@@ -16,17 +16,17 @@ public record CalendarEventItem(
         String cancelReason,
         String myRegistrationStatus
 ) {
-    static CalendarEventItem from(Event event, String registrationStatus) {
+    static CalendarEventItem from(CalendarEventRow row, String registrationStatus) {
         return new CalendarEventItem(
-                event.getId(),
-                event.getTitle(),
-                event.getLocation(),
-                event.getStartAt(),
-                event.getEndAt(),
-                event.getStatus(),
-                event.getActivityType(),
-                event.getActivityPoints(),
-                event.getCancelReason(),
+                row.id(),
+                row.title(),
+                row.location(),
+                row.startAt(),
+                row.endAt(),
+                row.status(),
+                row.activityType(),
+                row.activityPoints(),
+                row.cancelReason(),
                 registrationStatus
         );
     }

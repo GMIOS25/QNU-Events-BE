@@ -75,28 +75,26 @@ public interface EventRepository extends JpaRepository<Event, UUID> {
     """)
     Optional<Event> findPublishedByIdAndClass(@Param("id") UUID id, @Param("classId") UUID classId);
 
-    // Lịch sự kiện (QE-105): sự kiện giao với nửa khoảng [from, to), sắp theo giờ bắt đầu.
-    @Query("""
-            SELECT e FROM Event e
-            WHERE e.ownerId = :ownerId
-            AND e.startAt < :to AND e.endAt > :from
-            ORDER BY e.startAt ASC, e.title ASC, e.id ASC
-    """)
-    List<Event> findOwnedInWindow(
+    // Lịch sự kiện (QE-105): lấy đúng các cột của CalendarEventItem bằng constructor projection, không nạp entity
+    // Event để không phát thêm truy vấn event_audience cho từng sự kiện và không đọc cột TEXT (A-QE105-04).
+    String CALENDAR_ROW = "new vn.edu.qnu.events.event.CalendarEventRow("
+            + "e.id, e.title, e.location, e.startAt, e.endAt, e.status, e.activityType, e.activityPoints, e.cancelReason)";
+
+    // Sự kiện giao với nửa khoảng [from, to), sắp theo giờ bắt đầu.
+    @Query("SELECT " + CALENDAR_ROW + " FROM Event e"
+            + " WHERE e.ownerId = :ownerId AND e.startAt < :to AND e.endAt > :from"
+            + " ORDER BY e.startAt ASC, e.title ASC, e.id ASC")
+    List<CalendarEventRow> findOwnedInWindow(
             @Param("ownerId") UUID ownerId,
             @Param("from") Instant from,
             @Param("to") Instant to
     );
 
-    @Query("""
-            SELECT DISTINCT e FROM Event e
-            JOIN e.audienceClassIds c
-            WHERE e.status IN ('PUBLISHED', 'CANCELLED')
-            AND c IN :classIds
-            AND e.startAt < :to AND e.endAt > :from
-            ORDER BY e.startAt ASC, e.title ASC, e.id ASC
-    """)
-    List<Event> findVisibleForClassesInWindow(
+    @Query("SELECT DISTINCT " + CALENDAR_ROW + " FROM Event e JOIN e.audienceClassIds c"
+            + " WHERE e.status IN ('PUBLISHED', 'CANCELLED') AND c IN :classIds"
+            + " AND e.startAt < :to AND e.endAt > :from"
+            + " ORDER BY e.startAt ASC, e.title ASC, e.id ASC")
+    List<CalendarEventRow> findVisibleForClassesInWindow(
             @Param("classIds") Collection<UUID> classIds,
             @Param("from") Instant from,
             @Param("to") Instant to
