@@ -436,8 +436,11 @@ class OfflineSyncIT {
     @DisplayName("7. QE-76: Lùi giờ client không hợp thức hóa token trước giờ mở / sai sự kiện; audit_logs không lộ raw token (R7/R9)")
     void rewoundClientClockDoesNotAcceptInvalidQrAndAuditSanitizesRawToken() throws Exception {
         Instant now = Instant.now();
-        Instant openAt = now.minus(2, ChronoUnit.HOURS);
-        Instant closeAt = now.minus(30, ChronoUnit.MINUTES);
+        // Căn openAt về đúng mốc bội số 10s (refreshSeconds = 10) để openAt.minusSeconds(1)
+        // luôn rơi tuyệt đối vào openEpoch - 1 bất kể thời điểm chạy test.
+        Instant alignedNow = Instant.ofEpochSecond(Math.floorDiv(now.getEpochSecond(), 10L) * 10L);
+        Instant openAt = alignedNow.minus(2, ChronoUnit.HOURS);
+        Instant closeAt = alignedNow.minus(30, ChronoUnit.MINUTES);
         Event event = createEvent(AttendanceMethod.DYNAMIC_QR, openAt, closeAt, true);
         registerStudent(event.getId(), student1Id, RegistrationStatus.REGISTERED);
 
