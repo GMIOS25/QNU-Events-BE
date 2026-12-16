@@ -127,8 +127,7 @@ class OfflineSyncIT {
         createdBcsAssignmentIds.clear();
 
         for (UUID userId : createdBcsUserIds) {
-            jdbcClient.sql("DELETE FROM user_roles WHERE user_id = :id").param("id", userId).update();
-            jdbcClient.sql("DELETE FROM users WHERE id = :id").param("id", userId).update();
+            jdbcClient.sql("DELETE FROM auth_session WHERE user_id = :id").param("id", userId).update();
         }
         createdBcsUserIds.clear();
     }
