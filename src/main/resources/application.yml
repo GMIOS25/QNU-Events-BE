@@ -71,6 +71,10 @@ app:
     orphan-grace-hours: ${APP_RETENTION_ORPHAN_GRACE_HOURS:24}
   attendance:
     offline-sync-max-window-hours: ${OFFLINE_SYNC_MAX_WINDOW_HOURS:24}
+  noshow:
+    enabled: ${APP_NOSHOW_ENABLED:true}
+    cron: ${APP_NOSHOW_CRON:0 */15 * * * *}
+    batch-size: ${APP_NOSHOW_BATCH_SIZE:50}
   qr:
     signing-secret: ${QR_SIGNING_SECRET:}
     epoch-seconds: ${QR_EPOCH_SECONDS:10}

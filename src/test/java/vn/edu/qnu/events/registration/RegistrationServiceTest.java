@@ -21,6 +21,7 @@ import vn.edu.qnu.events.common.ErrorCode;
 import vn.edu.qnu.events.event.EventStatus;
 import vn.edu.qnu.events.outbox.OutboxPublisher;
 import vn.edu.qnu.events.registration.EventPoolMatcher.StudentScopeProfile;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.ActiveRestrictionSummary;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPoolRow;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPreconditionSnapshot;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.LockedEventForCancelSnapshot;
@@ -144,6 +145,7 @@ class RegistrationServiceTest {
                 new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, 10, 0, 0)
         ));
         when(allocationStore.lockActiveRegistration(eventId, studentId)).thenReturn(Optional.empty());
+        when(allocationStore.findActiveRestriction(studentId, now)).thenReturn(Optional.empty());
         when(allocationStore.hasActiveRestriction(studentId, now)).thenReturn(false);
         when(allocationStore.isClassInEventAudience(eventId, classId)).thenReturn(true);
         when(allocationStore.lockEventPools(eventId)).thenReturn(List.of());
@@ -225,9 +227,36 @@ class RegistrationServiceTest {
         when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
                 new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, 10, 0, 0)
         ));
-        when(allocationStore.hasActiveRestriction(studentId, now)).thenReturn(true);
-        assertRejectedAudit(ErrorCode.STUDENT_PENALIZED, "trace-penalized");
-        when(allocationStore.hasActiveRestriction(studentId, now)).thenReturn(false);
+        UUID restrictionId = UUID.randomUUID();
+        UUID sourceEventId = UUID.randomUUID();
+        Instant bannedUntil = now.plus(Duration.ofDays(7));
+        when(allocationStore.findActiveRestriction(studentId, now)).thenReturn(Optional.of(
+                new ActiveRestrictionSummary(restrictionId, sourceEventId, bannedUntil)
+        ));
+        lifecycleEvents.clear();
+        assertThatThrownBy(() -> registrationService.register(eventId, null, "trace-penalized"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException apiEx = (ApiException) ex;
+                    assertThat(apiEx.getErrorCode()).isEqualTo(ErrorCode.STUDENT_PENALIZED);
+                    assertThat(apiEx.getDetails()).containsExactlyInAnyOrderEntriesOf(Map.of(
+                            "restrictionId", restrictionId.toString(),
+                            "sourceEventId", sourceEventId.toString(),
+                            "bannedUntil", bannedUntil.toString()
+                    ));
+                });
+        assertThat(lifecycleEvents).containsExactly(
+                "TX_BEGIN", "TX_COMMIT", "AUDIT:REGISTRATION_REJECTED:REJECTED:STUDENT_PENALIZED:trace-penalized"
+        );
+        verify(auditService).record(
+                eq(studentId), eq("STUDENT"), eq("REGISTRATION_REJECTED"), eq("EVENT"),
+                eq(eventId.toString()), eq("REJECTED"), eq("STUDENT_PENALIZED"),
+                argThat(details -> restrictionId.toString().equals(details.get("restrictionId"))
+                        && sourceEventId.toString().equals(details.get("sourceEventId"))
+                        && bannedUntil.toString().equals(details.get("bannedUntil"))),
+                eq("trace-penalized")
+        );
+        when(allocationStore.findActiveRestriction(studentId, now)).thenReturn(Optional.empty());
 
         // 5. NOT_IN_AUDIENCE (event_audience)
         when(allocationStore.isClassInEventAudience(eventId, classId)).thenReturn(false);

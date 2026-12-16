@@ -79,6 +79,13 @@ class RegistrationAllocationStore {
     ) {
     }
 
+    record ActiveRestrictionSummary(
+            UUID restrictionId,
+            UUID sourceEventId,
+            Instant bannedUntil
+    ) {
+    }
+
     Optional<EventPreconditionSnapshot> findEventPreconditionSnapshot(UUID eventId) {
         String sql = """
                 SELECT id, status, registration_deadline, registration_closed_early
@@ -210,6 +217,32 @@ class RegistrationAllocationStore {
                 .addValue("eventId", eventId, Types.OTHER)
                 .addValue("studentId", studentId, Types.OTHER);
         List<String> rows = jdbcTemplate.query(sql, params, (rs, rowNum) -> rs.getString("status"));
+        return rows.stream().findFirst();
+    }
+
+    Optional<ActiveRestrictionSummary> findActiveRestriction(UUID studentId, Instant now) {
+        String sql = """
+                SELECT id, source_event_id, banned_until
+                FROM student_restrictions
+                WHERE student_id = :studentId
+                  AND lifted_at IS NULL
+                  AND paused_by_appeal_id IS NULL
+                  AND banned_until > :now
+                ORDER BY banned_until DESC, created_at DESC, id DESC
+                LIMIT 1
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("studentId", studentId, Types.OTHER)
+                .addValue("now", Timestamp.from(now), Types.TIMESTAMP);
+        List<ActiveRestrictionSummary> rows = jdbcTemplate.query(
+                sql,
+                params,
+                (rs, rowNum) -> new ActiveRestrictionSummary(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("source_event_id", UUID.class),
+                        toInstant(rs.getTimestamp("banned_until"))
+                )
+        );
         return rows.stream().findFirst();
     }
 

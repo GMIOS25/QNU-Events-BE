@@ -17,3 +17,5 @@ app:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
   seed:
     enabled: ${SEED_DEMO_DATA:true}
+  noshow:
+    enabled: ${APP_NOSHOW_ENABLED:false}
