@@ -9,6 +9,9 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -71,5 +74,32 @@ public interface EventRepository extends JpaRepository<Event, UUID> {
         AND c = :classId
     """)
     Optional<Event> findPublishedByIdAndClass(@Param("id") UUID id, @Param("classId") UUID classId);
+
+    // Lịch sự kiện (QE-105): sự kiện giao với nửa khoảng [from, to), sắp theo giờ bắt đầu.
+    @Query("""
+            SELECT e FROM Event e
+            WHERE e.ownerId = :ownerId
+            AND e.startAt < :to AND e.endAt > :from
+            ORDER BY e.startAt ASC, e.title ASC, e.id ASC
+    """)
+    List<Event> findOwnedInWindow(
+            @Param("ownerId") UUID ownerId,
+            @Param("from") Instant from,
+            @Param("to") Instant to
+    );
+
+    @Query("""
+            SELECT DISTINCT e FROM Event e
+            JOIN e.audienceClassIds c
+            WHERE e.status IN ('PUBLISHED', 'CANCELLED')
+            AND c IN :classIds
+            AND e.startAt < :to AND e.endAt > :from
+            ORDER BY e.startAt ASC, e.title ASC, e.id ASC
+    """)
+    List<Event> findVisibleForClassesInWindow(
+            @Param("classIds") Collection<UUID> classIds,
+            @Param("from") Instant from,
+            @Param("to") Instant to
+    );
 }
 
