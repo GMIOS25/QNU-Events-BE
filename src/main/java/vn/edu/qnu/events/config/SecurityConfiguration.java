@@ -122,6 +122,10 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.PATCH, "/api/v1/me/notifications/{id}/read", "/api/v1/me/notifications/read-all")
                             .authenticated();
 
+                    // Event calendar by role scope: STUDENT, CVHT or EVENT_OWNER; must precede the {id} rule (UC007 / QE-105; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/events/calendar")
+                            .hasAnyRole("STUDENT", "CVHT", "EVENT_OWNER");
+
                     // Event listing & viewing: STUDENT, CLASS_REPRESENTATIVE, CVHT or EVENT_OWNER
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events", "/api/v1/events/{id}")
                             .hasAnyRole("STUDENT", "CLASS_REPRESENTATIVE", "CVHT", "EVENT_OWNER");
