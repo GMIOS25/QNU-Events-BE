@@ -198,6 +198,11 @@ class SecurityConfigurationTest {
         public String getImportClassesTemplate() {
             return "import-classes-template-ok";
         }
+
+        @PostMapping("/api/v1/restrictions/{id}/lift")
+        public String postRestrictionLift() {
+            return "restriction-lift-ok";
+        }
     }
 
     private static final String APPEAL_ID = "00000000-0000-0000-0000-000000000002";
@@ -831,5 +836,33 @@ class SecurityConfigurationTest {
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.code").value("FORBIDDEN"));
         }
+    }
+
+    @Test
+    void restrictionLiftEndpointRejectsAnonymousWith401() throws Exception {
+        mockMvc.perform(post("/api/v1/restrictions/" + APPEAL_ID + "/lift"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = {"STUDENT", "CLASS_REPRESENTATIVE", "CVHT", "SYSTEM_ADMIN"})
+    void restrictionLiftEndpointRejectsNonEventOwnerWith403() throws Exception {
+        mockMvc.perform(post("/api/v1/restrictions/" + APPEAL_ID + "/lift"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void restrictionLiftEndpointAllowsEventOwnerOnlyWithPost() throws Exception {
+        mockMvc.perform(post("/api/v1/restrictions/" + APPEAL_ID + "/lift"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/restrictions/" + APPEAL_ID + "/lift"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(delete("/api/v1/restrictions/" + APPEAL_ID + "/lift"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 }

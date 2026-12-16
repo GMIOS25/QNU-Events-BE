@@ -91,6 +91,7 @@ Lệnh chạy:
 | `POST /advisor/appeals/{id}/decide` | 401 | 403 | 403 | 403 | ✅ | 403 |
 | `GET /owner/appeals` | 401 | 403 | 403 | ✅ | 403 | 403 |
 | `POST /owner/appeals/{id}/decide` | 401 | 403 | 403 | ✅ | 403 | 403 |
+| `POST /restrictions/{id}/lift` | 401 | 403 | 403 | ✅ | 403 | 403 |
 
 ## 3. Phạm vi dữ liệu (đúng vai trò, sai đối tượng)
 

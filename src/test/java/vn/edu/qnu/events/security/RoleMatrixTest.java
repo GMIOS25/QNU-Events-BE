@@ -163,7 +163,9 @@ class RoleMatrixTest {
             Endpoint.roles(GET, "/api/v1/advisor/appeals", CVHT),
             Endpoint.roles(POST, "/api/v1/advisor/appeals/{id}/decide", CVHT),
             Endpoint.roles(GET, "/api/v1/owner/appeals", EVENT_OWNER),
-            Endpoint.roles(POST, "/api/v1/owner/appeals/{id}/decide", EVENT_OWNER)
+            Endpoint.roles(POST, "/api/v1/owner/appeals/{id}/decide", EVENT_OWNER),
+            // restriction (QE-14)
+            Endpoint.roles(POST, "/api/v1/restrictions/{id}/lift", EVENT_OWNER)
     );
 
     private static final String SAMPLE_ID = "00000000-0000-0000-0000-0000000000aa";

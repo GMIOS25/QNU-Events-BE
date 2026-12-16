@@ -128,10 +128,30 @@ interface NotificationPageResponse {
 
 | Method | Endpoint | Quyền hạn | Request | Response | Mã lỗi |
 |---|---|---|---|---|---|
-| `POST` | `/api/v1/events/{id}/registrations` | `STUDENT` | Header tùy chọn: `Idempotency-Key` (`1–100` ký tự) | `201/200 { id, status: "REGISTERED"\|"WAITING_LIST", poolId?, waitOrder?, waitPosition?, alreadyRegistered }` | `400 VALIDATION_FAILED`, `403 NOT_IN_AUDIENCE`, `403 STUDENT_PENALIZED`, `409 EVENT_NOT_PUBLISHED`, `409 REGISTRATION_CLOSED` |
+| `POST` | `/api/v1/events/{id}/registrations` | `STUDENT` | Header tùy chọn: `Idempotency-Key` (`1–100` ký tự) | `201/200 { id, status: "REGISTERED"\|"WAITING_LIST", poolId?, waitOrder?, waitPosition?, alreadyRegistered }` | `400 VALIDATION_FAILED`, `403 NOT_IN_AUDIENCE`, `403 STUDENT_PENALIZED` *(kèm `details: { restrictionId, sourceEventId, bannedUntil }`)*, `409 EVENT_NOT_PUBLISHED`, `409 REGISTRATION_CLOSED` |
 | `GET` | `/api/v1/events/{id}/registrations/me` | `STUDENT` | — | `200 { id, status, poolId?, waitOrder?, waitPosition?, waitingAt?, registeredAt }` | `403 FORBIDDEN`, `404 NOT_FOUND` |
 | `DELETE` | `/api/v1/events/{id}/registrations/me` | `STUDENT` | Header tùy chọn: `Idempotency-Key` (`1–100` ký tự) | `200 { id, status: "CANCELLED" }` | `400 VALIDATION_FAILED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 ALREADY_CHECKED_IN`, `409 VERSION_CONFLICT` *(khi `NO_SHOW` hoặc đang có điểm danh `PENDING`)*, `409 CANCELLATION_CUTOFF_PASSED` *(khi `REGISTERED` và `now >= startAt - 12h`)* |
-| `POST` | `/api/v1/restrictions/{id}/lift` | `EVENT_OWNER` | `{ reason: string }` | `200 StudentRestrictionDto` | `403 FORBIDDEN`, `404 NOT_FOUND`, `409 VERSION_CONFLICT` |
+| `POST` | `/api/v1/restrictions/{id}/lift` | `EVENT_OWNER` *(chủ `sourceEventId`)* | `{ reason: string }` *(bắt buộc `1–500` ký tự sau `trim`)* | `200 StudentRestrictionDto` | `400 VALIDATION_FAILED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 VERSION_CONFLICT` *(khi chế tài đã `LIFTED` hoặc `EXPIRED`)* |
+
+### `StudentRestrictionDto` (`QE-14`)
+
+```typescript
+interface StudentRestrictionDto {
+  id: string;
+  studentId: string;
+  sourceEventId: string;
+  sourceEventTitle: string;
+  bannedUntil: string;
+  status: "ACTIVE" | "PAUSED" | "LIFTED" | "EXPIRED";
+  pausedByAppealId?: string | null;
+  liftedBy?: string | null;
+  liftedReason?: string | null;
+  liftedAt?: string | null;
+  createdAt: string;
+}
+```
+
+> Job tự động `NoShowRestrictionJob` quét sự kiện `PUBLISHED` chưa xử lý (`noshow_processed = false`) sau mốc `MAX(attendance_close_at + 24h, COALESCE(evidence_deadline, attendance_close_at))`, loại trừ đăng ký `WAITING_LIST`/`CANCELLED`, điểm danh `ACCEPTED`/`PENDING`, minh chứng `reviewed_at IS NULL` và khiếu nại `PENDING`/`ACCEPTED`; ban chồng nhau lấy `MAX(current_active_banned_until, now + 7d)` và phát `NOTIFY_NO_SHOW_RESTRICTED` qua `outbox_events`. Gỡ chế tài bằng `POST /api/v1/restrictions/{id}/lift` giữ lại lịch sử (`lifted_at`, `lifted_by`, `lifted_reason`) và xóa `paused_by_appeal_id` nếu đang tạm dừng bởi khiếu nại.
 
 ---
 
