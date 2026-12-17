@@ -10,13 +10,13 @@
 
 | Mức | Số phát hiện | Mã |
 |---|---:|---|
-| High | 1 | `SEC3-01` |
-| Medium | 3 | `SEC3-02`, `SEC3-03`, `SEC3-04` |
+| High | 2 | `SEC3-01`, `SEC3-08` |
+| Medium | 4 | `SEC3-02`, `SEC3-03`, `SEC3-04`, `SEC3-09` |
 | Low | 2 | `SEC3-05`, `SEC3-06` |
-| Info / chưa kiểm được | 2 | `SEC3-07`, `SEC3-08` |
+| Info | 1 | `SEC3-07` |
 
 - Không phát hiện lỗ hổng trong mã BE chạy thật (`compile`/`runtime` scope): `0` lỗ hổng phụ thuộc, `0` truy vấn SQL ghép chuỗi từ dữ liệu người dùng, `0` log chứa mật khẩu/token/`storageKey`.
-- **Kết luận đề xuất cho `QE-10`:** **NO-GO có điều kiện** cho tới khi xử lý `SEC3-01` (máy dev) và `SEC3-02` (cấu hình staging), đồng thời chạy xong các cổng còn để mở ở §5. `SEC3-03`, `SEC3-04` cần PO/Tech Lead quyết định sửa trước hay chấp nhận rủi ro.
+- **Kết luận đề xuất cho `QE-10`:** **NO-GO có điều kiện** cho tới khi xử lý `SEC3-01` (máy dev), `SEC3-02` (cấu hình staging) và `SEC3-08` (image FE hết hỗ trợ), đồng thời chạy xong các cổng còn để mở ở §5. `SEC3-03`, `SEC3-04` cần PO/Tech Lead quyết định sửa trước hay chấp nhận rủi ro.
 
 ## 2. Phương pháp
 
@@ -24,7 +24,7 @@
 |---|---|---|
 | Phụ thuộc BE | `mvnw dependency:list -DincludeScope=test` (209 thư viện, đủ transitive) → tra từng `groupId:artifactId:version` trên OSV.dev (`/v1/querybatch`) | Chỉ gửi tọa độ thư viện công khai. |
 | Phụ thuộc FE | `npm audit --package-lock-only` trên `package.json` + `package-lock.json` của FE `develop` (206 gói) | Chạy thêm `--omit=dev` để tách gói production. |
-| Base image Docker | **Chưa chạy** — xem `SEC3-08`. | |
+| Base image Docker | Trivy `0.77.0` (`aquasec/trivy@sha256:6c905f47…54a36`), `image --image-src remote --scanners vuln --severity HIGH,CRITICAL` cho 4 image chạy thật | Trivy tự tải image từ registry; **không** mount Docker socket. Kết quả đúng với digest tại thời điểm quét (cột bằng chứng `SEC3-08`, `SEC3-09`). |
 | Mã nguồn & cấu hình | Đọc trực tiếp `SecurityConfiguration`, `auth/`, `evidence/`, `importer/`, truy vấn động (`StringBuilder`/`append`), log statement, `application.yml`, `compose.staging.yaml`, `Caddyfile`, FE `vite.config.ts`, `nginx.conf`, `AuthContext.tsx` | Rà theo OWASP Top 10 (2021), §4. |
 | Kiểm thử tự động | `mvnw clean verify -Pintegration` trên DB PostgreSQL 17 trống; FE `lint`/`typecheck`/`test`/`build` trên worktree sạch của `develop` | Kết quả §5. |
 
@@ -39,7 +39,8 @@
 | **SEC3-05** | Low | `nginx.conf` (FE) khai báo `add_header` trong `location /assets/` và `location = /index.html`; theo quy tắc kế thừa của nginx, các header bảo mật ở cấp `server` (`X-Frame-Options`, `nosniff`, `Referrer-Policy`) **không** được gửi cho các response này. Trên staging đã được Caddy bù ở tầng ngoài nên ảnh hưởng thấp. | FE `deploy/nginx.conf` dòng 11–29. | Lặp lại các `add_header` bảo mật trong từng `location` có `add_header`, hoặc dùng `include` chung. | A0 (FE scaffold) |
 | **SEC3-06** | Low | Hai lỗ hổng phụ thuộc **chỉ ở scope `test`**, đi vào qua `org.seleniumhq.selenium:selenium-java:4.43.0`: `com.google.guava:guava:33.5.0-jre` ([GHSA-xxph-c9ww-hj94](https://osv.dev/vulnerability/GHSA-xxph-c9ww-hj94), High) và `io.opentelemetry:opentelemetry-api:1.62.0` ([GHSA-ccrj-gw8r-854m](https://osv.dev/vulnerability/GHSA-ccrj-gw8r-854m), Moderate, sửa ở `1.67.0`). Không có trong jar chạy thật. | `dependency:tree -Dincludes=...` | Nâng `selenium-java` hoặc ép phiên bản đã sửa trong `dependencyManagement` (chạy lại `-Pselenium-test`). | A2 (`e2e`) |
 | **SEC3-07** | Info | Job `docker-build` của Backend CI trên `develop @ 4d5cb76` **thất bại** do Maven Central trả `429 Too Many Requests` khi tải parent POM (job `verify` vẫn đạt). Không phải lỗi bảo mật nhưng làm cổng phát hành không xanh. | GitHub Actions run `49965126428`. | Bật cache Maven cho bước build image (BuildKit cache mount hoặc cache từ job `verify`), sau đó chạy lại. | A0 (`.github/`, `Dockerfile`) |
-| **SEC3-08** | Info (chưa kiểm) | Chưa quét lỗ hổng base image `eclipse-temurin:21-jre-alpine`, `nginx:1.27-alpine`, `postgres:17-alpine`, `caddy:2-alpine`. Lần thử quét bằng Trivy cục bộ bị chặn do phải mount Docker socket. Các image đang dùng tag trôi (không ghim digest). | — | Thêm bước quét image (vd. Trivy) vào CI sau khi build, hoặc chạy thủ công với quyền phù hợp; ghim digest cho image production. | A0 (`.github/`) |
+| **SEC3-08** | **High** | Image runtime FE `nginx:1.27-alpine` đã ngừng cập nhật: build `16/04/2025`, Alpine `3.21.3` **hết hỗ trợ (EOSL)**, có **3 Critical + 77 High**, tất cả đã có bản sửa ở gói mới hơn (vd. `libssl3`/`libcrypto3` `3.3.3-r0` → `3.3.7-r0` CVE-2026-31789; `brotli-libs` `1.1.0-r2` → `1.1.1-r0` CVE-2026-111497; còn có `curl`, `libexpat`, `libpng`, `c-ares`, `busybox`). Container này phục vụ toàn bộ giao diện sau Caddy. | Trivy, digest `sha256:65645c7bb6a0…`. | Chuyển sang dòng nginx còn được cập nhật (vd. `nginx:stable-alpine`, hoặc tag cụ thể mới nhất của dòng stable) rồi build lại và chạy gate FE; ghim digest. | A0 (FE `Dockerfile`) |
+| **SEC3-09** | Medium | Ba image còn lại có lỗ hổng High đều đã có bản sửa, không có Critical ở tầng OS: `eclipse-temurin:21-jre-alpine` (BE runtime, `16` High: `openssl`/`libssl3`/`libcrypto3`, `busybox`, `sqlite-libs`); `caddy:2-alpine` (`10` High gói OS + `11` High trong binary `caddy`: Go `stdlib`, `golang.org/x/net`, `go-jose/v3`, `klauspost/compress`); `postgres:17-alpine` (`1` Critical + `30` High, **chỉ** trong binary `gosu` — Go `stdlib` `1.24.6` — dùng một lần lúc khởi động để hạ quyền, PostgreSQL không bị ảnh hưởng). Các image dùng tag trôi nên mỗi lần pull có thể khác. | Trivy: temurin `sha256:5d7689f47d67…` (`20/11/2026`), caddy `sha256:003a97808e78…` (`05/11/2026`), postgres `sha256:af0fdbc877fc…` (`16/12/2026`). | Build lại image BE với base mới nhất hoặc thêm `apk upgrade --no-cache` ở stage runtime; theo dõi bản `caddy` mới; ghim digest và thêm bước quét image trong CI (Trivy) sau mỗi lần build. | A0 (`Dockerfile`, `deploy/`, `.github/`) |
 
 ## 4. Rà soát theo OWASP Top 10 (2021)
 
@@ -50,9 +51,9 @@
 | **A03 Injection** | Truy vấn dùng tham số `?`/`:name`; mệnh đề `ORDER BY` động chỉ nhận cột trong danh sách trắng (`HistoryService.buildOrderBy`); các `where`/`sql.append` chỉ nối hằng chuỗi. Import XLSX giới hạn kích thước entry giải nén (`ZipSecureFile`). FE không dùng `dangerouslySetInnerHTML`. | Grep `append(` không phải literal: chỉ `HistoryService:292` (danh sách trắng), `RegistrationAllocationStore:428` (hằng chuỗi); `StudentFileParser` dòng 46, 168. | Đạt |
 | **A04 Insecure Design** | Giới hạn lần thử điểm danh, `Idempotency-Key`, khóa advisory theo (sự kiện, SV), quota do BE quyết định (`R9`); retention chỉ xóa online sau khi đọc lại bản lưu trữ. | `AttendanceIT`, `RegistrationConcurrencyIT`, `EvidenceRetentionIT` 12/12. | Đạt, trừ `SEC3-04` |
 | **A05 Security Misconfiguration** | Actuator chỉ mở `health`, `show-details: never`; Swagger/OpenAPI tắt mặc định (staging `SPRINGDOC_API_DOCS_ENABLED=false`); khi bật thì `/v3/api-docs`, `/swagger-ui/**` là `permitAll` (công khai) nên chỉ bật ở môi trường dev; `server.error.include-message/stacktrace: never`; CORS cấm `*` khi `allowCredentials`; header `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, CSP cho `/api/*`; staging chạy profile `prod`, `SEED_DEMO_DATA=false`, PostgreSQL không mở cổng ra ngoài. | `application.yml`; `SecurityConfiguration` dòng 84–96, 110–115, 386–399; `SecurityHeadersIT` 6/6; `compose.staging.yaml`. | Đạt một phần — `SEC3-03`, `SEC3-05` |
-| **A06 Vulnerable & Outdated Components** | BE runtime: `0` lỗ hổng/145 thư viện `compile`+`runtime`. BE test: 2 (`SEC3-06`). FE production: `0`; FE dev: 1 critical (`SEC3-01`). Base image: chưa quét (`SEC3-08`). | §2. | **Chưa đạt** — `SEC3-01` |
+| **A06 Vulnerable & Outdated Components** | BE runtime: `0` lỗ hổng/145 thư viện `compile`+`runtime`. BE test: 2 (`SEC3-06`). FE production: `0`; FE dev: 1 critical (`SEC3-01`). Base image: `nginx:1.27-alpine` EOSL 3 Critical/77 High (`SEC3-08`); 3 image khác chỉ High có bản sửa (`SEC3-09`). | §2. | **Chưa đạt** — `SEC3-01`, `SEC3-08` |
 | **A07 Identification & Authentication Failures** | Khóa tài khoản sau `5` lần sai/`15` phút; BCrypt chạy cả khi tài khoản không tồn tại để chống dò theo thời gian; tối đa `5` phiên; refresh token xoay vòng + double-submit CSRF (`X-XSRF-TOKEN`); access token kiểm phiên còn hiệu lực mỗi request; Google ID token kiểm `iss`, `aud`, `exp`, `email_verified`, domain cho phép. | `AuthService` dòng 35–38, 141; `AuthController` dòng 57; `NimbusGoogleIdTokenVerifier` dòng 77–93; `AuthIT` 12/12, `GoogleAuthIT` 6/6, `GoogleAuthServiceTest` 7/7. | Đạt, trừ `SEC3-04` |
-| **A08 Software & Data Integrity Failures** | Upload minh chứng kiểm magic bytes JPEG/PNG, `< 5 MB`, cạnh `<= 10.000 px`, `<= 25 triệu` pixel trước khi giải mã; tệp lưu ngoài web root, phục vụ qua BE. Base image dùng tag trôi. | `EvidenceFileValidator` dòng 28–56; `EvidenceFileValidatorTest`. | Đạt một phần — `SEC3-08` |
+| **A08 Software & Data Integrity Failures** | Upload minh chứng kiểm magic bytes JPEG/PNG, `< 5 MB`, cạnh `<= 10.000 px`, `<= 25 triệu` pixel trước khi giải mã; tệp lưu ngoài web root, phục vụ qua BE. Base image dùng tag trôi, không ghim digest. | `EvidenceFileValidator` dòng 28–56; `EvidenceFileValidatorTest`. | Đạt một phần — `SEC3-09` |
 | **A09 Security Logging & Monitoring Failures** | `audit_logs` append-only (trigger `V1`), ghi đăng nhập, quyết định duyệt, khiếu nại, tra cứu audit, retention; Admin tra cứu được (`QE-207`). `0` log statement chứa `password`/`token`/`secret`/`storageKey`. Chưa có cảnh báo tự động khi có nhiều lần khóa tài khoản. | Grep `log.(info|warn|error|debug)` với các biến nhạy cảm: `0` kết quả; `AuditLogSearchIT`. | Đạt (cảnh báo tự động: khuyến nghị) |
 | **A10 Server-Side Request Forgery** | Gọi ra ngoài duy nhất là tải JWK của Google từ URI cấu hình (`GOOGLE_JWK_SET_URI`), không nhận URL từ người dùng. | `NimbusGoogleIdTokenVerifier`, `SecurityConfiguration`. | Đạt |
 
@@ -75,13 +76,13 @@
 | 11 | Offline sync 24h (`NFR-QUAL-009` #8) | Theo `QE-33`/`QE-76..78` | ⏳ A3 |
 | 12 | Retention & backup (`NFR-QUAL-009` #10) | `EvidenceRetentionIT` 12/12; script backup/restore chạy thật cục bộ ([runbook](../ops/backup-restore-runbook.md) §7); diễn tập RPO/RTO staging chưa làm | ⏳ `QE-206` (chờ VPS) |
 | 13 | Quét phụ thuộc | BE runtime `0`; FE production `0`; FE dev `1` critical (`SEC3-01`); BE test `2` (`SEC3-06`) | ❌ Chờ `SEC3-01` |
-| 14 | Quét base image | Chưa chạy (`SEC3-08`) | ⏳ A0 |
+| 14 | Quét base image (Trivy, HIGH/CRITICAL) | `nginx:1.27-alpine`: 3 Critical / 77 High, EOSL; `eclipse-temurin:21-jre-alpine`: 16 High; `caddy:2-alpine`: 21 High; `postgres:17-alpine`: 1 Critical / 30 High (chỉ `gosu`) | ❌ Chờ `SEC3-08`, `SEC3-09` |
 | 15 | Kiểm tra thủ công staging ([`sprint2-role-negative-checklist.md`](sprint2-role-negative-checklist.md) §5: HTTPS/HSTS, cookie `Secure`, CORS, proxy header) | Chưa có môi trường staging | ⏳ Chờ VPS |
 | 16 | Lỗi mở mức Blocker/Critical | `0` trong mã chạy thật; `SEC3-01` là High trên máy dev | ⚠️ Xem §1 |
 
 ## 6. Việc tiếp theo
 
-1. A0 xử lý `SEC3-01`, `SEC3-02`, `SEC3-07`; PO/Tech Lead quyết định `SEC3-03`, `SEC3-04` (sửa trước release hay ghi nhận rủi ro chấp nhận).
+1. A0 xử lý `SEC3-01`, `SEC3-02`, `SEC3-07`, `SEC3-08`, `SEC3-09`; PO/Tech Lead quyết định `SEC3-03`, `SEC3-04` (sửa trước release hay ghi nhận rủi ro chấp nhận).
 2. A2 chạy cổng 6–10 và `SEC3-06`; ghi kết quả vào báo cáo thực thi kiểm thử Sprint 3.
-3. Khi có staging: chạy cổng 14–15 và diễn tập `QE-206`, cập nhật lại bảng §5.
+3. Sau khi đổi image: quét lại cổng 14. Khi có staging: chạy cổng 15 và diễn tập `QE-206`, cập nhật lại bảng §5.
 4. Sau khi các mục trên đóng, cập nhật trạng thái cuối trong `QE-210` (`traceability-matrix.md`).
