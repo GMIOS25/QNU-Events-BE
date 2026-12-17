@@ -150,6 +150,7 @@ class RoleMatrixTest {
             Endpoint.roles(POST, "/api/v1/events/{id}/attendance/gps", STUDENT),
             Endpoint.roles(POST, "/api/v1/events/{id}/attendance/evidence", STUDENT),
             Endpoint.roles(POST, "/api/v1/events/{id}/attendance/proxy", STUDENT),
+            Endpoint.roles(POST, "/api/v1/events/{id}/attendance/offline-sync", STUDENT),
             Endpoint.roles(GET, "/api/v1/events/{id}/attendance/me", STUDENT),
             Endpoint.roles(GET, "/api/v1/me/history", STUDENT),
             // evidence

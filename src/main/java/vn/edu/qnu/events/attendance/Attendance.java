@@ -48,6 +48,9 @@ public class Attendance {
     @Column(name = "suspicious_reason", length = 200)
     private String suspiciousReason;
 
+    @Column(name = "is_offline_late_sync", nullable = false)
+    private boolean offlineLateSync = false;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -75,6 +78,7 @@ public class Attendance {
     public Double getCheckinDistanceMeters() { return checkinDistanceMeters; }
     public boolean isSuspiciousFlag() { return suspiciousFlag; }
     public String getSuspiciousReason() { return suspiciousReason; }
+    public boolean isOfflineLateSync() { return offlineLateSync; }
     public Instant getCreatedAt() { return createdAt; }
 
     public void setId(UUID id) { this.id = id; }
@@ -89,5 +93,6 @@ public class Attendance {
     public void setCheckinDistanceMeters(Double checkinDistanceMeters) { this.checkinDistanceMeters = checkinDistanceMeters; }
     public void setSuspiciousFlag(boolean suspiciousFlag) { this.suspiciousFlag = suspiciousFlag; }
     public void setSuspiciousReason(String suspiciousReason) { this.suspiciousReason = suspiciousReason; }
+    public void setOfflineLateSync(boolean offlineLateSync) { this.offlineLateSync = offlineLateSync; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }
