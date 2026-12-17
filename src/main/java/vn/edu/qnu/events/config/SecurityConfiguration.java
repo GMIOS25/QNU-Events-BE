@@ -126,6 +126,10 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/calendar")
                             .hasAnyRole("STUDENT", "CVHT", "EVENT_OWNER");
 
+                    // Event participants roster for the event owner (UC008/UC021 / QE-75; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/participants")
+                            .hasRole("EVENT_OWNER");
+
                     // Event listing & viewing: STUDENT, CLASS_REPRESENTATIVE, CVHT or EVENT_OWNER
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events", "/api/v1/events/{id}")
                             .hasAnyRole("STUDENT", "CLASS_REPRESENTATIVE", "CVHT", "EVENT_OWNER");
