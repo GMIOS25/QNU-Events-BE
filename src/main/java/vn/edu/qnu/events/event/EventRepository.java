@@ -75,6 +75,9 @@ public interface EventRepository extends JpaRepository<Event, UUID> {
     """)
     Optional<Event> findPublishedByIdAndClass(@Param("id") UUID id, @Param("classId") UUID classId);
 
+    // Không nạp entity: kiểm tra quyền chỉ cần hai khoá, không cần các cột TEXT của sự kiện.
+    boolean existsByIdAndOwnerId(UUID id, UUID ownerId);
+
     // Lịch sự kiện (QE-105): lấy đúng các cột của CalendarEventItem bằng constructor projection, không nạp entity
     // Event để không phát thêm truy vấn event_audience cho từng sự kiện và không đọc cột TEXT (A-QE105-04).
     String CALENDAR_ROW = "new vn.edu.qnu.events.event.CalendarEventRow("
