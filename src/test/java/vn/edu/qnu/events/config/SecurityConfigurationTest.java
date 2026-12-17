@@ -50,6 +50,11 @@ class SecurityConfigurationTest {
             return "calendar-ok";
         }
 
+        @GetMapping("/api/v1/events/{id}/participants")
+        public String getEventParticipants() {
+            return "participants-ok";
+        }
+
         @PostMapping("/api/v1/events")
         public String postEvents() {
             return "created";
@@ -784,6 +789,49 @@ class SecurityConfigurationTest {
 
     private void assertEventCalendarForbidden() throws Exception {
         mockMvc.perform(get("/api/v1/events/calendar"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void eventParticipantsEndpointRejectAnonymousWith401() throws Exception {
+        mockMvc.perform(get("/api/v1/events/" + EVENT_ID + "/participants"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void eventParticipantsEndpointAllowEventOwnerRole() throws Exception {
+        mockMvc.perform(get("/api/v1/events/" + EVENT_ID + "/participants")).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void eventParticipantsEndpointRejectStudentWith403() throws Exception {
+        assertEventParticipantsForbidden();
+    }
+
+    @Test
+    @WithMockUser(roles = "CLASS_REPRESENTATIVE")
+    void eventParticipantsEndpointRejectClassRepresentativeWith403() throws Exception {
+        assertEventParticipantsForbidden();
+    }
+
+    @Test
+    @WithMockUser(roles = "CVHT")
+    void eventParticipantsEndpointRejectCvhtWith403() throws Exception {
+        assertEventParticipantsForbidden();
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    void eventParticipantsEndpointRejectSystemAdminWith403() throws Exception {
+        assertEventParticipantsForbidden();
+    }
+
+    private void assertEventParticipantsForbidden() throws Exception {
+        mockMvc.perform(get("/api/v1/events/" + EVENT_ID + "/participants"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
