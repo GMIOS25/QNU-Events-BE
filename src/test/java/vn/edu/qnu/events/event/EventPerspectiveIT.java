@@ -122,16 +122,20 @@ class EventPerspectiveIT {
     @Test
     @DisplayName("QE-102: người hai vai trò gọi as=STUDENT thì nhận sự kiện đã công bố cho lớp mình, kèm trạng thái đăng ký")
     void dualRoleUserGetsStudentListWithAsStudent() throws Exception {
-        Event ownDraft = event(dualRoleId, "QE-102 nháp bị ẩn khỏi góc nhìn sinh viên", EventStatus.DRAFT);
-        Event ownPublished = event(dualRoleId, "QE-102 của mình trong danh sách sinh viên", EventStatus.PUBLISHED);
-        Event otherPublished = event(ownerId, "QE-102 của người khác trong danh sách sinh viên", EventStatus.PUBLISHED);
+        // Danh sách sinh viên phân trang 20 dòng và không có thứ tự nghiệp vụ: lọc theo một tiền tố duy nhất để
+        // sự kiện của test không bị đẩy khỏi trang đầu bởi sự kiện do lớp IT khác để lại.
+        String marker = "QE102S" + System.nanoTime();
+        Event ownDraft = event(dualRoleId, marker + " nháp bị ẩn khỏi góc nhìn sinh viên", EventStatus.DRAFT);
+        Event ownPublished = event(dualRoleId, marker + " của mình trong danh sách sinh viên", EventStatus.PUBLISHED);
+        Event otherPublished = event(ownerId, marker + " của người khác trong danh sách sinh viên", EventStatus.PUBLISHED);
         register(otherPublished.getId(), dualRoleId, RegistrationStatus.REGISTERED);
 
-        List<String> ids = listIds("STUDENT", dualRoleToken);
+        List<Map<String, Object>> items = listItems("STUDENT", marker, dualRoleToken);
+        List<String> ids = items.stream().map(item -> String.valueOf(item.get("id"))).toList();
 
         assertThat(ids).contains(ownPublished.getId().toString(), otherPublished.getId().toString())
                 .doesNotContain(ownDraft.getId().toString());
-        List<Map<String, Object>> othersEvent = listItems("STUDENT", dualRoleToken).stream()
+        List<Map<String, Object>> othersEvent = items.stream()
                 .filter(item -> otherPublished.getId().toString().equals(item.get("id")))
                 .toList();
 
@@ -317,11 +321,18 @@ class EventPerspectiveIT {
         return listItems(perspective, token).stream().map(item -> String.valueOf(item.get("id"))).toList();
     }
 
-    @SuppressWarnings("unchecked")
     private List<Map<String, Object>> listItems(String perspective, String token) throws Exception {
+        return listItems(perspective, null, token);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> listItems(String perspective, String keyword, String token) throws Exception {
         var request = get("/api/v1/events").header("Authorization", "Bearer " + token);
         if (perspective != null) {
             request = request.param("as", perspective);
+        }
+        if (keyword != null) {
+            request = request.param("q", keyword);
         }
         String body = mockMvc.perform(request)
                 .andExpect(status().isOk())
