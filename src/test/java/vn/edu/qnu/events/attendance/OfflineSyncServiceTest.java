@@ -648,4 +648,208 @@ class OfflineSyncServiceTest {
         assertThat(pendingAtt.getStatus()).isEqualTo("REJECTED");
         assertThat(pendingEv.getRejectionReason()).isEqualTo(AttendanceService.SUPERSEDED_BY_ACCEPTED);
     }
+
+    @Test
+    @DisplayName("8. OFFLINE_GPS parity IEEE 754 (.005) khớp FE + GPS_OUT_OF_RANGE + CAPTURED_OUTSIDE_ATTENDANCE_WINDOW")
+    void offlineGpsParityHalfUpBoundaryOutOfRangeAndOutsideWindow() {
+        // Test vector dùng chung FE–BE tại các mốc nhị phân biên .005 (review PR #116 / #51)
+        UUID sharedEventId = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        Instant sharedCapturedAt = Instant.parse("2026-12-10T09:00:00Z");
+        String expectedParitySha = "852c265bfe030575fb2da38ab031ee373bb7272c452786d68dcda5d17f645aaf";
+        assertThat(OfflineSyncService.computeGpsPayloadSha256(sharedEventId, 13.7589005, 109.2183005, 1.005, sharedCapturedAt))
+                .isEqualTo(expectedParitySha);
+        assertThat(OfflineSyncService.computeGpsPayloadSha256(sharedEventId, 13.7589, 109.2183, 1.0, sharedCapturedAt))
+                .isEqualTo(expectedParitySha);
+        assertThat(OfflineSyncService.computeGpsPayloadSha256(sharedEventId, -0.0000001, -0.0, 0.0, sharedCapturedAt))
+                .isEqualTo(OfflineSyncService.computeGpsPayloadSha256(sharedEventId, 0.0, 0.0, 0.0, sharedCapturedAt));
+
+        Event event = createPublishedEvent(AttendanceMethod.GPS);
+        stubEventAndRegistration(event, RegistrationStatus.REGISTERED);
+        currentTime.set(Instant.parse("2026-12-10T11:00:00Z"));
+
+        // 8a. GPS ngoài bán kính 50m -> GPS_OUT_OF_RANGE (counted = true)
+        double farLat = QNU_LAT + 0.002; // ~222m
+        String outOfRangeHash = OfflineSyncService.computeGpsPayloadSha256(eventId, farLat, QNU_LNG, 10.0, sharedCapturedAt);
+        OfflineSyncBatchResponse outOfRangeResp = offlineSyncService.syncBatch(
+                eventId,
+                "b-gps-oor",
+                new OfflineSyncBatchRequest(List.of(
+                        new OfflineSyncItemRequest("gps-oor", outOfRangeHash, "OFFLINE_GPS",
+                                sharedCapturedAt, null, farLat, QNU_LNG, 10.0)
+                )),
+                Map.of(),
+                "t-gps-oor"
+        );
+        assertThat(outOfRangeResp.results().getFirst().outcome()).isEqualTo("REJECTED");
+        assertThat(outOfRangeResp.results().getFirst().reasonCode()).isEqualTo("GPS_OUT_OF_RANGE");
+        assertThat(outOfRangeResp.results().getFirst().distanceMeters()).isGreaterThan(50.0);
+        assertThat(storedAttempts.get("gps-oor").isCounted()).isTrue();
+
+        // 8b. capturedAt nằm trước attendanceOpenAt -> CAPTURED_OUTSIDE_ATTENDANCE_WINDOW (counted = true)
+        Instant beforeOpen = Instant.parse("2026-12-10T07:59:59Z");
+        String outsideHash = OfflineSyncService.computeGpsPayloadSha256(eventId, QNU_LAT, QNU_LNG, 10.0, beforeOpen);
+        OfflineSyncBatchResponse outsideResp = offlineSyncService.syncBatch(
+                eventId,
+                "b-gps-outside",
+                new OfflineSyncBatchRequest(List.of(
+                        new OfflineSyncItemRequest("gps-outside", outsideHash, "OFFLINE_GPS",
+                                beforeOpen, null, QNU_LAT, QNU_LNG, 10.0)
+                )),
+                Map.of(),
+                "t-gps-outside"
+        );
+        assertThat(outsideResp.results().getFirst().outcome()).isEqualTo("REJECTED");
+        assertThat(outsideResp.results().getFirst().reasonCode()).isEqualTo("ATTENDANCE_NOT_OPEN");
+        assertThat(outsideResp.results().getFirst().detailReason()).isEqualTo("CAPTURED_OUTSIDE_ATTENDANCE_WINDOW");
+        assertThat(storedAttempts.get("gps-outside").isCounted()).isTrue();
+
+        // 8c. Tọa độ biên .005 gửi lên khớp hash FE -> ACCEPTED
+        String boundaryHash = OfflineSyncService.computeGpsPayloadSha256(eventId, 13.7589, 109.2183, 1.0, sharedCapturedAt);
+        OfflineSyncBatchResponse parityOk = offlineSyncService.syncBatch(
+                eventId,
+                "b-gps-parity",
+                new OfflineSyncBatchRequest(List.of(
+                        new OfflineSyncItemRequest("gps-parity", boundaryHash, "OFFLINE_GPS",
+                                sharedCapturedAt, null, 13.7589005, 109.2183005, 1.005)
+                )),
+                Map.of(),
+                "t-gps-parity"
+        );
+        assertThat(parityOk.results().getFirst().outcome()).isEqualTo("ACCEPTED");
+    }
+
+    @Test
+    @DisplayName("9. EVIDENCE offline: INVALID_EVIDENCE_FILE (counted=false), dọn tệp mồ côi khi lỗi DB và quá evidenceDeadline -> 422")
+    void offlineEvidenceInvalidFileOrphanCleanupAndExpiredDeadline() throws Exception {
+        Event event = createPublishedEvent(AttendanceMethod.EVIDENCE);
+        stubEventAndRegistration(event, RegistrationStatus.REGISTERED);
+        currentTime.set(Instant.parse("2026-12-10T11:00:00Z"));
+
+        // 9a. Tệp giả PDF -> INVALID_EVIDENCE_FILE (counted=false), không ghi file nào xuống storage
+        byte[] fakePdf = "%PDF-1.7 fake".getBytes();
+        String fakeHash = OfflineSyncService.computeEvidencePayloadSha256(fakePdf);
+        OfflineSyncBatchResponse invalidResp = offlineSyncService.syncBatch(
+                eventId,
+                "b-ev-invalid",
+                new OfflineSyncBatchRequest(List.of(
+                        new OfflineSyncItemRequest("ev-pdf", fakeHash, "EVIDENCE",
+                                Instant.parse("2026-12-10T09:00:00Z"), null, null, null, null, "file_ev-pdf")
+                )),
+                Map.of("file_ev-pdf", fakePdf),
+                "t-ev-invalid"
+        );
+        assertThat(invalidResp.results().getFirst().reasonCode()).isEqualTo("INVALID_EVIDENCE_FILE");
+        assertThat(invalidResp.results().getFirst().httpStatus()).isEqualTo(422);
+        assertThat(storedAttempts.get("ev-pdf").isCounted()).isFalse();
+        assertThat(storedFiles).isEmpty();
+
+        // 9b. Quá evidenceDeadline (+24h + 1s) -> 422 OFFLINE_SYNC_WINDOW_EXPIRED (counted=false)
+        byte[] validPng = EvidenceFileValidatorTest.createValidImage("png", 32, 32);
+        String validHash = OfflineSyncService.computeEvidencePayloadSha256(validPng);
+        currentTime.set(Instant.parse("2026-12-11T10:00:01Z"));
+        OfflineSyncBatchResponse expiredEv = offlineSyncService.syncBatch(
+                eventId,
+                "b-ev-exp",
+                new OfflineSyncBatchRequest(List.of(
+                        new OfflineSyncItemRequest("ev-exp", validHash, "EVIDENCE",
+                                Instant.parse("2026-12-10T09:00:00Z"), null, null, null, null, "file_ev-exp")
+                )),
+                Map.of("file_ev-exp", validPng),
+                "t-ev-exp"
+        );
+        assertThat(expiredEv.results().getFirst().reasonCode()).isEqualTo("OFFLINE_SYNC_WINDOW_EXPIRED");
+        assertThat(expiredEv.results().getFirst().httpStatus()).isEqualTo(422);
+        assertThat(storedAttempts.get("ev-exp").isCounted()).isFalse();
+        assertThat(storedFiles).isEmpty();
+
+        // 9c. Lỗi DB sau khi đã pre-write tệp xuống EvidenceStoragePort -> tự động dọn sạch tệp mồ côi
+        currentTime.set(Instant.parse("2026-12-10T11:30:00Z"));
+        when(evidenceRepository.saveAndFlush(any(AttendanceEvidence.class)))
+                .thenThrow(new RuntimeException("Simulated DB write failure"));
+        assertThatThrownBy(() -> offlineSyncService.syncBatch(
+                eventId,
+                "b-ev-orphan",
+                new OfflineSyncBatchRequest(List.of(
+                        new OfflineSyncItemRequest("ev-orphan", validHash, "EVIDENCE",
+                                Instant.parse("2026-12-10T09:00:00Z"), null, null, null, null, "file_ev-orphan")
+                )),
+                Map.of("file_ev-orphan", validPng),
+                "t-ev-orphan"
+        )).isInstanceOf(RuntimeException.class);
+        verify(evidenceStoragePort).delete(anyString());
+        assertThat(storedFiles).isEmpty();
+    }
+
+    @Test
+    @DisplayName("10. Batch > 20 mục trả 400; SV bị NoShowRestrictionJob chuyển NO_SHOW sau hạn nhận 422 OFFLINE_SYNC_WINDOW_EXPIRED; replayOrMismatch trả đúng attendanceStatus hiện tại")
+    void batchOverLimitNoShowDeadlinePrecedenceAndReplayMismatchStatus() {
+        Event event = createPublishedEvent(AttendanceMethod.DYNAMIC_QR);
+        stubEventAndRegistration(event, RegistrationStatus.REGISTERED);
+        currentTime.set(Instant.parse("2026-12-10T09:30:00Z"));
+
+        String token = qrTokenService.issue(eventId, Instant.parse("2026-12-10T09:10:00Z"), 10);
+        String hash = OfflineSyncService.computeQrPayloadSha256(eventId, token);
+
+        // 10a. Batch 21 mục (> 20) -> 400 VALIDATION_FAILED
+        List<OfflineSyncItemRequest> tooMany = new ArrayList<>();
+        for (int i = 0; i < 21; i++) {
+            tooMany.add(new OfflineSyncItemRequest("item-" + i, hash, "OFFLINE_QR",
+                    Instant.parse("2026-12-10T09:10:00Z"), token, null, null, null));
+        }
+        assertThatThrownBy(() -> offlineSyncService.syncBatch(
+                eventId, "b-over-20", new OfflineSyncBatchRequest(tooMany), Map.of(), "t-over-20"
+        )).isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.VALIDATION_FAILED);
+
+        // 10b. Khi SV đã ACCEPTED mà tái sử dụng clientAttemptId với payload khác -> attendanceStatus phản ánh ACCEPTED
+        OfflineSyncBatchResponse firstOk = offlineSyncService.syncBatch(
+                eventId,
+                "b-status-1",
+                new OfflineSyncBatchRequest(List.of(
+                        new OfflineSyncItemRequest("reuse-key", hash, "OFFLINE_QR",
+                                Instant.parse("2026-12-10T09:10:00Z"), token, null, null, null)
+                )),
+                Map.of(),
+                "t-status-1"
+        );
+        assertThat(firstOk.results().getFirst().outcome()).isEqualTo("ACCEPTED");
+
+        String otherToken = qrTokenService.issue(eventId, Instant.parse("2026-12-10T09:20:00Z"), 10);
+        OfflineSyncBatchResponse mismatchAfterAccept = offlineSyncService.syncBatch(
+                eventId,
+                "b-status-2",
+                new OfflineSyncBatchRequest(List.of(
+                        new OfflineSyncItemRequest("reuse-key", OfflineSyncService.computeQrPayloadSha256(eventId, otherToken),
+                                "OFFLINE_QR", Instant.parse("2026-12-10T09:20:00Z"), otherToken, null, null, null)
+                )),
+                Map.of(),
+                "t-status-2"
+        );
+        assertThat(mismatchAfterAccept.results().getFirst().detailReason()).isEqualTo("IDEMPOTENCY_PAYLOAD_MISMATCH");
+        assertThat(mismatchAfterAccept.results().getFirst().attendanceStatus()).isEqualTo("ACCEPTED");
+
+        // 10c. Sau khi NoShowRestrictionJob chuyển đăng ký sang NO_SHOW và quá cửa sổ 24h -> 422 OFFLINE_SYNC_WINDOW_EXPIRED
+        storedAttendances.clear();
+        storedAttempts.clear();
+        Registration noShowReg = new Registration(UUID.randomUUID(), eventId, studentId, RegistrationStatus.NO_SHOW, null, null);
+        when(registrationRepository.findActiveByEventAndStudent(eventId, studentId)).thenReturn(Optional.empty());
+        when(registrationRepository.findLatestByEventAndStudent(eventId, studentId)).thenReturn(Optional.of(noShowReg));
+        currentTime.set(Instant.parse("2026-12-11T10:00:05Z"));
+
+        OfflineSyncBatchResponse noShowLateResp = offlineSyncService.syncBatch(
+                eventId,
+                "b-noshow-late",
+                new OfflineSyncBatchRequest(List.of(
+                        new OfflineSyncItemRequest("noshow-late-1", hash, "OFFLINE_QR",
+                                Instant.parse("2026-12-10T09:10:00Z"), token, null, null, null)
+                )),
+                Map.of(),
+                "t-noshow-late"
+        );
+        assertThat(noShowLateResp.results().getFirst().outcome()).isEqualTo("REJECTED");
+        assertThat(noShowLateResp.results().getFirst().reasonCode()).isEqualTo("OFFLINE_SYNC_WINDOW_EXPIRED");
+        assertThat(noShowLateResp.results().getFirst().httpStatus()).isEqualTo(422);
+        assertThat(noShowLateResp.results().getFirst().syncDeadlineAt()).isEqualTo("2026-12-11T10:00:00Z");
+    }
 }

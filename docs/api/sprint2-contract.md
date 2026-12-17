@@ -203,7 +203,7 @@ interface EvidenceReviewItem {
 ### Chi tiết Hợp đồng `POST /api/v1/events/{id}/attendance/offline-sync` (`QE-33`, `A-QE33-01..06`)
 
 - **Content-Type:** `application/json` (cho `OFFLINE_QR` / `OFFLINE_GPS`) hoặc `multipart/form-data` (part `payload` = JSON `OfflineSyncBatchRequest`; các tệp ảnh `EVIDENCE` gắn part theo `item.fileRef` hoặc mặc định `file_<clientAttemptId>`).
-- **Header bắt buộc:** `Idempotency-Key` (`1..100` ký tự). Giới hạn batch `1..20` mục, cấm trùng `clientAttemptId` trong cùng request (`400 VALIDATION_FAILED`).
+- **Header bắt buộc:** `Idempotency-Key` (`1..100` ký tự, kiểm tra ở cấp request). Cơ chế chống trùng lặp (idempotency & replay) chạy **theo từng mục bằng `items[*].clientAttemptId`** trên `attendance_attempts(event_id, student_id, idempotency_key)` để hỗ trợ retry toàn phần hoặc một phần batch an toàn (`A-QE33-06`). Giới hạn batch `1..20` mục, cấm trùng `clientAttemptId` trong cùng request (`400 VALIDATION_FAILED`).
 - **Tài liệu thiết kế đầy đủ:** [`docs/architecture/offline-sync-specification.md`](../architecture/offline-sync-specification.md).
 
 ```typescript

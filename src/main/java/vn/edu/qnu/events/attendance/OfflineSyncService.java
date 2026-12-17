@@ -29,6 +29,8 @@ import vn.edu.qnu.events.evidence.EvidenceStoragePort;
 import vn.edu.qnu.events.registration.RegistrationRepository;
 import vn.edu.qnu.events.registration.RegistrationStatus;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -203,7 +205,9 @@ public class OfflineSyncService {
         Optional<AttendanceAttempt> fastCached = attemptRepository
                 .findByEventIdAndStudentIdAndIdempotencyKey(eventId, studentId, clientAttemptId);
         if (fastCached.isPresent()) {
-            return replayOrMismatch(fastCached.get(), clientAttemptId, method, attemptPayloadHash);
+            return replayOrMismatch(
+                    fastCached.get(), eventId, studentId, clientAttemptId, method, attemptPayloadHash
+            );
         }
 
         EvidenceFileValidator.ValidationResult fileValidation = null;
@@ -243,7 +247,9 @@ public class OfflineSyncService {
                         .findByEventIdAndStudentIdAndIdempotencyKey(eventId, studentId, clientAttemptId);
                 if (cached.isPresent()) {
                     shouldCleanupWrittenFile.set(true);
-                    return ItemExecution.of(replayOrMismatch(cached.get(), clientAttemptId, method, attemptPayloadHash));
+                    return ItemExecution.of(replayOrMismatch(
+                            cached.get(), eventId, studentId, clientAttemptId, method, attemptPayloadHash
+                    ));
                 }
 
                 Event event = eventRepository.findById(eventId)
@@ -333,12 +339,20 @@ public class OfflineSyncService {
             );
         }
 
-        // 3. Quyền đăng ký chính thức (REGISTERED)
+        // 3. Quyền đăng ký chính thức (REGISTERED); nếu đã bị NoShowRestrictionJob chuyển sang NO_SHOW sau hạn đồng bộ
+        // thì ưu tiên trả 422 OFFLINE_SYNC_WINDOW_EXPIRED để lý do rõ ràng hơn thay vì 403 NOT_REGISTERED.
+        Instant syncDeadline = resolveSyncDeadline(event, ctx.method());
         boolean hasRegistration = registrationRepository.findActiveByEventAndStudent(ctx.eventId(), ctx.studentId())
                 .map(registration -> registration.getStatus() == RegistrationStatus.REGISTERED)
                 .orElse(false);
         if (!hasRegistration) {
             shouldCleanupWrittenFile.set(true);
+            boolean wasMarkedNoShow = registrationRepository.findLatestByEventAndStudent(ctx.eventId(), ctx.studentId())
+                    .map(registration -> registration.getStatus() == RegistrationStatus.NO_SHOW)
+                    .orElse(false);
+            if (wasMarkedNoShow && ctx.serverNow().isAfter(syncDeadline)) {
+                return rejectSyncWindowExpired(ctx, syncDeadline, baseAuditDetails);
+            }
             return rejectItem(ctx, ErrorCode.NOT_REGISTERED, false, "DENIED", baseAuditDetails, Map.of(), null, "NOT_CHECKED_IN");
         }
 
@@ -440,25 +454,9 @@ public class OfflineSyncService {
             );
         }
 
-        Instant syncDeadline = ctx.method() == OfflineSyncMethod.EVIDENCE
-                ? AttendanceService.resolveEvidenceDeadline(event)
-                : event.getAttendanceCloseAt().plus(offlineSyncMaxWindowHours, ChronoUnit.HOURS);
         if (ctx.serverNow().isAfter(syncDeadline)) {
             shouldCleanupWrittenFile.set(true);
-            boolean counted = ctx.method().isAutomaticMethod();
-            String expiredMessage = ctx.method() == OfflineSyncMethod.EVIDENCE
-                    ? "Đã quá thời hạn đồng bộ ảnh minh chứng ngoại tuyến cho sự kiện này."
-                    : ErrorCode.OFFLINE_SYNC_WINDOW_EXPIRED.getDefaultMessage();
-            return rejectItem(
-                    ctx,
-                    ErrorCode.OFFLINE_SYNC_WINDOW_EXPIRED,
-                    counted,
-                    "REJECTED",
-                    baseAuditDetails,
-                    Map.of("syncDeadlineAt", syncDeadline.toString()),
-                    expiredMessage,
-                    resolveCurrentAttendanceStatus(ctx.eventId(), ctx.studentId())
-            );
+            return rejectSyncWindowExpired(ctx, syncDeadline, baseAuditDetails);
         }
 
         // 8. Kiểm tra dữ liệu GPS cơ bản trước khi so hash (tránh NPE/NaN)
@@ -947,8 +945,37 @@ public class OfflineSyncService {
         return ItemExecution.of(result, audit);
     }
 
+    private Instant resolveSyncDeadline(Event event, OfflineSyncMethod method) {
+        return method == OfflineSyncMethod.EVIDENCE
+                ? AttendanceService.resolveEvidenceDeadline(event)
+                : event.getAttendanceCloseAt().plus(offlineSyncMaxWindowHours, ChronoUnit.HOURS);
+    }
+
+    private ItemExecution rejectSyncWindowExpired(
+            ItemContext ctx,
+            Instant syncDeadline,
+            Map<String, Object> baseAuditDetails
+    ) {
+        boolean counted = ctx.method().isAutomaticMethod();
+        String expiredMessage = ctx.method() == OfflineSyncMethod.EVIDENCE
+                ? "Đã quá thời hạn đồng bộ ảnh minh chứng ngoại tuyến cho sự kiện này."
+                : ErrorCode.OFFLINE_SYNC_WINDOW_EXPIRED.getDefaultMessage();
+        return rejectItem(
+                ctx,
+                ErrorCode.OFFLINE_SYNC_WINDOW_EXPIRED,
+                counted,
+                "REJECTED",
+                baseAuditDetails,
+                Map.of("syncDeadlineAt", syncDeadline.toString()),
+                expiredMessage,
+                resolveCurrentAttendanceStatus(ctx.eventId(), ctx.studentId())
+        );
+    }
+
     private OfflineSyncItemResult replayOrMismatch(
             AttendanceAttempt attempt,
+            UUID eventId,
+            UUID studentId,
             String clientAttemptId,
             OfflineSyncMethod expectedMethod,
             String expectedPayloadHash
@@ -957,7 +984,7 @@ public class OfflineSyncService {
             return new OfflineSyncItemResult(
                     clientAttemptId,
                     "REJECTED",
-                    "NOT_CHECKED_IN",
+                    resolveCurrentAttendanceStatus(eventId, studentId),
                     ErrorCode.VALIDATION_FAILED.name(),
                     REASON_IDEMPOTENCY_PAYLOAD_MISMATCH,
                     "clientAttemptId đã được sử dụng cho phương thức điểm danh khác.",
@@ -983,7 +1010,7 @@ public class OfflineSyncService {
             return new OfflineSyncItemResult(
                     clientAttemptId,
                     "REJECTED",
-                    "NOT_CHECKED_IN",
+                    resolveCurrentAttendanceStatus(eventId, studentId),
                     ErrorCode.VALIDATION_FAILED.name(),
                     REASON_IDEMPOTENCY_PAYLOAD_MISMATCH,
                     "clientAttemptId đã được sử dụng với dữ liệu điểm danh khác.",
@@ -1236,7 +1263,11 @@ public class OfflineSyncService {
 
     private static String formatFixed(double value, int decimals) {
         double normalized = value == 0.0 ? 0.0 : value;
-        return String.format(Locale.ROOT, "%." + decimals + "f", normalized);
+        BigDecimal scaled = new BigDecimal(normalized).setScale(decimals, RoundingMode.HALF_UP);
+        if (scaled.signum() == 0) {
+            scaled = BigDecimal.ZERO.setScale(decimals, RoundingMode.UNNECESSARY);
+        }
+        return scaled.toPlainString();
     }
 
     private static boolean constantTimeEqualsAscii(String a, String b) {
