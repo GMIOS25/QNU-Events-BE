@@ -114,6 +114,7 @@ class NoShowRestrictionIT {
 
     @BeforeEach
     void setUp() {
+        RegistrationItCleanup.isolatePreExistingEvents(jdbcTemplate);
         owner1Token = authService.login(new LoginRequest("owner01", "Demo@12345")).accessToken();
         owner2Token = authService.login(new LoginRequest("owner02", "Demo@12345")).accessToken();
         cvht1Token = authService.login(new LoginRequest("cvht01", "Demo@12345")).accessToken();

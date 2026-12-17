@@ -127,6 +127,7 @@ class NoShowIdempotencyAndRollbackIT {
 
     @BeforeEach
     void setUp() {
+        RegistrationItCleanup.isolatePreExistingEvents(jdbcTemplate);
         reset(outboxPublisher);
         owner1Token = authService.login(new LoginRequest("owner01", "Demo@12345")).accessToken();
         owner1Id = appUserRepository.findByLoginId("owner01").orElseThrow().getId();
