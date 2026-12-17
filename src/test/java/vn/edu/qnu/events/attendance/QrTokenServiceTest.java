@@ -256,5 +256,60 @@ class QrTokenServiceTest {
         assertThat(service.verify(token, eventId, Instant.ofEpochSecond(1013)).errorCode())
                 .isEqualTo(ErrorCode.QR_EXPIRED);
     }
+
+    @Test
+    @DisplayName("18. verifyForOfflineSync chấp nhận token ký trong khung điểm danh kể cả khi đồng bộ muộn trong 24h (QE-33)")
+    void verifyForOfflineSyncAcceptsTokenIssuedWithinAttendanceWindow() {
+        Instant openAt = Instant.parse("2026-12-10T08:00:00Z");
+        Instant closeAt = Instant.parse("2026-12-10T10:00:00Z");
+        Instant issuedAt = Instant.parse("2026-12-10T09:15:05Z");
+        String token = qrTokenService.issue(eventId, issuedAt, rotationSeconds);
+
+        // Đồng bộ ngay trong khung điểm danh
+        var inWindow = qrTokenService.verifyForOfflineSync(
+                token, eventId, openAt, closeAt, Instant.parse("2026-12-10T09:40:00Z"), rotationSeconds, graceSeconds
+        );
+        assertThat(inWindow.isValid()).isTrue();
+        assertThat(inWindow.epoch()).isEqualTo(issuedAt.getEpochSecond() / rotationSeconds);
+
+        // Đồng bộ muộn 10 giờ sau khi đóng điểm danh (trong cửa sổ 24h)
+        var lateSync = qrTokenService.verifyForOfflineSync(
+                token, eventId, openAt, closeAt, Instant.parse("2026-12-10T20:00:00Z"), rotationSeconds, graceSeconds
+        );
+        assertThat(lateSync.isValid()).isTrue();
+    }
+
+    @Test
+    @DisplayName("19. verifyForOfflineSync chặn token tương lai, trước giờ mở, sau giờ đóng, sai chữ ký và sai sự kiện (QE-33)")
+    void verifyForOfflineSyncRejectsFutureOutOfWindowTamperedAndWrongEventTokens() {
+        Instant openAt = Instant.parse("2026-12-10T08:00:00Z");
+        Instant closeAt = Instant.parse("2026-12-10T10:00:00Z");
+        Instant serverNow = Instant.parse("2026-12-10T09:00:00Z");
+
+        String futureToken = qrTokenService.issue(eventId, Instant.parse("2026-12-10T09:30:00Z"), rotationSeconds);
+        assertThat(qrTokenService.verifyForOfflineSync(
+                futureToken, eventId, openAt, closeAt, serverNow, rotationSeconds, graceSeconds
+        ).errorCode()).isEqualTo(ErrorCode.QR_FROM_FUTURE);
+
+        String beforeOpenToken = qrTokenService.issue(eventId, Instant.parse("2026-12-10T07:50:00Z"), rotationSeconds);
+        assertThat(qrTokenService.verifyForOfflineSync(
+                beforeOpenToken, eventId, openAt, closeAt, serverNow, rotationSeconds, graceSeconds
+        ).errorCode()).isEqualTo(ErrorCode.QR_EXPIRED);
+
+        String afterCloseToken = qrTokenService.issue(eventId, Instant.parse("2026-12-10T10:05:00Z"), rotationSeconds);
+        assertThat(qrTokenService.verifyForOfflineSync(
+                afterCloseToken, eventId, openAt, closeAt, Instant.parse("2026-12-10T11:00:00Z"), rotationSeconds, graceSeconds
+        ).errorCode()).isEqualTo(ErrorCode.QR_EXPIRED);
+
+        String validToken = qrTokenService.issue(eventId, Instant.parse("2026-12-10T08:30:00Z"), rotationSeconds);
+        String tampered = validToken.substring(0, validToken.length() - 2) + "zz";
+        assertThat(qrTokenService.verifyForOfflineSync(
+                tampered, eventId, openAt, closeAt, serverNow, rotationSeconds, graceSeconds
+        ).errorCode()).isEqualTo(ErrorCode.QR_BAD_SIGNATURE);
+
+        assertThat(qrTokenService.verifyForOfflineSync(
+                validToken, UUID.randomUUID(), openAt, closeAt, serverNow, rotationSeconds, graceSeconds
+        ).errorCode()).isEqualTo(ErrorCode.QR_WRONG_EVENT);
+    }
 }
 
