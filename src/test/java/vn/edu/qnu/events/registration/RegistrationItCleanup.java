@@ -13,6 +13,13 @@ final class RegistrationItCleanup {
     private RegistrationItCleanup() {
     }
 
+    static void isolatePreExistingEvents(NamedParameterJdbcTemplate jdbcTemplate) {
+        // Cô lập No-show IT dùng chung DB Failsafe khỏi sự kiện quá hạn sót lại của các lớp IT chạy trước.
+        jdbcTemplate.getJdbcOperations().update(
+                "UPDATE events SET noshow_processed = TRUE WHERE noshow_processed = FALSE"
+        );
+    }
+
     static void cleanup(
             NamedParameterJdbcTemplate jdbcTemplate,
             Collection<UUID> eventIds,
