@@ -79,6 +79,45 @@
       myRegistrationStatus: "REGISTERED" | "WAITING_LIST" | null; // chỉ có ở góc nhìn STUDENT
     }
     ```
+- Danh sách người tham gia cho chủ sự kiện cho `GET /api/v1/events/{id}/participants` (`QE-75`, `UC008`/`UC021`; các điểm chưa có trong SRS ghi tại `A-QE75-01..A-QE75-06` trong [`decisions.md`](../decisions.md)):
+  - Chỉ `EVENT_OWNER` và chỉ với sự kiện do mình tạo; sự kiện của chủ sự kiện khác hoặc không tồn tại trả `404 NOT_FOUND`. Tra được ở mọi trạng thái của sự kiện (`DRAFT` trả danh sách rỗng).
+  - Mỗi sinh viên một dòng theo lần đăng ký mới nhất. Bỏ qua `status` thì chỉ trả người đang giữ suất (`REGISTERED`, `WAITING_LIST`); `status` nhận `REGISTERED` \| `WAITING_LIST` \| `CANCELLED` \| `NO_SHOW`.
+  - `attendance` lọc theo trạng thái điểm danh của dòng: `ACCEPTED` \| `PENDING` \| `REJECTED` \| `NOT_CHECKED_IN`; kết hợp AND với `status` và `q`. `status` hoặc `attendance` nhận giá trị ngoài danh mục trả `400 VALIDATION_FAILED`.
+  - `q` khớp tiền tố MSSV hoặc đoạn chứa trong họ tên, không phân biệt hoa thường, có phân biệt dấu; bỏ qua khi rỗng. Sắp theo `registeredAt` giảm dần rồi `id`; tham số `sort` của client bị bỏ qua. Mặc định 20 dòng mỗi trang, `size` tối đa 100 (lớn hơn bị giới hạn về 100).
+  - `counters` tính trên toàn sự kiện, không đổi theo bộ lọc, và luôn tính lại ở mỗi yêu cầu: giao diện hỏi định kỳ khi màn hình đang mở, không dùng WebSocket hay SSE. `registered` và `waitingList` đếm theo lần đăng ký mới nhất của từng sinh viên, nên tổng hai số bằng `totalElements` của danh sách mặc định.
+  - Trạng thái điểm danh của dòng: `ACCEPTED` nếu sinh viên có bản ghi điểm danh được chấp nhận, không thì trạng thái của bản ghi mới nhất, không có bản ghi thì `NOT_CHECKED_IN`; `PENDING` (chờ duyệt minh chứng) không được hiển thị như đã điểm danh.
+  - Dòng dữ liệu gồm MSSV, họ tên và lớp của sinh viên trong phạm vi sự kiện của chủ sự kiện; không có email, số CCCD, ngày sinh hay tọa độ GPS của sinh viên.
+    ```typescript
+    interface EventParticipantItem {
+      studentId: string;
+      studentCode: string | null;
+      fullName: string;
+      className: string | null;
+      status: "REGISTERED" | "WAITING_LIST" | "CANCELLED" | "NO_SHOW";
+      poolId?: string;        // chỉ có khi lần đăng ký được xếp vào pool
+      waitOrder?: number;     // chỉ có khi status === "WAITING_LIST"
+      attendanceStatus: "NOT_CHECKED_IN" | "ACCEPTED" | "PENDING" | "REJECTED";
+      attendanceMethod?: "DYNAMIC_QR" | "GPS" | "EVIDENCE" | "PROXY_EVIDENCE" | "OFFLINE_QR" | "OFFLINE_GPS"; // vắng mặt khi chưa điểm danh
+      attendanceAt?: string;  // vắng mặt khi chưa điểm danh
+      registeredAt: string;
+    }
+
+    interface ParticipantCounters {
+      registered: number;      // đang có suất (REGISTERED)
+      waitingList: number;     // đang trong danh sách chờ
+      checkedIn: number;       // điểm danh đã được chấp nhận
+      pendingEvidence: number; // minh chứng đang chờ duyệt
+    }
+
+    interface EventParticipantsPage {
+      content: EventParticipantItem[];
+      totalElements: number;
+      totalPages: number;
+      size: number;
+      number: number;
+      counters: ParticipantCounters;
+    }
+    ```
 
 ### Vòng đời Trạng thái, Hủy, Xóa & Theo dõi
 | Method | Endpoint | Quyền hạn | Request | Response thành công | Quy tắc & Lỗi |
@@ -89,7 +128,7 @@
 | `GET` | `/api/v1/events` | `EVENT_OWNER` / `STUDENT` | Query: `q?`, `activityType?`, `as?` (`OWNER` \| `STUDENT`), `page?`, `size?` | `200 Page<EventSummary>` | `as` chọn góc nhìn cho người có cả hai vai trò (`QE-102`). Bỏ qua `as`: giữ hành vi cũ, `EVENT_OWNER` nhận sự kiện của mình. `as=STUDENT`: nhận sự kiện `PUBLISHED` cho lớp mình kèm `myRegistrationStatus`. Thiếu vai trò tương ứng trả `403 FORBIDDEN`; giá trị khác trả `400 VALIDATION_FAILED`. |
 | `GET` | `/api/v1/events/{id}` | `EVENT_OWNER` (chủ sự kiện) / `STUDENT` | Query: `as?` (`OWNER` \| `STUDENT`) | `200 EventDetail` | Bỏ qua `as`: chủ sự kiện xem sự kiện của mình theo góc nhìn chủ sự kiện; người có thêm `STUDENT` xem sự kiện của người khác theo góc nhìn sinh viên. `as=STUDENT` luôn theo góc nhìn sinh viên (ẩn tọa độ GPS, không thấy `DRAFT`); `as=OWNER` chỉ thấy sự kiện của mình (sự kiện của người khác trả `404 NOT_FOUND`). |
 | `GET` | `/api/v1/events/calendar` | `STUDENT` / `EVENT_OWNER` / `CVHT` | Query: `view=WEEK\|MONTH`, `from`, `to` (ISO-8601), `as?` (`OWNER` \| `STUDENT` \| `CVHT`) | `200 CalendarEventItem[]` | Lọc phạm vi theo vai trò (`QE-105`), bao gồm sự kiện `CANCELLED` để hiển thị trạng thái. Quy tắc chi tiết ở phần "Lịch sự kiện theo vai trò" bên trên bảng (`A-QE105-01..06`). |
-| `GET` | `/api/v1/events/{id}/participants` | `EVENT_OWNER` | Query: `status?`, `q?`, `page`, `size` | `200 EventParticipantsPage` | Danh sách SV + live counter điểm danh (`QE-75`). |
+| `GET` | `/api/v1/events/{id}/participants` | `EVENT_OWNER` (chủ sự kiện) | Query: `status?`, `attendance?`, `q?`, `page?`, `size?` | `200 EventParticipantsPage` | Danh sách SV + live counter điểm danh (`QE-75`). Quy tắc chi tiết ở phần "Danh sách người tham gia cho chủ sự kiện" bên trên bảng (`A-QE75-01..06`). |
 
 ---
 
