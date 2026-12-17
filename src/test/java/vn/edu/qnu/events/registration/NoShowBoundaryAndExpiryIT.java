@@ -176,6 +176,7 @@ class NoShowBoundaryAndExpiryIT {
 
     @BeforeEach
     void setUp() {
+        RegistrationItCleanup.isolatePreExistingEvents(jdbcTemplate);
         testClock.reset();
         idempotencyCache.clear();
         owner1User = appUserRepository.findByLoginId("owner01").orElseThrow();
