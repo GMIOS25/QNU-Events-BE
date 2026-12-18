@@ -153,6 +153,16 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.DELETE, "/api/v1/admin/class-assignments/bcs/{id}", "/api/v1/admin/class-assignments/advisor/{id}")
                             .hasRole("SYSTEM_ADMIN");
 
+                    // Account management (roles, lock): SYSTEM_ADMIN (UC002 / QE-35; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/users", "/api/v1/admin/users/{id}")
+                            .hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.POST,
+                            "/api/v1/admin/users/{id}/grant-role",
+                            "/api/v1/admin/users/{id}/revoke-role",
+                            "/api/v1/admin/users/{id}/lock",
+                            "/api/v1/admin/users/{id}/unlock"
+                    ).hasRole("SYSTEM_ADMIN");
+
                     // Student CSV/XLSX import & template download: SYSTEM_ADMIN (UC025 / QE-62)
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/admin/imports/students").hasRole("SYSTEM_ADMIN");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/imports/students/template").hasRole("SYSTEM_ADMIN");
