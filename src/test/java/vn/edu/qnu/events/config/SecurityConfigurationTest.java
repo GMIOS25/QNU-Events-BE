@@ -58,6 +58,11 @@ class SecurityConfigurationTest {
             return "participants-ok";
         }
 
+        @GetMapping("/api/v1/events/{id}/export")
+        public String getEventExport() {
+            return "export-ok";
+        }
+
         @PostMapping("/api/v1/events")
         public String postEvents() {
             return "created";
@@ -1065,5 +1070,55 @@ class SecurityConfigurationTest {
         mockMvc.perform(delete("/api/v1/me/restrictions"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void eventExportEndpointRejectsAnonymousWith401() throws Exception {
+        mockMvc.perform(get("/api/v1/events/" + EVENT_ID + "/export"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = {"STUDENT", "CLASS_REPRESENTATIVE", "CVHT"})
+    void eventExportEndpointRejectsNonOwnerNonAdminRolesWith403() throws Exception {
+        mockMvc.perform(get("/api/v1/events/" + EVENT_ID + "/export"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void eventExportEndpointAllowsEventOwnerOnlyWithGet() throws Exception {
+        mockMvc.perform(get("/api/v1/events/" + EVENT_ID + "/export"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/events/" + EVENT_ID + "/export"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(delete("/api/v1/events/" + EVENT_ID + "/export"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    void eventExportEndpointAllowsSystemAdminOnlyWithGet() throws Exception {
+        mockMvc.perform(get("/api/v1/events/" + EVENT_ID + "/export"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/events/" + EVENT_ID + "/export"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(delete("/api/v1/events/" + EVENT_ID + "/export"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void corsExposesDownloadHeadersForExport() {
+        SecurityConfiguration config = new SecurityConfiguration();
+        var source = config.corsConfigurationSource(java.util.List.of("http://localhost:5173"));
+        var cors = source.getCorsConfiguration(new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/v1/events/" + EVENT_ID + "/export"));
+        assertThat(cors).isNotNull();
+        assertThat(cors.getExposedHeaders()).contains("X-Request-Id", "X-Trace-Id", "Content-Disposition", "X-Export-Row-Count");
     }
 }
