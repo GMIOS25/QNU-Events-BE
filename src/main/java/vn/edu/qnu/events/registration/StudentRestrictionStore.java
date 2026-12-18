@@ -14,11 +14,28 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * JDBC persistence store for No-show restriction evaluation ({@code QE-14})
+ * JDBC persistence store for No-show restriction evaluation ({@code QE-14}),
+ * student active/paused lookup ({@code GET /api/v1/me/restrictions}),
  * and manual restriction lifting ({@code POST /api/v1/restrictions/{id}/lift}).
  */
 @Repository
 class StudentRestrictionStore {
+
+    private static final String SELECT_RESTRICTION_COLUMNS = """
+            SELECT sr.id,
+                   sr.student_id,
+                   sr.source_event_id,
+                   e.title AS source_event_title,
+                   e.owner_id AS source_event_owner_id,
+                   sr.banned_until,
+                   sr.paused_by_appeal_id,
+                   sr.lifted_by,
+                   sr.lifted_reason,
+                   sr.lifted_at,
+                   sr.created_at
+            FROM student_restrictions sr
+            JOIN events e ON e.id = sr.source_event_id
+            """;
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
 
@@ -294,6 +311,22 @@ class StudentRestrictionStore {
         return jdbcTemplate.update(sql, params);
     }
 
+    List<RestrictionRecord> findActiveOrPausedByStudentId(UUID studentId, Instant now) {
+        String sql = SELECT_RESTRICTION_COLUMNS + """
+                WHERE sr.student_id = :studentId
+                  AND sr.lifted_at IS NULL
+                  AND (sr.paused_by_appeal_id IS NOT NULL OR sr.banned_until > :now)
+                ORDER BY CASE WHEN sr.paused_by_appeal_id IS NULL THEN 0 ELSE 1 END ASC,
+                         sr.banned_until DESC,
+                         sr.created_at DESC,
+                         sr.id ASC
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("studentId", studentId, Types.OTHER)
+                .addValue("now", Timestamp.from(now), Types.TIMESTAMP);
+        return jdbcTemplate.query(sql, params, this::mapRestrictionRecord);
+    }
+
     Optional<RestrictionRecord> findRestrictionById(UUID restrictionId) {
         return queryRestriction(restrictionId, false);
     }
@@ -321,20 +354,7 @@ class StudentRestrictionStore {
     }
 
     private Optional<RestrictionRecord> queryRestriction(UUID restrictionId, boolean forUpdate) {
-        String sql = """
-                SELECT sr.id,
-                       sr.student_id,
-                       sr.source_event_id,
-                       e.title AS source_event_title,
-                       e.owner_id AS source_event_owner_id,
-                       sr.banned_until,
-                       sr.paused_by_appeal_id,
-                       sr.lifted_by,
-                       sr.lifted_reason,
-                       sr.lifted_at,
-                       sr.created_at
-                FROM student_restrictions sr
-                JOIN events e ON e.id = sr.source_event_id
+        String sql = SELECT_RESTRICTION_COLUMNS + """
                 WHERE sr.id = :id
                 """ + (forUpdate ? "\nFOR UPDATE OF sr" : "");
         MapSqlParameterSource params = new MapSqlParameterSource()

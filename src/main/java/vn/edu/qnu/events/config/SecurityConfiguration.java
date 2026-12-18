@@ -206,7 +206,8 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/owner/appeals").hasRole("EVENT_OWNER");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/owner/appeals/{id}/decide").hasRole("EVENT_OWNER");
 
-                    // No-show restriction manual lift: EVENT_OWNER (QE-14 / UC014; R8: review by @GMIOS25)
+                    // No-show restriction student lookup & manual lift (QE-14 / UC014; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/me/restrictions").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/restrictions/{id}/lift").hasRole("EVENT_OWNER");
 
                     // Deny all other requests

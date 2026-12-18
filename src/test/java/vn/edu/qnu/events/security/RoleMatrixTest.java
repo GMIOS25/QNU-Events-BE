@@ -167,6 +167,7 @@ class RoleMatrixTest {
             Endpoint.roles(GET, "/api/v1/owner/appeals", EVENT_OWNER),
             Endpoint.roles(POST, "/api/v1/owner/appeals/{id}/decide", EVENT_OWNER),
             // restriction (QE-14)
+            Endpoint.roles(GET, "/api/v1/me/restrictions", STUDENT),
             Endpoint.roles(POST, "/api/v1/restrictions/{id}/lift", EVENT_OWNER)
     );
 
