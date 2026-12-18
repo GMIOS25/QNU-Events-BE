@@ -7,6 +7,9 @@ import org.springframework.context.annotation.Import;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -218,10 +221,41 @@ class SecurityConfigurationTest {
         public String postRestrictionLift() {
             return "restriction-lift-ok";
         }
+
+        @GetMapping("/api/v1/admin/users")
+        public String getAdminUsers() {
+            return "admin-users-ok";
+        }
+
+        @GetMapping("/api/v1/admin/users/{id}")
+        public String getAdminUser() {
+            return "admin-user-ok";
+        }
+
+        @PostMapping("/api/v1/admin/users/{id}/grant-role")
+        public String postAdminUserGrantRole() {
+            return "admin-user-grant-role-ok";
+        }
+
+        @PostMapping("/api/v1/admin/users/{id}/revoke-role")
+        public String postAdminUserRevokeRole() {
+            return "admin-user-revoke-role-ok";
+        }
+
+        @PostMapping("/api/v1/admin/users/{id}/lock")
+        public String postAdminUserLock() {
+            return "admin-user-lock-ok";
+        }
+
+        @PostMapping("/api/v1/admin/users/{id}/unlock")
+        public String postAdminUserUnlock() {
+            return "admin-user-unlock-ok";
+        }
     }
 
     private static final String APPEAL_ID = "00000000-0000-0000-0000-000000000002";
     private static final String EVENT_ID = "00000000-0000-0000-0000-000000000001";
+    private static final String USER_ID = "00000000-0000-0000-0000-000000000003";
 
     @Test
     void appealEndpointsRejectAnonymousWith401() throws Exception {
@@ -839,6 +873,65 @@ class SecurityConfigurationTest {
         mockMvc.perform(get("/api/v1/events/" + EVENT_ID + "/participants"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void adminUserEndpointsRejectAnonymousWith401() throws Exception {
+        for (MockHttpServletRequestBuilder request : adminUserRequests()) {
+            mockMvc.perform(request)
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        }
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    void adminUserEndpointsAllowSystemAdminRole() throws Exception {
+        for (MockHttpServletRequestBuilder request : adminUserRequests()) {
+            mockMvc.perform(request).andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void adminUserEndpointsRejectStudentWith403() throws Exception {
+        assertAdminUserEndpointsForbidden();
+    }
+
+    @Test
+    @WithMockUser(roles = "CLASS_REPRESENTATIVE")
+    void adminUserEndpointsRejectClassRepresentativeWith403() throws Exception {
+        assertAdminUserEndpointsForbidden();
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void adminUserEndpointsRejectEventOwnerWith403() throws Exception {
+        assertAdminUserEndpointsForbidden();
+    }
+
+    @Test
+    @WithMockUser(roles = "CVHT")
+    void adminUserEndpointsRejectCvhtWith403() throws Exception {
+        assertAdminUserEndpointsForbidden();
+    }
+
+    private void assertAdminUserEndpointsForbidden() throws Exception {
+        for (MockHttpServletRequestBuilder request : adminUserRequests()) {
+            mockMvc.perform(request)
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        }
+    }
+
+    private static List<MockHttpServletRequestBuilder> adminUserRequests() {
+        return List.of(
+                get("/api/v1/admin/users"),
+                get("/api/v1/admin/users/" + USER_ID),
+                post("/api/v1/admin/users/" + USER_ID + "/grant-role"),
+                post("/api/v1/admin/users/" + USER_ID + "/revoke-role"),
+                post("/api/v1/admin/users/" + USER_ID + "/lock"),
+                post("/api/v1/admin/users/" + USER_ID + "/unlock"));
     }
 
     @Test

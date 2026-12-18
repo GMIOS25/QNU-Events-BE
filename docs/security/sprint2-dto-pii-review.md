@@ -39,6 +39,7 @@ Cột "Trường cần lưu ý" chỉ liệt kê trường có thể gây thắc
 | `GET /events/{id}/qr` | Owner | `EventQrResponse` | `token` QR (thiết kế, chỉ Owner); không có log in token | Đạt |
 | `GET /classes` | Owner, Admin | `ClassResponse` | – | Đạt |
 | `GET/POST/DELETE /admin/class-assignments…` | Admin | `ClassAssignmentResponse` | `userId`, `classId` (UUID nội bộ) | Đạt |
+| `GET /admin/users`, `/admin/users/{id}`, `POST …/grant-role`, `…/revoke-role`, `…/lock`, `…/unlock` (QE-35) | Admin | `AdminUserPage`, `AdminUserDto`, `AdminUserChangeResponse` | Có `email` định danh của tài khoản (`app_user.email`) để tìm theo email (`A-QE35-03`); không có `password_hash`, `google_sub` hay thư cá nhân. `audit_logs.details` chỉ chứa lý do, vai trò, đơn vị và trạng thái trước/sau | Đạt |
 | `POST /admin/imports/students` | Admin | `ImportReport` | `ImportRowError.rejectedValue`/`message` và `ImportRowWarning.value` chứa **giá trị gốc** của ô lỗi, gồm email cá nhân và số CMND/CCCD (§4.1) | Đạt có điều kiện |
 | `GET /admin/imports/students/template` | Admin | File mẫu (`byte[]`) | Không chứa dữ liệu thật | Đạt |
 | `POST /admin/imports/{departments,specializations,intake-programs,classes}` (QE-104) | Admin | `ImportReport` | `rejectedValue`/`message` chỉ chứa dữ liệu danh mục (mã/tên khoa, ngành, CTĐT, lớp), không có PII cá nhân | Đạt |

@@ -130,6 +130,12 @@ class RoleMatrixTest {
             Endpoint.roles(POST, "/api/v1/admin/class-assignments/advisor", SYSTEM_ADMIN),
             Endpoint.roles(DELETE, "/api/v1/admin/class-assignments/bcs/{id}", SYSTEM_ADMIN),
             Endpoint.roles(DELETE, "/api/v1/admin/class-assignments/advisor/{id}", SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/admin/users", SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/admin/users/{id}", SYSTEM_ADMIN),
+            Endpoint.roles(POST, "/api/v1/admin/users/{id}/grant-role", SYSTEM_ADMIN),
+            Endpoint.roles(POST, "/api/v1/admin/users/{id}/revoke-role", SYSTEM_ADMIN),
+            Endpoint.roles(POST, "/api/v1/admin/users/{id}/lock", SYSTEM_ADMIN),
+            Endpoint.roles(POST, "/api/v1/admin/users/{id}/unlock", SYSTEM_ADMIN),
             Endpoint.roles(POST, "/api/v1/admin/imports/students", SYSTEM_ADMIN),
             Endpoint.roles(GET, "/api/v1/admin/imports/students/template", SYSTEM_ADMIN),
             Endpoint.roles(POST, "/api/v1/admin/imports/departments", SYSTEM_ADMIN),
@@ -219,7 +225,8 @@ class RoleMatrixTest {
                 request(PUT, "/api/v1/review/evidences/" + SAMPLE_ID + "/file"),
                 request(PATCH, "/api/v1/events/" + SAMPLE_ID),
                 request(DELETE, "/api/v1/admin/imports/departments/unknown"),
-                request(GET, "/api/v1/admin/users"));
+                request(GET, "/api/v1/admin/roles"),
+                request(PATCH, "/api/v1/admin/users/" + SAMPLE_ID));
         for (MockHttpServletRequestBuilder builder : undeclared) {
             mockMvc.perform(builder).andExpect(status().isUnauthorized());
         }

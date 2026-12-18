@@ -1,14 +1,14 @@
 # Checklist kiểm thử phủ định 5 vai trò — Sprint 2 (QE-165)
 
 > Story: QE-49 (NFR-SEC). Đi kèm bản rà DTO/header/PII [`sprint2-dto-pii-review.md`](sprint2-dto-pii-review.md) (QE-164).
-> Phạm vi: mọi endpoint REST trên `develop` sau khi merge BE #81, #82, #84, #85, #91, #94; thêm tra cứu nhật ký kiểm toán (QE-207); thêm lịch sự kiện theo vai trò (QE-105); thêm đồng bộ điểm danh ngoại tuyến (QE-33); thêm danh sách người tham gia của chủ sự kiện (QE-75); thêm tra cứu chế tài hiện hành của sinh viên (`QE-14` / `GET /me/restrictions`). Chưa gồm QE-63 (export).
+> Phạm vi: mọi endpoint REST trên `develop` sau khi merge BE #81, #82, #84, #85, #91, #94; thêm tra cứu nhật ký kiểm toán (QE-207); thêm lịch sự kiện theo vai trò (QE-105); thêm đồng bộ điểm danh ngoại tuyến (QE-33); thêm danh sách người tham gia của chủ sự kiện (QE-75); thêm tra cứu chế tài hiện hành của sinh viên (`QE-14` / `GET /me/restrictions`); thêm quản trị tài khoản của SYSTEM_ADMIN (QE-35). Chưa gồm QE-63 (export).
 
 ## 1. Cách đọc và chạy
 
 Checklist có hai tầng:
 
 1. **Tầng vai trò (401/403)**, bảng §2. Kiểm tự động bằng `security/RoleMatrixTest` (unit, không cần DB) trên `SecurityConfiguration` thật:
-   - mỗi endpoint × 6 trạng thái (khách + 5 vai trò), tổng 378 ca (63 endpoint);
+   - mỗi endpoint × 6 trạng thái (khách + 5 vai trò), tổng 414 ca (69 endpoint);
    - đường dẫn hoặc method không khai báo: khách 401, mọi vai trò 403 (`denyAll`);
    - `matrixCoversEveryRegisteredEndpoint`: tập endpoint trong ma trận phải trùng khớp tập endpoint thật của các `@RestController`. Thêm endpoint mà không thêm dòng vào ma trận (hoặc ngược lại) thì test fail.
 2. **Tầng phạm vi dữ liệu (404/403)**, bảng §3. Đúng vai trò nhưng sai chủ sở hữu, sai lớp hoặc sai người. Kiểm trong IT của từng module; ca chưa có test được bổ sung ở `security/DataScopeNegativeIT`.
@@ -60,6 +60,12 @@ Lệnh chạy:
 | `POST /admin/class-assignments/advisor` | 401 | 403 | 403 | 403 | 403 | ✅ |
 | `DELETE /admin/class-assignments/bcs/{id}` | 401 | 403 | 403 | 403 | 403 | ✅ |
 | `DELETE /admin/class-assignments/advisor/{id}` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `GET /admin/users` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `GET /admin/users/{id}` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `POST /admin/users/{id}/grant-role` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `POST /admin/users/{id}/revoke-role` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `POST /admin/users/{id}/lock` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `POST /admin/users/{id}/unlock` | 401 | 403 | 403 | 403 | 403 | ✅ |
 | `POST /admin/imports/students` | 401 | 403 | 403 | 403 | 403 | ✅ |
 | `GET /admin/imports/students/template` | 401 | 403 | 403 | 403 | 403 | ✅ |
 | `POST /admin/imports/departments` | 401 | 403 | 403 | 403 | 403 | ✅ |
@@ -122,6 +128,7 @@ Lệnh chạy:
 | S-18 | Lịch sự kiện: SV thấy sự kiện `DRAFT`, của lớp khác, hoặc `CANCELLED` khi không còn dòng đăng ký; Owner thấy sự kiện của Owner khác; CVHT thấy sự kiện của lớp chưa phân công hoặc đã thu hồi phân công; gọi `as` với vai trò mình không có | Không có dòng ngoài phạm vi; `as` sai vai trò 403 | `EventCalendarIT.ownerSeesOwnEventsOfEveryStatusSortedByStart`, `studentSeesPublishedEventsOfOwnClassWithRegistrationStatus`, `studentSeesCancelledEventOnlyWhileStillRegistered`, `advisorSeesPublishedAndCancelledEventsOfAssignedClasses`, `revokedAdvisorAssignmentNoLongerGrantsAccess`, `perspectiveRequiresTheMatchingRole` |
 | S-19 | Owner xem danh sách người tham gia của sự kiện thuộc Owner khác, hoặc của sự kiện không tồn tại | 404, không trả dòng nào | `EventParticipantsIT.eventOutsideOwnershipReturns404` |
 | S-20 | SV B gọi `GET /me/restrictions` khi chỉ SV A có chế tài; hoặc gọi khi chế tài đã gỡ/hết hạn | `200 []`, không lộ chế tài của SV khác | `StudentMyRestrictionsIT.rbacEmptyListCrossStudentIsolationAndNoReadAudit`, `fullLifecycleTransitionsAndDeterministicOrdering` |
+| S-21 | Admin quản trị tài khoản: tự khóa; tự gỡ `SYSTEM_ADMIN` của mình; hai admin gỡ vai trò của nhau cùng lúc; gỡ vai trò cuối cùng của tài khoản; cấp `EVENT_OWNER` thiếu hoặc sai `unitId`; thao tác trên tài khoản không tồn tại | 403 / 400 / 404, không đổi DB; bị từ chối vẫn ghi audit `DENIED` | `AdminUserIT.adminCannotLockOwnAccount`, `adminCannotRevokeOwnAdminRole`, `lastRoleCannotBeRevoked`, `grantingEventOwnerRequiresAnExistingUnit`, `unknownUserReturns404`; `AdminUserConcurrentRevocationIT.simultaneousMutualRevocationKeepsOneSystemAdmin` (mới) |
 
 ## 4. Nhận xét
 
