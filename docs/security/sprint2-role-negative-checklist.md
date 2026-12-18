@@ -1,14 +1,14 @@
 # Checklist kiểm thử phủ định 5 vai trò — Sprint 2 (QE-165)
 
 > Story: QE-49 (NFR-SEC). Đi kèm bản rà DTO/header/PII [`sprint2-dto-pii-review.md`](sprint2-dto-pii-review.md) (QE-164).
-> Phạm vi: mọi endpoint REST trên `develop` sau khi merge BE #81, #82, #84, #85, #91, #94; thêm tra cứu nhật ký kiểm toán (QE-207); thêm lịch sự kiện theo vai trò (QE-105); thêm đồng bộ điểm danh ngoại tuyến (QE-33); thêm danh sách người tham gia của chủ sự kiện (QE-75); thêm tra cứu chế tài hiện hành của sinh viên (`QE-14` / `GET /me/restrictions`); thêm quản trị tài khoản của SYSTEM_ADMIN (QE-35). Chưa gồm QE-63 (export).
+> Phạm vi: mọi endpoint REST trên `develop` sau khi merge BE #81, #82, #84, #85, #91, #94; thêm tra cứu nhật ký kiểm toán (QE-207); thêm lịch sự kiện theo vai trò (QE-105); thêm đồng bộ điểm danh ngoại tuyến (QE-33); thêm danh sách người tham gia của chủ sự kiện (QE-75); thêm tra cứu chế tài hiện hành của sinh viên (`QE-14` / `GET /me/restrictions`); thêm quản trị tài khoản của SYSTEM_ADMIN (QE-35); thêm đổi/kích hoạt mật khẩu, phát liên kết của admin và danh sách đơn vị (QE-73). Chưa gồm QE-63 (export).
 
 ## 1. Cách đọc và chạy
 
 Checklist có hai tầng:
 
 1. **Tầng vai trò (401/403)**, bảng §2. Kiểm tự động bằng `security/RoleMatrixTest` (unit, không cần DB) trên `SecurityConfiguration` thật:
-   - mỗi endpoint × 6 trạng thái (khách + 5 vai trò), tổng 414 ca (69 endpoint);
+   - mỗi endpoint × 6 trạng thái (khách + 5 vai trò), tổng 456 ca (76 endpoint);
    - đường dẫn hoặc method không khai báo: khách 401, mọi vai trò 403 (`denyAll`);
    - `matrixCoversEveryRegisteredEndpoint`: tập endpoint trong ma trận phải trùng khớp tập endpoint thật của các `@RestController`. Thêm endpoint mà không thêm dòng vào ma trận (hoặc ngược lại) thì test fail.
 2. **Tầng phạm vi dữ liệu (404/403)**, bảng §3. Đúng vai trò nhưng sai chủ sở hữu, sai lớp hoặc sai người. Kiểm trong IT của từng module; ca chưa có test được bổ sung ở `security/DataScopeNegativeIT`.
@@ -38,6 +38,10 @@ Lệnh chạy:
 | `POST /auth/logout` | 401 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `POST /auth/logout-all` | 401 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `GET /auth/me` | 401 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `POST /auth/change-password` | 401 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `POST /auth/forgot-password` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `POST /auth/reset-password` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `POST /auth/activate` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `GET /me/notifications` | 401 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `PATCH /me/notifications/{id}/read` | 401 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `PATCH /me/notifications/read-all` | 401 | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -66,6 +70,9 @@ Lệnh chạy:
 | `POST /admin/users/{id}/revoke-role` | 401 | 403 | 403 | 403 | 403 | ✅ |
 | `POST /admin/users/{id}/lock` | 401 | 403 | 403 | 403 | 403 | ✅ |
 | `POST /admin/users/{id}/unlock` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `POST /admin/users/{id}/activation-link` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `POST /admin/users/{id}/reset-link` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `GET /admin/departments` | 401 | 403 | 403 | 403 | 403 | ✅ |
 | `POST /admin/imports/students` | 401 | 403 | 403 | 403 | 403 | ✅ |
 | `GET /admin/imports/students/template` | 401 | 403 | 403 | 403 | 403 | ✅ |
 | `POST /admin/imports/departments` | 401 | 403 | 403 | 403 | 403 | ✅ |
@@ -129,6 +136,7 @@ Lệnh chạy:
 | S-19 | Owner xem danh sách người tham gia của sự kiện thuộc Owner khác, hoặc của sự kiện không tồn tại | 404, không trả dòng nào | `EventParticipantsIT.eventOutsideOwnershipReturns404` |
 | S-20 | SV B gọi `GET /me/restrictions` khi chỉ SV A có chế tài; hoặc gọi khi chế tài đã gỡ/hết hạn | `200 []`, không lộ chế tài của SV khác | `StudentMyRestrictionsIT.rbacEmptyListCrossStudentIsolationAndNoReadAudit`, `fullLifecycleTransitionsAndDeterministicOrdering` |
 | S-21 | Admin quản trị tài khoản: tự khóa; tự gỡ `SYSTEM_ADMIN` của mình; hai admin gỡ vai trò của nhau cùng lúc; gỡ vai trò cuối cùng của tài khoản; cấp `EVENT_OWNER` thiếu hoặc sai `unitId`; thao tác trên tài khoản không tồn tại | 403 / 400 / 404, không đổi DB; bị từ chối vẫn ghi audit `DENIED` | `AdminUserIT.adminCannotLockOwnAccount`, `adminCannotRevokeOwnAdminRole`, `lastRoleCannotBeRevoked`, `grantingEventOwnerRequiresAnExistingUnit`, `unknownUserReturns404`; `AdminUserConcurrentRevocationIT.simultaneousMutualRevocationKeepsOneSystemAdmin` (mới) |
+| S-22 | Dùng lại token đã tiêu thụ; token hết hạn; token không tồn tại; token kích hoạt đưa vào endpoint đặt lại mật khẩu và ngược lại; đặt lại mật khẩu cho tài khoản bị khóa sau khi phát liên kết; đổi mật khẩu thiếu hoặc sai mật khẩu hiện tại; phát liên kết kích hoạt cho tài khoản đã có mật khẩu hoặc đang khóa; SV và khách gọi endpoint phát liên kết; phát liên kết cho tài khoản không tồn tại | 400 / 403 / 404, không đổi mật khẩu, token không bị tiêu thụ, không gửi thư; token không tồn tại và token hết hạn trả cùng một phản hồi | `PasswordCredentialIT.resetPasswordRejectsReplayingAUsedToken`, `resetPasswordRejectsAnExpiredToken`, `tokenRedemptionGivesTheSameAnswerForUnknownAndExpiredTokens`, `activationAndResetTokensAreNotInterchangeable`, `resetPasswordIsRejectedForAnAccountLockedAfterTheLinkWasIssued`, `changeOwnPasswordRejectsWrongCurrentPasswordAndKeepsEverything`, `changeOwnPasswordRequiresCurrentPasswordOnceTheAccountHasAPassword`, `activationLinkIsRejectedWhenTheAccountAlreadyHasAPassword`, `adminLinksAreRejectedForALockedAccount`, `adminLinkEndpointsRejectNonAdminCallersAndUnknownUsers`; `AdminDepartmentIT.departmentListIsOnlyForSystemAdmin` (mới) |
 
 ## 4. Nhận xét
 
@@ -147,6 +155,7 @@ Chạy trên môi trường staging với tài khoản thật của từng vai t
 - [ ] Token hết hạn → 401; FE tự làm mới phiên hoặc chuyển về trang đăng nhập.
 - [ ] Mỗi vai trò mở các màn hình của mình trên FE; menu không hiện mục của vai trò khác.
 - [ ] Lặp lại S-04, S-11 và S-15 bằng hai tài khoản khác nhau cùng vai trò.
+- [ ] Ứng dụng đứng sau reverse proxy: gọi `POST /api/v1/auth/forgot-password` từ hai máy khác nhau, mỗi máy vài lần trong 15 phút (tổng dưới 20 mỗi máy) và nhận đủ thư. Nếu máy thứ hai không nhận thư thì ứng dụng đang thấy chung một địa chỉ IP của proxy, cần bật cấu hình forward-headers (`A-QE73-04`).
 - [ ] Header phản hồi có `X-Content-Type-Options`, `X-Frame-Options`, `Cache-Control: no-store`, và `Strict-Transport-Security` trên HTTPS (QE-164).
 
 ## 6. Còn lại
