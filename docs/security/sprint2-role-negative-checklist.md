@@ -8,7 +8,7 @@
 Checklist có hai tầng:
 
 1. **Tầng vai trò (401/403)**, bảng §2. Kiểm tự động bằng `security/RoleMatrixTest` (unit, không cần DB) trên `SecurityConfiguration` thật:
-   - mỗi endpoint × 6 trạng thái (khách + 5 vai trò), tổng 420 ca (70 endpoint);
+   - mỗi endpoint × 6 trạng thái (khách + 5 vai trò), tổng 432 ca (72 endpoint);
    - đường dẫn hoặc method không khai báo: khách 401, mọi vai trò 403 (`denyAll`);
    - `matrixCoversEveryRegisteredEndpoint`: tập endpoint trong ma trận phải trùng khớp tập endpoint thật của các `@RestController`. Thêm endpoint mà không thêm dòng vào ma trận (hoặc ngược lại) thì test fail.
 2. **Tầng phạm vi dữ liệu (404/403)**, bảng §3. Đúng vai trò nhưng sai chủ sở hữu, sai lớp hoặc sai người. Kiểm trong IT của từng module; ca chưa có test được bổ sung ở `security/DataScopeNegativeIT`.
@@ -55,6 +55,8 @@ Lệnh chạy:
 | `GET /events/{id}/qr` | 401 | 403 | 403 | ✅ | 403 | 403 |
 | `GET /events/{id}/participants` | 401 | 403 | 403 | ✅ | 403 | 403 |
 | `GET /events/{id}/export` | 401 | 403 | 403 | ✅ | 403 | ✅ |
+| `GET /admin/exports/events` | 401 | 403 | 403 | 403 | 403 | ✅ |
+| `GET /exports/departments` | 401 | 403 | 403 | ✅ | 403 | ✅ |
 | `GET /classes` | 401 | 403 | 403 | ✅ | 403 | ✅ |
 | `GET /admin/class-assignments` | 401 | 403 | 403 | 403 | 403 | ✅ |
 | `POST /admin/class-assignments/bcs` | 401 | 403 | 403 | 403 | 403 | ✅ |

@@ -437,6 +437,8 @@ interface AppealDto {
 | `POST` | `/api/v1/admin/imports/students` | `SYSTEM_ADMIN` | `multipart/form-data`: `file`; Query: `importMode?` (`UPSERT` \| `CREATE_ONLY` \| `SKIP_EXISTING`), `dryRun?` (`boolean`, mặc định `false`), `allowClassTransfer?` (`boolean`, mặc định `false`) | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/student-import-contract.md` |
 | `GET` | `/api/v1/admin/imports/students/template` | `SYSTEM_ADMIN` | Query: `format=csv\|xlsx` (mặc định `csv`) | File stream (`text/csv;charset=UTF-8` có BOM / `.xlsx` cột mã định dạng Text) | Trả `400 VALIDATION_FAILED` nếu `format` ngoài `csv\|xlsx`. CORS chỉ expose `X-Request-Id`/`X-Trace-Id` (không expose `Content-Disposition`) nên FE đặt tên tệp `qnu-students-template.{csv\|xlsx}`. |
 | `GET` | `/api/v1/events/{id}/export` | `EVENT_OWNER` *(sự kiện của mình)* / `SYSTEM_ADMIN` | Query: `format?` (`csv`\|`xlsx`, mặc định `csv`), `status?`, `attendance?`, `method?`, `classId?`, `departmentId?`, `q?` | File stream (`text/csv;charset=UTF-8` có BOM / `.xlsx`), kèm header `Content-Disposition`, `X-Export-Row-Count`, `Cache-Control: no-store, private` | Chống Formula Injection (`=`, `+`, `-`, `@`, `\t`, `\r`, `\n`), **không** xuất PII/GPS/Evidence (`QE-63`). Chi tiết ở mục bên dưới. |
+| `GET` | `/api/v1/admin/exports/events` | `SYSTEM_ADMIN` | Query: `q?` (tối đa `200` ký tự), `status?` (`DRAFT`\|`PUBLISHED`\|`CANCELLED`), `page`, `size` (tối đa `100`) | `200 Page<ExportableEventItem>` | Danh sách sự kiện mọi chủ sở hữu/trạng thái phục vụ màn `/admin/exports` của Admin (`QE-63`, `A-QE63-07`). |
+| `GET` | `/api/v1/exports/departments` | `EVENT_OWNER` / `SYSTEM_ADMIN` | – | `200 ExportDepartmentOption[]` | Danh mục khoa (`id`, `code`, `name`) sắp theo tên phục vụ bộ lọc `departmentId` (`QE-63`, `A-QE63-07`). |
 | `GET` | `/api/v1/admin/audit-logs` | `SYSTEM_ADMIN` | Query: `action?`, `actorId?`, `actorLoginId?`, `actorRole?`, `targetType?`, `targetId?`, `outcome?` (`SUCCESS`\|`REJECTED`\|`DENIED`), `requestId?`, `from?`, `to?` (ISO-8601, ví dụ `2026-12-01T00:00:00Z`), `page`, `size` | `200 Page<AuditLogDto>` | Lọc đa tiêu chí kết hợp AND, mới nhất trước (`QE-23` / `QE-207`, `A-AUD-01..05`). Chi tiết ở mục `AuditLogDto` bên dưới. |
 | `GET` | `/api/v1/admin/audit-logs/actions` | `SYSTEM_ADMIN` | – | `200 string[]` | Danh sách `action` đã từng ghi, theo thứ tự chữ cái; dùng cho bộ lọc trên giao diện (`QE-207`). |
 
@@ -491,6 +493,7 @@ interface AuditLogDto {
   - Trần mặc định `app.export.max-rows = 50000` (vượt ngưỡng trả `400 VALIDATION_FAILED`).
   - Header phản hồi gồm `Content-Disposition: attachment; filename="event-{id}-attendance.{csv|xlsx}"`, `X-Export-Row-Count`, `Cache-Control: no-store, private`, `Pragma: no-cache`, `X-Content-Type-Options: nosniff` (CORS expose `Content-Disposition` và `X-Export-Row-Count`).
   - Ghi audit hậu giao dịch: `EVENT_EXPORT` (`format`, `rowCount`, `filters` không chứa từ khóa thô) và `EVENT_EXPORT_DENIED`.
+- **Tra cứu phụ trợ UI (`A-QE63-07`):** `GET /api/v1/admin/exports/events` cấp danh sách sự kiện chỉ đọc toàn hệ thống riêng cho `SYSTEM_ADMIN` (giữ nguyên quy tắc phân quyền của `GET /api/v1/events`); `GET /api/v1/exports/departments` cấp danh sách khoa cho bộ lọc `departmentId` của cả `EVENT_OWNER` và `SYSTEM_ADMIN`.
 
 ### `ImportReport` & Mã lỗi Cấp Tệp (`QE-104`, `QE-62`)
 

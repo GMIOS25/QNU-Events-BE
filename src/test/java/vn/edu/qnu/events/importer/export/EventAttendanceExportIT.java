@@ -567,6 +567,118 @@ class EventAttendanceExportIT {
         assertThat(parseCsv(filteredResp.getContentAsByteArray())).hasSize(1501);
     }
 
+    @Test
+    @DisplayName("QE-63: SYSTEM_ADMIN tra cứu mọi sự kiện tại /admin/exports/events và Owner/Admin tra cứu khoa tại /exports/departments")
+    void listsAllEventsForAdminAndDepartmentsForAuthorizedRolesOnPostgres() throws Exception {
+        String tag = shortTag();
+        UUID deptA = createDepartment("KA_" + tag, "A_Khoa_" + tag);
+        UUID deptZ = createDepartment("KZ_" + tag, "Z_Khoa_" + tag);
+        UUID classA = createClass("CA_" + tag, "Lớp A " + tag, "Khoa A", deptA);
+        UUID classZ = createClass("CZ_" + tag, "Lớp Z " + tag, "Khoa Z", deptZ);
+
+        Event owner1Pub = createEvent(owner01Id, "QE63 Pick " + tag + " Pub 100%", EventStatus.PUBLISHED, 5, Set.of(classA));
+        Event owner2Draft = createEvent(owner02Id, "QE63 Pick " + tag + " Draft", EventStatus.DRAFT, 5, Set.of(classZ));
+        Event owner1Cancel = createEvent(owner01Id, "QE63 Pick " + tag + " Cancel", EventStatus.CANCELLED, 5, Set.of(classA, classZ));
+
+        UUID svDeptA = createStudent("qe63_da_" + tag, "0046519001", "Nguyễn Văn Khoa A", classA);
+        UUID svDeptZ = createStudent("qe63_dz_" + tag, "0046519002", "Trần Thị Khoa Z", classZ);
+        insertRegistration(owner1Cancel.getId(), svDeptA, RegistrationStatus.REGISTERED, at(1), null);
+        insertRegistration(owner1Cancel.getId(), svDeptZ, RegistrationStatus.REGISTERED, at(2), null);
+
+        String adminEventsPath = "/api/v1/admin/exports/events";
+        String departmentsPath = "/api/v1/exports/departments";
+
+        // 1. RBAC cho cả 2 endpoint lookup
+        mockMvc.perform(get(adminEventsPath)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(departmentsPath)).andExpect(status().isUnauthorized());
+
+        String svToken = mintToken(sv001Id, List.of("STUDENT"), k49Cntt1Id);
+        String cvhtToken = mintToken(cvht01Id, List.of("CVHT"), k49Cntt1Id);
+        UUID bcsUserId = createUser("qe63_bcs_lk_" + tag, "CLASS_REPRESENTATIVE", "Ban Cán Sự Lookup", null, k49Cntt1Id);
+        String bcsToken = mintToken(bcsUserId, List.of("CLASS_REPRESENTATIVE"), k49Cntt1Id);
+
+        for (String deniedToken : List.of(svToken, bcsToken, cvhtToken)) {
+            mockMvc.perform(get(adminEventsPath).header(AUTHORIZATION, "Bearer " + deniedToken))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(get(departmentsPath).header(AUTHORIZATION, "Bearer " + deniedToken))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(get(adminEventsPath).header(AUTHORIZATION, "Bearer " + owner01Token))
+                .andExpect(status().isForbidden());
+
+        // 2. SYSTEM_ADMIN liệt kê được sự kiện của mọi owner & trạng thái, escape %/_ và export thành công
+        String allTaggedJson = mockMvc.perform(get(adminEventsPath)
+                        .param("q", tag)
+                        .param("size", "20")
+                        .header(AUTHORIZATION, "Bearer " + admin01Token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        List<String> allTaggedIds = JsonPath.read(allTaggedJson, "$.content[*].id");
+        assertThat(allTaggedIds).containsExactlyInAnyOrder(
+                owner1Pub.getId().toString(),
+                owner2Draft.getId().toString(),
+                owner1Cancel.getId().toString()
+        );
+
+        String draftJson = mockMvc.perform(get(adminEventsPath)
+                        .param("q", tag)
+                        .param("status", "DRAFT")
+                        .header(AUTHORIZATION, "Bearer " + admin01Token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        List<String> draftIds = JsonPath.read(draftJson, "$.content[*].id");
+        assertThat(draftIds).containsExactly(owner2Draft.getId().toString());
+
+        String percentJson = mockMvc.perform(get(adminEventsPath)
+                        .param("q", tag + " Pub 100%")
+                        .header(AUTHORIZATION, "Bearer " + admin01Token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        List<String> percentIds = JsonPath.read(percentJson, "$.content[*].id");
+        assertThat(percentIds).containsExactly(owner1Pub.getId().toString());
+
+        String underscoreJson = mockMvc.perform(get(adminEventsPath)
+                        .param("q", tag + " Pub 100_")
+                        .header(AUTHORIZATION, "Bearer " + admin01Token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(JsonPath.<Number>read(underscoreJson, "$.totalElements").longValue()).isZero();
+
+        mockMvc.perform(get(adminEventsPath)
+                        .param("status", "UNKNOWN")
+                        .param("q", "a".repeat(201))
+                        .header(AUTHORIZATION, "Bearer " + admin01Token))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.details.fields.status").exists())
+                .andExpect(jsonPath("$.details.fields.q").exists());
+
+        // SYSTEM_ADMIN dùng ID lấy từ /admin/exports/events để xuất trực tiếp sự kiện của owner02
+        String pickedDraftId = draftIds.get(0);
+        MockHttpServletResponse adminPickedExport = export(UUID.fromString(pickedDraftId), admin01Token, Map.of("format", "csv"));
+        assertThat(adminPickedExport.getHeader(EventAttendanceExportController.HEADER_EXPORT_ROW_COUNT)).isEqualTo("0");
+
+        // 3. EVENT_OWNER và SYSTEM_ADMIN lấy danh sách khoa sắp xếp theo tên, dùng ID lọc export
+        for (String allowedToken : List.of(owner01Token, admin01Token)) {
+            String deptsJson = mockMvc.perform(get(departmentsPath)
+                            .header(AUTHORIZATION, "Bearer " + allowedToken))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            List<String> deptNames = JsonPath.read(deptsJson, "$[*].name");
+            assertThat(deptNames).contains("A_Khoa_" + tag, "Z_Khoa_" + tag);
+            assertThat(deptNames.indexOf("A_Khoa_" + tag)).isLessThan(deptNames.indexOf("Z_Khoa_" + tag));
+        }
+
+        List<CSVRecord> deptFilteredCsv = parseCsv(
+                export(owner1Cancel.getId(), admin01Token, Map.of("format", "csv", "departmentId", deptA.toString()))
+                        .getContentAsByteArray()
+        );
+        assertThat(deptFilteredCsv).hasSize(2);
+        assertThat(deptFilteredCsv.get(1).get(4)).isEqualTo("0046519001");
+        assertThat(deptFilteredCsv.get(1).get(8)).isEqualTo("A_Khoa_" + tag);
+    }
+
     private MockHttpServletResponse export(UUID eventId, String token, Map<String, String> params) throws Exception {
         var req = get(EXPORT_PATH, eventId).header(AUTHORIZATION, "Bearer " + token);
         for (Map.Entry<String, String> entry : params.entrySet()) {

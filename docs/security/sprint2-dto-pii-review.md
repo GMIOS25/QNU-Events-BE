@@ -55,6 +55,7 @@ Cột "Trường cần lưu ý" chỉ liệt kê trường có thể gây thắc
 | `POST /events/{id}/appeals`, `/appeals/{id}/escalate`, `GET /me/appeals` | SV | `AppealDto` | Khối `student`, `evidenceId`, `parent*` chỉ trả cho người xử lý | Đạt |
 | `GET/POST /advisor/appeals…`, `/owner/appeals…` | CVHT, Owner (theo phạm vi lớp/sự kiện) | `AppealDto` | `student.studentCode`, `student.fullName` | Đạt |
 | `GET /events/{id}/export` (`QE-63`) | Owner (sự kiện mình), Admin | File CSV (UTF-8 BOM) / XLSX (`byte[]`) | 15 cột đã duyệt (`MSSV`, họ tên, lớp, khoa, trạng thái, thời gian GMT+7, điểm); chống Formula Injection; không `personal_email`/CCCD/GPS/URL ảnh Evidence; tên file theo UUID (`event-{id}-attendance.{csv\|xlsx}`), `Cache-Control: no-store, private`, `nosniff` | Đạt |
+| `GET /admin/exports/events`, `/exports/departments` (`QE-63`) | Admin (`/admin/exports/events`), Owner & Admin (`/exports/departments`) | `ExportableEventItem`, `ExportDepartmentOption` | Chỉ trả metadata sự kiện/khoa công khai nội bộ, không chứa PII, email hay tọa độ GPS | Đạt |
 | Mọi lỗi | – | `ApiError` | `details` là Map tự do (§4.2); lỗi 500 và lỗi ràng buộc DB chỉ trả thông báo chung | Đạt |
 
 ## 4. Phát hiện và khuyến nghị

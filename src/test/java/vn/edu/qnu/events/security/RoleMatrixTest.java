@@ -124,6 +124,8 @@ class RoleMatrixTest {
             Endpoint.roles(GET, "/api/v1/events/{id}/qr", EVENT_OWNER),
             Endpoint.roles(GET, "/api/v1/events/{id}/participants", EVENT_OWNER),
             Endpoint.roles(GET, "/api/v1/events/{id}/export", EVENT_OWNER, SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/admin/exports/events", SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/exports/departments", EVENT_OWNER, SYSTEM_ADMIN),
             Endpoint.roles(GET, "/api/v1/classes", EVENT_OWNER, SYSTEM_ADMIN),
             // admin
             Endpoint.roles(GET, "/api/v1/admin/class-assignments", SYSTEM_ADMIN),

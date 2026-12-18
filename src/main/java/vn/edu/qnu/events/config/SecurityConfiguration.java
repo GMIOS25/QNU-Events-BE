@@ -133,6 +133,11 @@ public class SecurityConfiguration {
                     // Event attendance CSV/XLSX export: EVENT_OWNER (own events) or SYSTEM_ADMIN (UC027 / QE-63; R8: review by @GMIOS25)
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/export")
                             .hasAnyRole("EVENT_OWNER", "SYSTEM_ADMIN");
+                    // Read-only export lookups: admin event picker (SYSTEM_ADMIN) & department dropdown (EVENT_OWNER/SYSTEM_ADMIN) (UC027 / QE-63; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/exports/events")
+                            .hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/exports/departments")
+                            .hasAnyRole("EVENT_OWNER", "SYSTEM_ADMIN");
 
                     // Event listing & viewing: STUDENT, CLASS_REPRESENTATIVE, CVHT or EVENT_OWNER
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events", "/api/v1/events/{id}")

@@ -63,6 +63,16 @@ class SecurityConfigurationTest {
             return "export-ok";
         }
 
+        @GetMapping("/api/v1/admin/exports/events")
+        public String getAdminExportEvents() {
+            return "admin-export-events-ok";
+        }
+
+        @GetMapping("/api/v1/exports/departments")
+        public String getExportDepartments() {
+            return "export-departments-ok";
+        }
+
         @PostMapping("/api/v1/events")
         public String postEvents() {
             return "created";
@@ -1120,5 +1130,68 @@ class SecurityConfigurationTest {
         var cors = source.getCorsConfiguration(new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/v1/events/" + EVENT_ID + "/export"));
         assertThat(cors).isNotNull();
         assertThat(cors.getExposedHeaders()).contains("X-Request-Id", "X-Trace-Id", "Content-Disposition", "X-Export-Row-Count");
+    }
+
+    @Test
+    void adminExportEventsLookupRejectsAnonymousWith401() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/exports/events"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = {"STUDENT", "CLASS_REPRESENTATIVE", "CVHT", "EVENT_OWNER"})
+    void adminExportEventsLookupRejectsNonAdminWith403() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/exports/events"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    void adminExportEventsLookupAllowsSystemAdminOnlyWithGet() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/exports/events"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/admin/exports/events"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(delete("/api/v1/admin/exports/events"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void exportDepartmentsLookupRejectsAnonymousWith401() throws Exception {
+        mockMvc.perform(get("/api/v1/exports/departments"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = {"STUDENT", "CLASS_REPRESENTATIVE", "CVHT"})
+    void exportDepartmentsLookupRejectsNonOwnerNonAdminRolesWith403() throws Exception {
+        mockMvc.perform(get("/api/v1/exports/departments"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "EVENT_OWNER")
+    void exportDepartmentsLookupAllowsEventOwnerOnlyWithGet() throws Exception {
+        mockMvc.perform(get("/api/v1/exports/departments"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/exports/departments"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    void exportDepartmentsLookupAllowsSystemAdminOnlyWithGet() throws Exception {
+        mockMvc.perform(get("/api/v1/exports/departments"))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/v1/exports/departments"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 }
