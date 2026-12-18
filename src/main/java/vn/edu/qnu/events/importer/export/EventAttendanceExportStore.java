@@ -1,9 +1,14 @@
 package vn.edu.qnu.events.importer.export;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import vn.edu.qnu.events.common.ApiException;
 import vn.edu.qnu.events.common.ErrorCode;
+import vn.edu.qnu.events.event.EventStatus;
 
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -22,6 +27,8 @@ import java.util.function.Consumer;
 @Repository
 public class EventAttendanceExportStore {
 
+    public static final int DEFAULT_ADMIN_EVENTS_PAGE_SIZE = 20;
+    public static final int MAX_ADMIN_EVENTS_PAGE_SIZE = 100;
     private static final int FETCH_SIZE = 500;
 
     private static final String BASE_QUERY = """
@@ -122,10 +129,7 @@ public class EventAttendanceExportStore {
             params.add(filter.departmentId());
         }
         if (filter.keyword() != null) {
-            String escaped = filter.keyword()
-                    .replace("\\", "\\\\")
-                    .replace("%", "\\%")
-                    .replace("_", "\\_");
+            String escaped = escapeLikePattern(filter.keyword());
             sql.append(" AND (u.student_code ILIKE ? ESCAPE '\\' OR u.full_name ILIKE ? ESCAPE '\\')");
             params.add(escaped + "%");
             params.add("%" + escaped + "%");
@@ -180,5 +184,88 @@ public class EventAttendanceExportStore {
         );
 
         return count[0];
+    }
+
+    /**
+     * Lists non-sensitive event summaries across all owners/statuses for SYSTEM_ADMIN export selection.
+     */
+    public Page<ExportableEventItem> findExportableEvents(String keyword, EventStatus status, Pageable pageable) {
+        Pageable page = normalizeAdminEventsPage(pageable);
+        StringBuilder where = new StringBuilder(" FROM events WHERE 1 = 1");
+        List<Object> params = new ArrayList<>();
+
+        if (status != null) {
+            where.append(" AND status = ?");
+            params.add(status.name());
+        }
+        if (keyword != null) {
+            where.append(" AND title ILIKE ? ESCAPE '\\'");
+            params.add("%" + escapeLikePattern(keyword) + "%");
+        }
+
+        Long total = jdbcTemplate.queryForObject("SELECT COUNT(*)" + where, Long.class, params.toArray());
+        long totalElements = total != null ? total : 0L;
+        if (totalElements == 0L) {
+            return new PageImpl<>(List.of(), page, 0L);
+        }
+
+        List<Object> dataParams = new ArrayList<>(params);
+        dataParams.add(page.getPageSize());
+        dataParams.add(page.getOffset());
+
+        List<ExportableEventItem> items = jdbcTemplate.query(
+                """
+                SELECT id, title, status, start_at, end_at, location, activity_type,
+                       activity_points, quota_total, registered_count
+                """ + where + " ORDER BY start_at DESC, created_at DESC, id DESC LIMIT ? OFFSET ?",
+                (rs, rowNum) -> {
+                    Timestamp startAtTs = rs.getTimestamp("start_at");
+                    Timestamp endAtTs = rs.getTimestamp("end_at");
+                    return new ExportableEventItem(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("title"),
+                            rs.getString("status"),
+                            startAtTs != null ? startAtTs.toInstant() : null,
+                            endAtTs != null ? endAtTs.toInstant() : null,
+                            rs.getString("location"),
+                            rs.getString("activity_type"),
+                            rs.getInt("activity_points"),
+                            rs.getInt("quota_total"),
+                            rs.getInt("registered_count")
+                    );
+                },
+                dataParams.toArray()
+        );
+
+        return new PageImpl<>(items, page, totalElements);
+    }
+
+    /**
+     * Lists non-sensitive organization departments ordered alphabetically for export filtering.
+     */
+    public List<ExportDepartmentOption> listDepartments() {
+        return jdbcTemplate.query(
+                "SELECT id, code, name FROM org_department ORDER BY name ASC, code ASC, id ASC",
+                (rs, rowNum) -> new ExportDepartmentOption(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("code"),
+                        rs.getString("name")
+                )
+        );
+    }
+
+    private static Pageable normalizeAdminEventsPage(Pageable pageable) {
+        if (pageable == null || pageable.isUnpaged()) {
+            return PageRequest.of(0, DEFAULT_ADMIN_EVENTS_PAGE_SIZE);
+        }
+        int pageNumber = Math.max(0, pageable.getPageNumber());
+        int pageSize = Math.clamp(pageable.getPageSize(), 1, MAX_ADMIN_EVENTS_PAGE_SIZE);
+        return PageRequest.of(pageNumber, pageSize);
+    }
+
+    private static String escapeLikePattern(String raw) {
+        return raw.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
     }
 }

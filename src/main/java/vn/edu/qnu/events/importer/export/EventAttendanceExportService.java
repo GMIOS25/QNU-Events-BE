@@ -4,6 +4,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -13,9 +15,13 @@ import vn.edu.qnu.events.common.ApiException;
 import vn.edu.qnu.events.common.CurrentUser;
 import vn.edu.qnu.events.common.CurrentUserProvider;
 import vn.edu.qnu.events.common.ErrorCode;
+import vn.edu.qnu.events.event.EventStatus;
 import vn.edu.qnu.events.importer.export.EventAttendanceExportStore.EventExportHeader;
 import vn.edu.qnu.events.importer.export.EventAttendanceExportWriter.ExportSession;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -156,6 +162,55 @@ public class EventAttendanceExportService {
 
         String filename = "event-" + eventId + "-attendance." + outcome.filter().format().extension();
         return new ExportResult(content, filename, outcome.filter().format().mediaType(), outcome.rowCount());
+    }
+
+    public Page<ExportableEventItem> listExportableEventsForAdmin(String qRaw, String statusRaw, Pageable pageable) {
+        CurrentUser currentUser = CurrentUserProvider.require();
+        if (!currentUser.isSystemAdmin()) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+
+        Map<String, String> fieldErrors = new LinkedHashMap<>();
+        String keyword = null;
+        if (qRaw != null) {
+            String trimmed = qRaw.trim();
+            if (!trimmed.isEmpty()) {
+                if (trimmed.length() > EventAttendanceExportFilter.MAX_KEYWORD_LENGTH) {
+                    fieldErrors.put("q", "Từ khóa tìm kiếm tối đa 200 ký tự.");
+                } else {
+                    keyword = trimmed;
+                }
+            }
+        }
+
+        EventStatus status = null;
+        if (statusRaw != null && !statusRaw.isBlank()) {
+            try {
+                status = EventStatus.valueOf(statusRaw.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException ex) {
+                fieldErrors.put("status", "Trạng thái sự kiện phải là DRAFT, PUBLISHED hoặc CANCELLED.");
+            }
+        }
+
+        if (!fieldErrors.isEmpty()) {
+            throw new ApiException(
+                    ErrorCode.VALIDATION_FAILED,
+                    "Tham số lọc sự kiện xuất báo cáo không hợp lệ.",
+                    Map.of("fields", Map.copyOf(fieldErrors))
+            );
+        }
+
+        String finalKeyword = keyword;
+        EventStatus finalStatus = status;
+        return readOnlyTx.execute(txStatus -> store.findExportableEvents(finalKeyword, finalStatus, pageable));
+    }
+
+    public List<ExportDepartmentOption> listDepartmentsForExport() {
+        CurrentUser currentUser = CurrentUserProvider.require();
+        if (!currentUser.isSystemAdmin() && !currentUser.isEventOwner()) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+        return readOnlyTx.execute(txStatus -> store.listDepartments());
     }
 
     private void recordDeniedAuditSafely(UUID actorId, UUID eventId, String requestId) {

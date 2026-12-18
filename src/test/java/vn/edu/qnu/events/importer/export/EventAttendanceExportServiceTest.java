@@ -2,6 +2,9 @@ package vn.edu.qnu.events.importer.export;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -12,6 +15,7 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import vn.edu.qnu.events.audit.AuditService;
 import vn.edu.qnu.events.common.ApiException;
 import vn.edu.qnu.events.common.ErrorCode;
+import vn.edu.qnu.events.event.EventStatus;
 import vn.edu.qnu.events.importer.export.EventAttendanceExportService.ExportResult;
 import vn.edu.qnu.events.importer.export.EventAttendanceExportStore.EventExportHeader;
 
@@ -253,5 +257,73 @@ class EventAttendanceExportServiceTest {
 
         verify(mockSession).close();
         verifyNoInteractions(auditService);
+    }
+
+    @Test
+    void listExportableEventsForAdminEnforcesSystemAdminRoleAndValidatesFilters() {
+        UUID userId = UUID.randomUUID();
+        EventAttendanceExportService exportService = service(50_000);
+
+        for (String role : List.of("STUDENT", "CLASS_REPRESENTATIVE", "CVHT", "EVENT_OWNER")) {
+            authenticate(userId, role);
+            assertThatThrownBy(() -> exportService.listExportableEventsForAdmin(null, null, PageRequest.of(0, 20)))
+                    .isInstanceOf(ApiException.class)
+                    .extracting(ex -> ((ApiException) ex).getErrorCode())
+                    .isEqualTo(ErrorCode.FORBIDDEN);
+        }
+        verifyNoInteractions(store);
+
+        authenticate(userId, "SYSTEM_ADMIN");
+        String overlong = "a".repeat(EventAttendanceExportFilter.MAX_KEYWORD_LENGTH + 1);
+        assertThatThrownBy(() -> exportService.listExportableEventsForAdmin(overlong, "INVALID", PageRequest.of(0, 20)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException apiEx = (ApiException) ex;
+                    assertThat(apiEx.getErrorCode()).isEqualTo(ErrorCode.VALIDATION_FAILED);
+                    @SuppressWarnings("unchecked")
+                    Map<String, String> fields = (Map<String, String>) apiEx.getDetails().get("fields");
+                    assertThat(fields).containsOnlyKeys("q", "status");
+                });
+        verifyNoInteractions(store);
+
+        PageRequest pageable = PageRequest.of(1, 10);
+        ExportableEventItem sample = new ExportableEventItem(
+                UUID.randomUUID(), "Hội thảo QNU", "PUBLISHED",
+                Instant.parse("2026-12-20T02:00:00Z"), Instant.parse("2026-12-20T04:00:00Z"),
+                "Hội trường A", "Hội thảo khoa học", 5, 100, 42
+        );
+        when(store.findExportableEvents("QNU", EventStatus.PUBLISHED, pageable))
+                .thenReturn(new PageImpl<>(List.of(sample), pageable, 11));
+
+        Page<ExportableEventItem> result = exportService.listExportableEventsForAdmin("  QNU  ", "published", pageable);
+        assertThat(result.getContent()).containsExactly(sample);
+        assertThat(result.getTotalElements()).isEqualTo(11L);
+        verify(store).findExportableEvents("QNU", EventStatus.PUBLISHED, pageable);
+    }
+
+    @Test
+    void listDepartmentsForExportAllowsOwnerAndAdminAndRejectsOtherRoles() {
+        UUID userId = UUID.randomUUID();
+        EventAttendanceExportService exportService = service(50_000);
+
+        for (String role : List.of("STUDENT", "CLASS_REPRESENTATIVE", "CVHT")) {
+            authenticate(userId, role);
+            assertThatThrownBy(exportService::listDepartmentsForExport)
+                    .isInstanceOf(ApiException.class)
+                    .extracting(ex -> ((ApiException) ex).getErrorCode())
+                    .isEqualTo(ErrorCode.FORBIDDEN);
+        }
+        verifyNoInteractions(store);
+
+        List<ExportDepartmentOption> departments = List.of(
+                new ExportDepartmentOption(UUID.randomUUID(), "CNTT", "Khoa Công nghệ thông tin")
+        );
+        when(store.listDepartments()).thenReturn(departments);
+
+        authenticate(userId, "EVENT_OWNER");
+        assertThat(exportService.listDepartmentsForExport()).isEqualTo(departments);
+
+        authenticate(userId, "SYSTEM_ADMIN");
+        assertThat(exportService.listDepartmentsForExport()).isEqualTo(departments);
     }
 }
