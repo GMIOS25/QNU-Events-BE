@@ -105,7 +105,8 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(requests -> {
                     // Public endpoints
                     requests.requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll();
-                    requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/google", "/api/v1/auth/refresh").permitAll();
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/google", "/api/v1/auth/refresh",
+                            "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password", "/api/v1/auth/activate").permitAll();
 
                     if (docsEnabled) {
                         requests.requestMatchers(
@@ -117,6 +118,7 @@ public class SecurityConfiguration {
                     // Authenticated general endpoints
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/logout", "/api/v1/auth/logout-all").authenticated();
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/auth/me").authenticated();
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/change-password").authenticated();
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/me/notifications").authenticated();
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/activity-categories").authenticated();
                     requests.requestMatchers(HttpMethod.PATCH, "/api/v1/me/notifications/{id}/read", "/api/v1/me/notifications/read-all")
@@ -162,6 +164,13 @@ public class SecurityConfiguration {
                             "/api/v1/admin/users/{id}/lock",
                             "/api/v1/admin/users/{id}/unlock"
                     ).hasRole("SYSTEM_ADMIN");
+
+                    // Activation / reset links and the department list for account management (UC002 / QE-73; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.POST,
+                            "/api/v1/admin/users/{id}/activation-link",
+                            "/api/v1/admin/users/{id}/reset-link"
+                    ).hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/departments").hasRole("SYSTEM_ADMIN");
 
                     // Student CSV/XLSX import & template download: SYSTEM_ADMIN (UC025 / QE-62)
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/admin/imports/students").hasRole("SYSTEM_ADMIN");
