@@ -212,6 +212,11 @@ class SecurityConfigurationTest {
             return "import-classes-template-ok";
         }
 
+        @GetMapping("/api/v1/me/restrictions")
+        public String getMyRestrictions() {
+            return "my-restrictions-ok";
+        }
+
         @PostMapping("/api/v1/restrictions/{id}/lift")
         public String postRestrictionLift() {
             return "restriction-lift-ok";
@@ -1030,6 +1035,34 @@ class SecurityConfigurationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
         mockMvc.perform(delete("/api/v1/restrictions/" + APPEAL_ID + "/lift"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void myRestrictionsEndpointRejectsAnonymousWith401() throws Exception {
+        mockMvc.perform(get("/api/v1/me/restrictions"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = {"CLASS_REPRESENTATIVE", "EVENT_OWNER", "CVHT", "SYSTEM_ADMIN"})
+    void myRestrictionsEndpointRejectsNonStudentWith403() throws Exception {
+        mockMvc.perform(get("/api/v1/me/restrictions"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void myRestrictionsEndpointAllowsStudentOnlyWithGet() throws Exception {
+        mockMvc.perform(get("/api/v1/me/restrictions"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/me/restrictions"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mockMvc.perform(delete("/api/v1/me/restrictions"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
