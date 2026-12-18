@@ -292,4 +292,65 @@ class StudentRestrictionServiceTest {
                 "TX_BEGIN", "TX_COMMIT", "AUDIT:RESTRICTION_LIFT:REJECTED:VERSION_CONFLICT"
         );
     }
+
+    @Test
+    @DisplayName("listMyActiveOrPaused: không phải STUDENT -> 403 FORBIDDEN và không chạm store")
+    void listMyActiveOrPausedRequiresStudentRole() {
+        for (String role : List.of("EVENT_OWNER", "CLASS_REPRESENTATIVE", "CVHT", "SYSTEM_ADMIN")) {
+            authenticateAs(ownerId, role);
+            assertThatThrownBy(() -> service.listMyActiveOrPaused())
+                    .isInstanceOf(ApiException.class)
+                    .extracting(e -> ((ApiException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.FORBIDDEN);
+        }
+        verify(store, never()).findActiveOrPausedByStudentId(any(), any());
+    }
+
+    @Test
+    @DisplayName("listMyActiveOrPaused: trả ACTIVE và PAUSED theo đồng hồ server, lọc LIFTED/EXPIRED, không ghi audit")
+    void listMyActiveOrPausedResolvesStatusesAndDoesNotAudit() {
+        authenticateAs(studentId, "STUDENT");
+        UUID appealId = UUID.randomUUID();
+        UUID pausedId = UUID.randomUUID();
+        UUID liftedId = UUID.randomUUID();
+        UUID expiredId = UUID.randomUUID();
+
+        RestrictionRecord active = activeRecord(ownerId);
+        RestrictionRecord pausedEvenIfPast = new RestrictionRecord(
+                pausedId, studentId, UUID.randomUUID(), "Sự kiện đang khiếu nại", ownerId,
+                now.minus(Duration.ofHours(3)), appealId, null, null, null, now.minus(Duration.ofDays(8))
+        );
+        RestrictionRecord staleLifted = new RestrictionRecord(
+                liftedId, studentId, UUID.randomUUID(), "Đã gỡ", ownerId,
+                now.plus(Duration.ofDays(2)), null, ownerId, "Đã gỡ", now.minusSeconds(10), now.minus(Duration.ofDays(2))
+        );
+        RestrictionRecord staleExpired = new RestrictionRecord(
+                expiredId, studentId, UUID.randomUUID(), "Hết hạn", ownerId,
+                now, null, null, null, null, now.minus(Duration.ofDays(7))
+        );
+
+        when(store.findActiveOrPausedByStudentId(studentId, now))
+                .thenReturn(List.of(active, pausedEvenIfPast, staleLifted, staleExpired));
+
+        List<StudentRestrictionDto> result = service.listMyActiveOrPaused();
+
+        assertThat(result).hasSize(2);
+        assertThat(result.get(0).id()).isEqualTo(restrictionId);
+        assertThat(result.get(0).status()).isEqualTo("ACTIVE");
+        assertThat(result.get(0).sourceEventTitle()).isEqualTo("Hội thảo QNU");
+        assertThat(result.get(1).id()).isEqualTo(pausedId);
+        assertThat(result.get(1).status()).isEqualTo("PAUSED");
+        assertThat(result.get(1).pausedByAppealId()).isEqualTo(appealId);
+        verify(auditService, never()).record(any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("listMyActiveOrPaused: không có chế tài -> trả danh sách rỗng []")
+    void listMyActiveOrPausedReturnsEmptyListWhenNone() {
+        authenticateAs(studentId, "STUDENT");
+        when(store.findActiveOrPausedByStudentId(studentId, now)).thenReturn(List.of());
+
+        assertThat(service.listMyActiveOrPaused()).isEmpty();
+        verify(auditService, never()).record(any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
 }

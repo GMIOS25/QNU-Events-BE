@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.edu.qnu.events.audit.AuditService;
 import vn.edu.qnu.events.common.ApiException;
@@ -15,11 +16,13 @@ import vn.edu.qnu.events.registration.StudentRestrictionStore.RestrictionRecord;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * Manual No-show restriction lifting service for {@code EVENT_OWNER} ({@code QE-14} / {@code POST /api/v1/restrictions/{id}/lift}).
+ * Student No-show restriction query ({@code GET /api/v1/me/restrictions})
+ * and manual lifting service for {@code EVENT_OWNER} ({@code QE-14} / {@code POST /api/v1/restrictions/{id}/lift}).
  */
 @Service
 public class StudentRestrictionService {
@@ -28,6 +31,7 @@ public class StudentRestrictionService {
     static final String ACTION_RESTRICTION_LIFT = "RESTRICTION_LIFT";
     static final String TARGET_TYPE_RESTRICTION = "STUDENT_RESTRICTION";
     private static final String ACTOR_ROLE = "EVENT_OWNER";
+    private static final String STUDENT_ROLE = "STUDENT";
     private static final int MAX_REQUEST_ID_LENGTH = 64;
 
     private static final Logger log = LoggerFactory.getLogger(StudentRestrictionService.class);
@@ -47,6 +51,23 @@ public class StudentRestrictionService {
         this.auditService = auditService;
         this.clock = clock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+    }
+
+    /**
+     * Trả về danh sách chế tài {@code ACTIVE} hoặc {@code PAUSED} hiện hành của sinh viên đang đăng nhập
+     * theo đồng hồ server ({@code R9}). Không ghi audit khi đọc.
+     */
+    @Transactional(readOnly = true)
+    public List<StudentRestrictionDto> listMyActiveOrPaused() {
+        CurrentUser currentUser = CurrentUserProvider.require();
+        if (!currentUser.hasRole(STUDENT_ROLE)) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+        Instant now = Instant.now(clock);
+        return store.findActiveOrPausedByStudentId(currentUser.userId(), now).stream()
+                .map(record -> toDto(record, now))
+                .filter(dto -> "ACTIVE".equals(dto.status()) || "PAUSED".equals(dto.status()))
+                .toList();
     }
 
     public StudentRestrictionDto lift(UUID restrictionId, LiftRestrictionRequest request, String traceId) {

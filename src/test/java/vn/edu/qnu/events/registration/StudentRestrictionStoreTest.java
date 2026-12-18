@@ -219,6 +219,67 @@ class StudentRestrictionStoreTest {
                 .contains("lifted_at IS NULL");
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void findActiveOrPausedByStudentIdFiltersAndOrdersDeterministicallyWithStrictMapping() throws Exception {
+        UUID id = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID eventId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-12-16T12:00:00Z");
+        Instant bannedUntil = now.plus(Duration.ofDays(7));
+        Instant createdAt = now.minus(Duration.ofHours(1));
+
+        ResultSet rs = createPgStrictResultSet();
+        when(rs.getObject("id", UUID.class)).thenReturn(id);
+        when(rs.getObject("student_id", UUID.class)).thenReturn(studentId);
+        when(rs.getObject("source_event_id", UUID.class)).thenReturn(eventId);
+        when(rs.getString("source_event_title")).thenReturn("Hội thảo R9");
+        when(rs.getObject("source_event_owner_id", UUID.class)).thenReturn(ownerId);
+        when(rs.getTimestamp("banned_until")).thenReturn(Timestamp.from(bannedUntil));
+        when(rs.getObject("paused_by_appeal_id", UUID.class)).thenReturn(null);
+        when(rs.getObject("lifted_by", UUID.class)).thenReturn(null);
+        when(rs.getString("lifted_reason")).thenReturn(null);
+        when(rs.getTimestamp("lifted_at")).thenReturn(null);
+        when(rs.getTimestamp("created_at")).thenReturn(Timestamp.from(createdAt));
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<SqlParameterSource> paramCaptor = ArgumentCaptor.forClass(SqlParameterSource.class);
+        when(jdbcTemplate.query(sqlCaptor.capture(), paramCaptor.capture(), any(RowMapper.class)))
+                .thenAnswer(inv -> {
+                    RowMapper<Object> mapper = inv.getArgument(2);
+                    return List.of(mapper.mapRow(rs, 0));
+                });
+
+        List<RestrictionRecord> results = store.findActiveOrPausedByStudentId(studentId, now);
+
+        assertThat(results).containsExactly(new RestrictionRecord(
+                id,
+                studentId,
+                eventId,
+                "Hội thảo R9",
+                ownerId,
+                bannedUntil,
+                null,
+                null,
+                null,
+                null,
+                createdAt
+        ));
+        assertThat(sqlCaptor.getValue())
+                .contains("JOIN events e ON e.id = sr.source_event_id")
+                .contains("sr.student_id = :studentId")
+                .contains("sr.lifted_at IS NULL")
+                .contains("sr.paused_by_appeal_id IS NOT NULL OR sr.banned_until > :now")
+                .contains("ORDER BY CASE WHEN sr.paused_by_appeal_id IS NULL THEN 0 ELSE 1 END ASC")
+                .contains("sr.banned_until DESC")
+                .contains("sr.created_at DESC")
+                .contains("sr.id ASC");
+        assertThat(paramCaptor.getValue().getValue("studentId")).isEqualTo(studentId);
+        assertThat(paramCaptor.getValue().getValue("now")).isEqualTo(Timestamp.from(now));
+        verify(rs, never()).getObject(anyString(), eq(Number.class));
+    }
+
     private static ResultSet createPgStrictResultSet() throws SQLException {
         ResultSet rs = mock(ResultSet.class);
         lenient().when(rs.getObject(anyString(), eq(Number.class)))
