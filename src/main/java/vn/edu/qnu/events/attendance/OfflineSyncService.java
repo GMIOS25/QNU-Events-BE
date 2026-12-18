@@ -517,10 +517,11 @@ public class OfflineSyncService {
             String rawToken,
             Map<String, Object> baseAuditDetails
     ) {
+        String normalizedToken = rawToken != null ? rawToken.trim() : "";
         int rotationSeconds = qrTokenService.resolveEpochSeconds(event.getQrRotationSeconds());
         int graceSeconds = qrTokenService.resolveGraceSeconds(event.getQrGraceSeconds());
         QrTokenService.VerificationResult verification = qrTokenService.verifyForOfflineSync(
-                rawToken,
+                normalizedToken,
                 ctx.eventId(),
                 event.getAttendanceOpenAt(),
                 event.getAttendanceCloseAt(),
@@ -528,7 +529,7 @@ public class OfflineSyncService {
                 rotationSeconds,
                 graceSeconds
         );
-        String tokenFingerprint = qrTokenService.fingerprint(rawToken);
+        String tokenFingerprint = qrTokenService.fingerprint(normalizedToken);
         if (!verification.isValid()) {
             Map<String, Object> auditDetails = new HashMap<>(baseAuditDetails);
             auditDetails.put("tokenHash", tokenFingerprint);
