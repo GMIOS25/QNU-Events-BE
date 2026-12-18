@@ -365,4 +365,142 @@ class OfflineSyncIT {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
+
+    @Test
+    @DisplayName("6. QE-77: OFFLINE_GPS đồng bộ muộn trong 24h lưu method=OFFLINE_GPS, suspicious_flag=true ẩn khỏi SV, audit không lộ lat/lng & replay idempotent")
+    void offlineGpsLateSyncPersistsSuspiciousFlagSanitizesAuditAndReplaysIdempotently() throws Exception {
+        Instant now = Instant.now();
+        Instant openAt = now.minus(4, ChronoUnit.HOURS);
+        Instant closeAt = now.minus(2, ChronoUnit.HOURS);
+        Event event = createEvent(AttendanceMethod.GPS, openAt, closeAt, true);
+        registerStudent(event.getId(), student1Id, RegistrationStatus.REGISTERED);
+
+        Instant capturedAt = openAt.plus(30, ChronoUnit.MINUTES);
+        double lat = QNU_LAT + 0.000100; // ~11m trong bán kính 50m
+        double lng = QNU_LNG;
+        double lowAccuracy = 135.5;
+        String hash = OfflineSyncService.computeGpsPayloadSha256(event.getId(), lat, lng, lowAccuracy, capturedAt);
+
+        String body = objectMapper.writeValueAsString(Map.of("items", List.of(Map.of(
+                "clientAttemptId", "qe77-it-gps-late",
+                "payloadSha256", hash,
+                "method", "OFFLINE_GPS",
+                "capturedAt", capturedAt.toString(),
+                "latitude", lat,
+                "longitude", lng,
+                "accuracyMeters", lowAccuracy
+        ))));
+
+        MvcResult res = mockMvc.perform(post("/api/v1/events/{id}/attendance/offline-sync", event.getId())
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", "qe77-it-batch-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("ACCEPTED"))
+                .andExpect(jsonPath("$.results[0].attendanceStatus").value("ACCEPTED"))
+                .andExpect(jsonPath("$.results[0].isOfflineLateSync").value(true))
+                .andExpect(jsonPath("$.results[0].replayed").value(false))
+                .andExpect(jsonPath("$.results[0].allowedRadiusMeters").value(50))
+                .andReturn();
+
+        String rawResponse = res.getResponse().getContentAsString();
+        assertThat(rawResponse).doesNotContainIgnoringCase("suspicious");
+        assertThat(rawResponse).doesNotContain("LOW_GPS_ACCURACY");
+
+        Attendance saved = attendanceRepository.findByEventIdAndStudentIdAndStatus(event.getId(), student1Id, "ACCEPTED")
+                .orElseThrow();
+        assertThat(saved.getMethod()).isEqualTo("OFFLINE_GPS");
+        assertThat(saved.isOfflineLateSync()).isTrue();
+        assertThat(saved.isSuspiciousFlag()).isTrue();
+        assertThat(saved.getSuspiciousReason()).isEqualTo(GpsVerificationService.SUSPICIOUS_REASON_LOW_ACCURACY);
+
+        // Kiểm tra audit_logs không chứa tọa độ GPS thô (R7 / A-AUD-04)
+        List<String> auditDetailsJson = jdbcClient.sql(
+                        "SELECT details::text FROM audit_logs WHERE action = 'ATTENDANCE_OFFLINE_SYNC_ACCEPT' AND target_id = :tid"
+                )
+                .param("tid", saved.getId().toString())
+                .query(String.class)
+                .list();
+        assertThat(auditDetailsJson).hasSize(1);
+        assertThat(auditDetailsJson.getFirst()).doesNotContain("latitude").doesNotContain("longitude");
+
+        // Replay -> replayed=true, không tạo bản ghi trùng
+        mockMvc.perform(post("/api/v1/events/{id}/attendance/offline-sync", event.getId())
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", "qe77-it-batch-1-retry")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].replayed").value(true))
+                .andExpect(jsonPath("$.results[0].attendanceId").value(saved.getId().toString()));
+        assertThat(attendanceRepository.countByEventIdAndStatus(event.getId(), "ACCEPTED")).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("7. QE-77: Dùng chung trần 3 lượt giữa online /attendance/gps và offline-sync; chặn sửa payload (PAYLOAD_INTEGRITY_MISMATCH) và quá hạn 24h")
+    void offlineGpsSharesThreeAttemptLimitWithOnlineGpsAndRejectsTamperedPayload() throws Exception {
+        Instant now = Instant.now();
+        Instant openAt = now.minus(30, ChronoUnit.MINUTES);
+        Instant closeAt = now.plus(30, ChronoUnit.MINUTES);
+        Event event = createEvent(AttendanceMethod.GPS, openAt, closeAt, true);
+        registerStudent(event.getId(), student1Id, RegistrationStatus.REGISTERED);
+
+        double farLat = QNU_LAT + 0.002; // ~222m ngoài bán kính 50m
+        for (int i = 1; i <= 2; i++) {
+            mockMvc.perform(post("/api/v1/events/{id}/attendance/gps", event.getId())
+                            .header("Authorization", "Bearer " + student1Token)
+                            .header("Idempotency-Key", "qe77-it-online-gps-" + i)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "latitude", farLat,
+                                    "longitude", QNU_LNG,
+                                    "accuracyMeters", 15.0
+                            ))))
+                    .andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.code").value("GPS_OUT_OF_RANGE"));
+        }
+
+        Instant capturedAt = now.minus(5, ChronoUnit.MINUTES);
+        // Mục 1 sửa tọa độ nhưng giữ hash sai (PAYLOAD_INTEGRITY_MISMATCH -> lượt 3); Mục 2 trong bán kính bị 409 ATTEMPT_LIMIT_REACHED
+        String tamperedHash = OfflineSyncService.computeGpsPayloadSha256(event.getId(), farLat, QNU_LNG, 15.0, capturedAt);
+        String validHash = OfflineSyncService.computeGpsPayloadSha256(event.getId(), QNU_LAT, QNU_LNG, 12.0, capturedAt);
+
+        String body = objectMapper.writeValueAsString(Map.of("items", List.of(
+                Map.of(
+                        "clientAttemptId", "qe77-it-tampered-3",
+                        "payloadSha256", tamperedHash,
+                        "method", "OFFLINE_GPS",
+                        "capturedAt", capturedAt.toString(),
+                        "latitude", QNU_LAT,
+                        "longitude", QNU_LNG,
+                        "accuracyMeters", 15.0
+                ),
+                Map.of(
+                        "clientAttemptId", "qe77-it-blocked-4",
+                        "payloadSha256", validHash,
+                        "method", "OFFLINE_GPS",
+                        "capturedAt", capturedAt.toString(),
+                        "latitude", QNU_LAT,
+                        "longitude", QNU_LNG,
+                        "accuracyMeters", 12.0
+                )
+        )));
+
+        mockMvc.perform(post("/api/v1/events/{id}/attendance/offline-sync", event.getId())
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", "qe77-it-quota-batch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].reasonCode").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.results[0].detailReason").value("PAYLOAD_INTEGRITY_MISMATCH"))
+                .andExpect(jsonPath("$.results[0].attemptCount").value(3))
+                .andExpect(jsonPath("$.results[0].remainingAttempts").value(0))
+                .andExpect(jsonPath("$.results[1].reasonCode").value("ATTEMPT_LIMIT_REACHED"))
+                .andExpect(jsonPath("$.results[1].httpStatus").value(409));
+
+        assertThat(attemptRepository.countByEventIdAndStudentIdAndCountedTrue(event.getId(), student1Id)).isEqualTo(3L);
+        assertThat(attendanceRepository.countByEventIdAndStatus(event.getId(), "ACCEPTED")).isEqualTo(0L);
+    }
 }
