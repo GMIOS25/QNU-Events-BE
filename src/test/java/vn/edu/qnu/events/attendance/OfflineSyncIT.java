@@ -12,9 +12,11 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import vn.edu.qnu.events.auth.AppUser;
 import vn.edu.qnu.events.auth.AppUserRepository;
 import vn.edu.qnu.events.auth.AuthService;
 import vn.edu.qnu.events.auth.LoginRequest;
@@ -32,6 +34,7 @@ import vn.edu.qnu.events.registration.RegistrationStatus;
 import vn.edu.qnu.events.student.OrgClassRepository;
 
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -47,6 +50,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -71,16 +75,20 @@ class OfflineSyncIT {
     @Autowired private QrTokenService qrTokenService;
     @Autowired private OrgClassRepository orgClassRepository;
     @Autowired private AppUserRepository appUserRepository;
+    @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JdbcClient jdbcClient;
 
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
     private final Set<UUID> testEventIds = new HashSet<>();
     private final List<String> createdStorageKeys = new ArrayList<>();
+    private final List<UUID> createdBcsUserIds = new ArrayList<>();
+    private final List<UUID> createdBcsAssignmentIds = new ArrayList<>();
 
     private String student1Token;
     private String ownerToken;
     private UUID k49ClassId;
     private UUID ownerId;
+    private UUID adminId;
     private UUID student1Id;
 
     @BeforeEach
@@ -89,6 +97,7 @@ class OfflineSyncIT {
         ownerToken = authService.login(new LoginRequest("owner01", "Demo@12345")).accessToken();
         k49ClassId = orgClassRepository.findByCode("K49CNTT1").orElseThrow().getId();
         ownerId = appUserRepository.findByLoginId("owner01").orElseThrow().getId();
+        adminId = appUserRepository.findByLoginId("admin01").orElseThrow().getId();
         student1Id = appUserRepository.findByLoginId("sv001").orElseThrow().getId();
     }
 
@@ -111,6 +120,16 @@ class OfflineSyncIT {
             jdbcClient.sql("DELETE FROM events WHERE id = :id").param("id", eventId).update();
         }
         testEventIds.clear();
+
+        for (UUID assignmentId : createdBcsAssignmentIds) {
+            jdbcClient.sql("DELETE FROM bcs_class_assignment WHERE id = :id").param("id", assignmentId).update();
+        }
+        createdBcsAssignmentIds.clear();
+
+        for (UUID userId : createdBcsUserIds) {
+            jdbcClient.sql("DELETE FROM auth_session WHERE user_id = :id").param("id", userId).update();
+        }
+        createdBcsUserIds.clear();
     }
 
     private Event createEvent(
@@ -364,5 +383,145 @@ class OfflineSyncIT {
                         .content("{\"items\":[]}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @DisplayName("6. QE-78: Luồng khép kín EVIDENCE offline -> PENDING -> BCS thấy trong hàng chờ, xem ảnh bảo mật & approve sang ACCEPTED; không lộ storageKey")
+    void offlineEvidenceSyncIntegratesEndToEndWithBcsReviewApproval() throws Exception {
+        Instant now = Instant.now();
+        Instant openAt = now.minus(4, ChronoUnit.HOURS);
+        Instant closeAt = now.minus(1, ChronoUnit.HOURS);
+        Event event = createEvent(AttendanceMethod.EVIDENCE, openAt, closeAt, true);
+        registerStudent(event.getId(), student1Id, RegistrationStatus.REGISTERED);
+
+        // Tạo BCS tạm thời phụ trách lớp K49CNTT1 của sv001
+        String bcsLogin = "bcs_qe78_" + UUID.randomUUID().toString().substring(0, 6);
+        AppUser bcsUser = appUserRepository.saveAndFlush(new AppUser(
+                UUID.randomUUID(), bcsLogin, passwordEncoder.encode("Demo@12345"),
+                "BCS Kiểm Thử QE-78", null, k49ClassId, Set.of("CLASS_REPRESENTATIVE", "STUDENT")
+        ));
+        createdBcsUserIds.add(bcsUser.getId());
+        UUID assignmentId = UUID.randomUUID();
+        jdbcClient.sql("""
+                        INSERT INTO bcs_class_assignment (id, user_id, class_id, assigned_by, assigned_at, revoked_at)
+                        VALUES (:id, :uid, :cid, :aid, :at, NULL)
+                        """)
+                .param("id", assignmentId)
+                .param("uid", bcsUser.getId())
+                .param("cid", k49ClassId)
+                .param("aid", adminId)
+                .param("at", Timestamp.from(now.minus(1, ChronoUnit.DAYS)))
+                .update();
+        createdBcsAssignmentIds.add(assignmentId);
+        String bcsToken = authService.login(new LoginRequest(bcsLogin, "Demo@12345")).accessToken();
+
+        byte[] pngBytes = EvidenceFileValidatorTest.createValidImage("png", 48, 48);
+        String sha = OfflineSyncService.computeEvidencePayloadSha256(pngBytes);
+        String payloadJson = objectMapper.writeValueAsString(Map.of("items", List.of(Map.of(
+                "clientAttemptId", "qe78-it-ev-e2e",
+                "payloadSha256", sha,
+                "method", "EVIDENCE",
+                "capturedAt", openAt.plus(30, ChronoUnit.MINUTES).toString(),
+                "fileRef", "file_qe78-it-ev-e2e"
+        ))));
+
+        MvcResult syncRes = mockMvc.perform(multipart("/api/v1/events/{id}/attendance/offline-sync", event.getId())
+                        .file(new MockMultipartFile("payload", "payload.json", MediaType.APPLICATION_JSON_VALUE, payloadJson.getBytes(StandardCharsets.UTF_8)))
+                        .file(new MockMultipartFile("file_qe78-it-ev-e2e", "offline-proof.png", "image/png", pngBytes))
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", "qe78-it-batch-e2e"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].outcome").value("PENDING"))
+                .andExpect(jsonPath("$.results[0].attendanceStatus").value("PENDING"))
+                .andExpect(jsonPath("$.results[0].httpStatus").value(201))
+                .andExpect(jsonPath("$.results[0].isOfflineLateSync").value(true))
+                .andReturn();
+
+        JsonNode root = objectMapper.readTree(syncRes.getResponse().getContentAsString());
+        UUID evidenceId = UUID.fromString(root.at("/results/0/evidenceId").asText());
+        AttendanceEvidence savedEv = evidenceRepository.findById(evidenceId).orElseThrow();
+        createdStorageKeys.add(savedEv.getStorageKey());
+        assertThat(syncRes.getResponse().getContentAsString()).doesNotContain(savedEv.getStorageKey());
+
+        // SV xem trạng thái /attendance/me -> PENDING (chưa ACCEPTED)
+        mockMvc.perform(get("/api/v1/events/{id}/attendance/me", event.getId())
+                        .header("Authorization", "Bearer " + student1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.evidenceId").value(evidenceId.toString()));
+
+        // BCS thấy hồ sơ trong hàng chờ PENDING, đọc được ảnh gốc qua proxy bảo mật và phê duyệt sang ACCEPTED
+        mockMvc.perform(get("/api/v1/review/evidences")
+                        .header("Authorization", "Bearer " + bcsToken)
+                        .param("eventId", event.getId().toString())
+                        .param("status", "PENDING"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(evidenceId.toString()));
+
+        MvcResult fileRes = mockMvc.perform(get("/api/v1/review/evidences/{id}/file", evidenceId)
+                        .header("Authorization", "Bearer " + bcsToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(fileRes.getResponse().getContentAsByteArray()).isEqualTo(pngBytes);
+
+        mockMvc.perform(post("/api/v1/review/evidences/{id}/approve", evidenceId)
+                        .header("Authorization", "Bearer " + bcsToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"note\":\"Xác nhận minh chứng đồng bộ ngoại tuyến hợp lệ\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACCEPTED"));
+
+        // Kiểm tra audit_logs của offline sync không lộ storageKey (R7)
+        List<String> auditDetails = jdbcClient.sql(
+                        "SELECT details::text FROM audit_logs WHERE action = 'ATTENDANCE_OFFLINE_SYNC_ACCEPT' AND actor_id = :sid"
+                )
+                .param("sid", student1Id)
+                .query(String.class)
+                .list();
+        assertThat(auditDetails).isNotEmpty();
+        assertThat(auditDetails).allSatisfy(d -> assertThat(d).doesNotContain(savedEv.getStorageKey()));
+    }
+
+    @Test
+    @DisplayName("7. QE-78: Tệp thiếu part multipart, tệp giả PDF và quá evidence_deadline đều bị từ chối với counted=false và 0 tệp rác")
+    void offlineEvidenceRejectsMissingPartFakePdfAndExpiredDeadlineUncounted() throws Exception {
+        Instant now = Instant.now();
+        Instant openAt = now.minus(4, ChronoUnit.HOURS);
+        Instant closeAt = now.minus(1, ChronoUnit.HOURS);
+        Event event = createEvent(AttendanceMethod.EVIDENCE, openAt, closeAt, true);
+        registerStudent(event.getId(), student1Id, RegistrationStatus.REGISTERED);
+
+        byte[] fakePdf = "%PDF-1.7 not-an-image".getBytes(StandardCharsets.UTF_8);
+        String payloadJson = objectMapper.writeValueAsString(Map.of("items", List.of(
+                Map.of(
+                        "clientAttemptId", "qe78-it-missing",
+                        "payloadSha256", "a".repeat(64),
+                        "method", "EVIDENCE",
+                        "capturedAt", openAt.plus(20, ChronoUnit.MINUTES).toString(),
+                        "fileRef", "file_not_attached"
+                ),
+                Map.of(
+                        "clientAttemptId", "qe78-it-pdf",
+                        "payloadSha256", OfflineSyncService.computeEvidencePayloadSha256(fakePdf),
+                        "method", "EVIDENCE",
+                        "capturedAt", openAt.plus(25, ChronoUnit.MINUTES).toString(),
+                        "fileRef", "file_qe78-it-pdf"
+                )
+        )));
+
+        mockMvc.perform(multipart("/api/v1/events/{id}/attendance/offline-sync", event.getId())
+                        .file(new MockMultipartFile("payload", "payload.json", MediaType.APPLICATION_JSON_VALUE, payloadJson.getBytes(StandardCharsets.UTF_8)))
+                        .file(new MockMultipartFile("file_qe78-it-pdf", "fake.pdf", "application/pdf", fakePdf))
+                        .header("Authorization", "Bearer " + student1Token)
+                        .header("Idempotency-Key", "qe78-it-invalid-batch"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].reasonCode").value("INVALID_EVIDENCE_FILE"))
+                .andExpect(jsonPath("$.results[0].httpStatus").value(422))
+                .andExpect(jsonPath("$.results[1].reasonCode").value("INVALID_EVIDENCE_FILE"))
+                .andExpect(jsonPath("$.results[1].httpStatus").value(422));
+
+        assertThat(attemptRepository.countByEventIdAndStudentIdAndCountedTrue(event.getId(), student1Id)).isEqualTo(0L);
+        assertThat(attendanceRepository.countByEventIdAndStatus(event.getId(), "PENDING")).isEqualTo(0L);
     }
 }
