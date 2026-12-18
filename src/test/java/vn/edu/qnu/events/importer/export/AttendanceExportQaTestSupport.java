@@ -26,11 +26,14 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.StringReader;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -45,7 +48,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+import java.util.zip.ZipFile;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -489,14 +492,31 @@ final class AttendanceExportQaTestSupport {
             jdbcClient.sql("DELETE FROM user_role WHERE user_id IN (:ids)")
                     .param("ids", createdUserIds)
                     .update();
-            jdbcClient.sql("DELETE FROM app_user WHERE id IN (:ids)")
+            // Detach class_id & lock users referenced by immutable audit_logs before deleting classes
+            jdbcClient.sql("""
+                    UPDATE app_user u
+                    SET class_id = NULL, status = 'LOCKED'
+                    WHERE u.id IN (:ids)
+                      AND EXISTS (SELECT 1 FROM audit_logs a WHERE a.actor_id = u.id)
+                    """)
+                    .param("ids", createdUserIds)
+                    .update();
+            jdbcClient.sql("""
+                    DELETE FROM app_user u
+                    WHERE u.id IN (:ids)
+                      AND NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.actor_id = u.id)
+                    """)
                     .param("ids", createdUserIds)
                     .update();
             createdUserIds.clear();
         }
 
         for (String prefix : createdBulkLoginPrefixes) {
-            jdbcClient.sql("DELETE FROM app_user WHERE login_id LIKE :pattern")
+            jdbcClient.sql("""
+                    DELETE FROM app_user u
+                    WHERE u.login_id LIKE :pattern
+                      AND NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.actor_id = u.id)
+                    """)
                     .param("pattern", prefix + "%")
                     .update();
         }
@@ -571,16 +591,24 @@ final class AttendanceExportQaTestSupport {
 
     static Map<String, String> readAllXlsxXmlEntries(byte[] xlsxBytes) throws IOException {
         Map<String, String> entries = new LinkedHashMap<>();
-        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(xlsxBytes))) {
-            ZipEntry entry;
-            while ((entry = zis.getNextEntry()) != null) {
-                String name = entry.getName();
-                String lower = name.toLowerCase(Locale.ROOT);
-                if (!entry.isDirectory() && (lower.endsWith(".xml") || lower.endsWith(".rels"))) {
-                    byte[] entryBytes = zis.readAllBytes();
-                    entries.put(name, new String(entryBytes, StandardCharsets.UTF_8));
+        Path tempZip = Files.createTempFile("qa-xlsx-", ".zip");
+        try {
+            Files.write(tempZip, xlsxBytes);
+            try (ZipFile zipFile = new ZipFile(tempZip.toFile(), StandardCharsets.UTF_8)) {
+                var enumEntries = zipFile.entries();
+                while (enumEntries.hasMoreElements()) {
+                    ZipEntry entry = enumEntries.nextElement();
+                    String name = entry.getName();
+                    String lower = name.toLowerCase(Locale.ROOT);
+                    if (!entry.isDirectory() && (lower.endsWith(".xml") || lower.endsWith(".rels"))) {
+                        try (InputStream is = zipFile.getInputStream(entry)) {
+                            entries.put(name, new String(is.readAllBytes(), StandardCharsets.UTF_8));
+                        }
+                    }
                 }
             }
+        } finally {
+            Files.deleteIfExists(tempZip);
         }
         return entries;
     }
