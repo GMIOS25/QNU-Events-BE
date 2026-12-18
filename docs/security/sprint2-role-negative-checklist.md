@@ -1,14 +1,14 @@
 # Checklist kiểm thử phủ định 5 vai trò — Sprint 2 (QE-165)
 
 > Story: QE-49 (NFR-SEC). Đi kèm bản rà DTO/header/PII [`sprint2-dto-pii-review.md`](sprint2-dto-pii-review.md) (QE-164).
-> Phạm vi: mọi endpoint REST trên `develop` sau khi merge BE #81, #82, #84, #85, #91, #94; thêm tra cứu nhật ký kiểm toán (QE-207); thêm lịch sự kiện theo vai trò (QE-105); thêm đồng bộ điểm danh ngoại tuyến (QE-33); thêm danh sách người tham gia của chủ sự kiện (QE-75); thêm tra cứu chế tài hiện hành của sinh viên (`QE-14` / `GET /me/restrictions`); thêm quản trị tài khoản của SYSTEM_ADMIN (QE-35). Chưa gồm QE-63 (export).
+> Phạm vi: mọi endpoint REST trên `develop` sau khi merge BE #81, #82, #84, #85, #91, #94; thêm tra cứu nhật ký kiểm toán (QE-207); thêm lịch sự kiện theo vai trò (QE-105); thêm đồng bộ điểm danh ngoại tuyến (QE-33); thêm danh sách người tham gia của chủ sự kiện (QE-75); thêm tra cứu chế tài hiện hành của sinh viên (`QE-14` / `GET /me/restrictions`); thêm quản trị tài khoản của SYSTEM_ADMIN (QE-35); thêm xuất báo cáo điểm danh (QE-63).
 
 ## 1. Cách đọc và chạy
 
 Checklist có hai tầng:
 
 1. **Tầng vai trò (401/403)**, bảng §2. Kiểm tự động bằng `security/RoleMatrixTest` (unit, không cần DB) trên `SecurityConfiguration` thật:
-   - mỗi endpoint × 6 trạng thái (khách + 5 vai trò), tổng 414 ca (69 endpoint);
+   - mỗi endpoint × 6 trạng thái (khách + 5 vai trò), tổng 420 ca (70 endpoint);
    - đường dẫn hoặc method không khai báo: khách 401, mọi vai trò 403 (`denyAll`);
    - `matrixCoversEveryRegisteredEndpoint`: tập endpoint trong ma trận phải trùng khớp tập endpoint thật của các `@RestController`. Thêm endpoint mà không thêm dòng vào ma trận (hoặc ngược lại) thì test fail.
 2. **Tầng phạm vi dữ liệu (404/403)**, bảng §3. Đúng vai trò nhưng sai chủ sở hữu, sai lớp hoặc sai người. Kiểm trong IT của từng module; ca chưa có test được bổ sung ở `security/DataScopeNegativeIT`.
@@ -54,6 +54,7 @@ Lệnh chạy:
 | `DELETE /events/{id}` | 401 | 403 | 403 | ✅ | 403 | 403 |
 | `GET /events/{id}/qr` | 401 | 403 | 403 | ✅ | 403 | 403 |
 | `GET /events/{id}/participants` | 401 | 403 | 403 | ✅ | 403 | 403 |
+| `GET /events/{id}/export` | 401 | 403 | 403 | ✅ | 403 | ✅ |
 | `GET /classes` | 401 | 403 | 403 | ✅ | 403 | ✅ |
 | `GET /admin/class-assignments` | 401 | 403 | 403 | 403 | 403 | ✅ |
 | `POST /admin/class-assignments/bcs` | 401 | 403 | 403 | 403 | 403 | ✅ |
@@ -129,6 +130,7 @@ Lệnh chạy:
 | S-19 | Owner xem danh sách người tham gia của sự kiện thuộc Owner khác, hoặc của sự kiện không tồn tại | 404, không trả dòng nào | `EventParticipantsIT.eventOutsideOwnershipReturns404` |
 | S-20 | SV B gọi `GET /me/restrictions` khi chỉ SV A có chế tài; hoặc gọi khi chế tài đã gỡ/hết hạn | `200 []`, không lộ chế tài của SV khác | `StudentMyRestrictionsIT.rbacEmptyListCrossStudentIsolationAndNoReadAudit`, `fullLifecycleTransitionsAndDeterministicOrdering` |
 | S-21 | Admin quản trị tài khoản: tự khóa; tự gỡ `SYSTEM_ADMIN` của mình; hai admin gỡ vai trò của nhau cùng lúc; gỡ vai trò cuối cùng của tài khoản; cấp `EVENT_OWNER` thiếu hoặc sai `unitId`; thao tác trên tài khoản không tồn tại | 403 / 400 / 404, không đổi DB; bị từ chối vẫn ghi audit `DENIED` | `AdminUserIT.adminCannotLockOwnAccount`, `adminCannotRevokeOwnAdminRole`, `lastRoleCannotBeRevoked`, `grantingEventOwnerRequiresAnExistingUnit`, `unknownUserReturns404`; `AdminUserConcurrentRevocationIT.simultaneousMutualRevocationKeepsOneSystemAdmin` (mới) |
+| S-22 | Owner xuất báo cáo sự kiện thuộc Owner khác hoặc không tồn tại; giữ nguyên quyền SYSTEM_ADMIN trên mọi sự kiện | 404 + ghi audit `EVENT_EXPORT_DENIED` khi sai Owner; 200 với Owner sở hữu và Admin | `EventAttendanceExportIT.enforcesRoleAndScopeAccessControlWithAuditTrail` |
 
 ## 4. Nhận xét
 
@@ -151,6 +153,4 @@ Chạy trên môi trường staging với tài khoản thật của từng vai t
 
 ## 6. Còn lại
 
-Sau khi merge QE-63 (export):
-- thêm dòng vào `RoleMatrixTest.MATRIX` và bảng §2 (`matrixCoversEveryRegisteredEndpoint` sẽ fail đến khi thêm);
-- bổ sung ca phạm vi vào §3, đặc biệt export: Owner chỉ xuất sự kiện của mình, CVHT/BCS chỉ xuất lớp phụ trách.
+- Đồng bộ kiểm tra phạm vi bổ sung nếu mở rộng xuất báo cáo theo lớp cho `CVHT` hoặc `CLASS_REPRESENTATIVE` ở các story sau (hiện `GET /events/{id}/export` chỉ mở cho `EVENT_OWNER` và `SYSTEM_ADMIN` theo hợp đồng `QE-63`).

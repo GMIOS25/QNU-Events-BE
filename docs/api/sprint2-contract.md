@@ -436,7 +436,7 @@ interface AppealDto {
 | `GET` | `/api/v1/admin/imports/{departments\|specializations\|intake-programs\|classes}/template` | `SYSTEM_ADMIN` | Query: `format=csv\|xlsx` (mặc định `csv`) | File stream (`text/csv;charset=UTF-8` có BOM / `.xlsx` cột mã định dạng Text) | Trả `400 VALIDATION_FAILED` nếu `format` ngoài `csv\|xlsx`. |
 | `POST` | `/api/v1/admin/imports/students` | `SYSTEM_ADMIN` | `multipart/form-data`: `file`; Query: `importMode?` (`UPSERT` \| `CREATE_ONLY` \| `SKIP_EXISTING`), `dryRun?` (`boolean`, mặc định `false`), `allowClassTransfer?` (`boolean`, mặc định `false`) | `200 ImportReport` | `QNU-Events-BE/docs/import-contract/student-import-contract.md` |
 | `GET` | `/api/v1/admin/imports/students/template` | `SYSTEM_ADMIN` | Query: `format=csv\|xlsx` (mặc định `csv`) | File stream (`text/csv;charset=UTF-8` có BOM / `.xlsx` cột mã định dạng Text) | Trả `400 VALIDATION_FAILED` nếu `format` ngoài `csv\|xlsx`. CORS chỉ expose `X-Request-Id`/`X-Trace-Id` (không expose `Content-Disposition`) nên FE đặt tên tệp `qnu-students-template.{csv\|xlsx}`. |
-| `GET` | `/api/v1/events/{id}/export` | `EVENT_OWNER` / `SYSTEM_ADMIN` | Query: `format=csv\|xlsx` | File stream (`UTF-8 BOM` / `.xlsx`) | Chống Formula Injection (`'=`, `'+`, `'-`, `'@`), **không** xuất URL ảnh Evidence (`QE-63`). |
+| `GET` | `/api/v1/events/{id}/export` | `EVENT_OWNER` *(sự kiện của mình)* / `SYSTEM_ADMIN` | Query: `format?` (`csv`\|`xlsx`, mặc định `csv`), `status?`, `attendance?`, `method?`, `classId?`, `departmentId?`, `q?` | File stream (`text/csv;charset=UTF-8` có BOM / `.xlsx`), kèm header `Content-Disposition`, `X-Export-Row-Count`, `Cache-Control: no-store, private` | Chống Formula Injection (`=`, `+`, `-`, `@`, `\t`, `\r`, `\n`), **không** xuất PII/GPS/Evidence (`QE-63`). Chi tiết ở mục bên dưới. |
 | `GET` | `/api/v1/admin/audit-logs` | `SYSTEM_ADMIN` | Query: `action?`, `actorId?`, `actorLoginId?`, `actorRole?`, `targetType?`, `targetId?`, `outcome?` (`SUCCESS`\|`REJECTED`\|`DENIED`), `requestId?`, `from?`, `to?` (ISO-8601, ví dụ `2026-12-01T00:00:00Z`), `page`, `size` | `200 Page<AuditLogDto>` | Lọc đa tiêu chí kết hợp AND, mới nhất trước (`QE-23` / `QE-207`, `A-AUD-01..05`). Chi tiết ở mục `AuditLogDto` bên dưới. |
 | `GET` | `/api/v1/admin/audit-logs/actions` | `SYSTEM_ADMIN` | – | `200 string[]` | Danh sách `action` đã từng ghi, theo thứ tự chữ cái; dùng cho bộ lọc trên giao diện (`QE-207`). |
 
@@ -468,6 +468,29 @@ interface AuditLogDto {
 - **Lỗi:** `outcome` ngoài 3 giá trị, `from >= to`, thời gian hoặc `actorId` sai định dạng → `400 VALIDATION_FAILED`.
 - **Chỉ đọc:** không có API tạo/sửa/xóa nhật ký; `POST`/`PUT`/`DELETE` trả `403`. Bảng `audit_logs` có trigger chặn `UPDATE`/`DELETE`.
 - **Ghi vết tra cứu:** mỗi lần gọi danh sách ghi `AUDIT_LOG_SEARCHED` (`targetType = AUDIT_LOG`, `details` gồm bộ lọc, `page`, `size`, `totalElements`; `requestId` lấy từ header `X-Request-Id`). `/actions` không ghi.
+
+### Xuất báo cáo điểm danh (`GET /api/v1/events/{id}/export` — `QE-63`, `A-QE63-01..06`)
+
+- **Phân quyền & phạm vi:**
+  - Chỉ `EVENT_OWNER` (sự kiện do mình tạo) và `SYSTEM_ADMIN` (mọi sự kiện). Vai trò khác (`STUDENT`, `CLASS_REPRESENTATIVE`, `CVHT`) nhận `403 FORBIDDEN`; chưa đăng nhập nhận `401 UNAUTHENTICATED`.
+  - `EVENT_OWNER` truy cập sự kiện của chủ sự kiện khác hoặc sự kiện không tồn tại nhận `404 NOT_FOUND` (kèm ghi audit `EVENT_EXPORT_DENIED` khi sự kiện tồn tại nhưng khác chủ sở hữu; kiểm tra phạm vi trước khi kiểm tra tham số lọc). Xuất được ở mọi trạng thái sự kiện (`DRAFT`, `PUBLISHED`, `CANCELLED`).
+- **Bộ lọc máy chủ (kết hợp AND):**
+  - `format`: `csv` (mặc định khi bỏ qua) \| `xlsx`; chuỗi rỗng hoặc ngoài danh mục trả `400 VALIDATION_FAILED`.
+  - `status`: `REGISTERED` \| `WAITING_LIST` \| `CANCELLED` \| `NO_SHOW` (bỏ qua trả mọi lần đăng ký mới nhất của từng sinh viên trong sự kiện).
+  - `attendance`: `ACCEPTED` \| `PENDING` \| `REJECTED` \| `NOT_CHECKED_IN` (ưu tiên bản ghi `ACCEPTED`, nếu không lấy bản ghi mới nhất, khớp `QE-75` / `QE-58`).
+  - `method`: `DYNAMIC_QR` \| `GPS` \| `EVIDENCE` \| `PROXY_EVIDENCE` \| `OFFLINE_QR` \| `OFFLINE_GPS`.
+  - `classId`, `departmentId`: UUID hợp lệ.
+  - `q`: khớp tiền tố MSSV hoặc đoạn chứa trong họ tên (`ILIKE`, không phân biệt hoa thường, escape `\`, `%`, `_`; tối đa `200` ký tự sau `trim`).
+- **15 cột được phê duyệt theo thứ tự cố định:** `STT`, `Mã sự kiện`, `Tên sự kiện`, `Loại hoạt động`, `MSSV`, `Họ và tên`, `Mã lớp`, `Tên lớp`, `Khoa`, `Trạng thái đăng ký`, `Thời gian đăng ký (GMT+7)`, `Trạng thái điểm danh`, `Phương thức điểm danh`, `Thời gian điểm danh (GMT+7)`, `Điểm hoạt động` (`event.activityPoints` khi `attendanceStatus === "ACCEPTED"` và sự kiện khác `CANCELLED`, ngược lại `0`).
+- **An toàn dữ liệu & định dạng:**
+  - CSV dùng UTF-8 có BOM (`\uFEFF`) và `RFC4180`; XLSX dùng `SXSSFWorkbook(100)` với định dạng văn bản (`@`) cho các cột mã/chuỗi để giữ nguyên số `0` đầu MSSV và **0** ô kiểu `FORMULA`.
+  - Trung hòa Formula Injection bằng tiền tố `'` cho mọi ô văn bản bắt đầu bằng `=`, `+`, `-`, `@`, `\t`, `\r`, `\n` (kể cả sau khoảng trắng/NBSP đầu chuỗi).
+  - Tuyệt đối không xuất `personal_email`, `email`, CCCD, ngày sinh, tọa độ GPS sinh viên, cờ nghi ngờ GPS, `storage_key`/URL ảnh Evidence, `response_body` hay `password_hash`.
+- **Tập rỗng, giới hạn dòng & header tải về:**
+  - Tập rỗng vẫn trả `200 OK` kèm tệp hợp lệ chỉ gồm dòng tiêu đề 15 cột và `X-Export-Row-Count: 0`.
+  - Trần mặc định `app.export.max-rows = 50000` (vượt ngưỡng trả `400 VALIDATION_FAILED`).
+  - Header phản hồi gồm `Content-Disposition: attachment; filename="event-{id}-attendance.{csv|xlsx}"`, `X-Export-Row-Count`, `Cache-Control: no-store, private`, `Pragma: no-cache`, `X-Content-Type-Options: nosniff` (CORS expose `Content-Disposition` và `X-Export-Row-Count`).
+  - Ghi audit hậu giao dịch: `EVENT_EXPORT` (`format`, `rowCount`, `filters` không chứa từ khóa thô) và `EVENT_EXPORT_DENIED`.
 
 ### `ImportReport` & Mã lỗi Cấp Tệp (`QE-104`, `QE-62`)
 
