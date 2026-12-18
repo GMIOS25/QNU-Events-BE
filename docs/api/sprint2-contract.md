@@ -22,7 +22,59 @@
 | `DELETE` | `/api/v1/admin/class-assignments/bcs/{id}` | `SYSTEM_ADMIN` | — | `204 No Content` *(gán `revoked_at = now()`)* | `403 FORBIDDEN`, `404 NOT_FOUND` |
 | `POST` | `/api/v1/admin/class-assignments/advisor` | `SYSTEM_ADMIN` | `{ userId, classId }` | `201 { id, userId, classId, assignedAt }` | `403 FORBIDDEN`, `404 NOT_FOUND`, `409 VERSION_CONFLICT` |
 | `DELETE` | `/api/v1/admin/class-assignments/advisor/{id}` | `SYSTEM_ADMIN` | — | `204 No Content` *(gán `revoked_at = now()`)* | `403 FORBIDDEN`, `404 NOT_FOUND` |
-| `GET/POST/PATCH` | `/api/v1/admin/users/**` | `SYSTEM_ADMIN` | Cấp TK, gán role trong 5 vai trò + `unitId`, khóa/mở khóa | `200/201 AdminUserDto` *(thu hồi phiên tức thì qua `auth_version + 1`)* | `403 FORBIDDEN`, `404 NOT_FOUND`, `409 VERSION_CONFLICT` |
+| `GET` | `/api/v1/admin/users` | `SYSTEM_ADMIN` | Query: `q?` (tiền tố MSSV hoặc tên đăng nhập, hoặc đoạn chứa trong họ tên/email), `role?` (`STUDENT` \| `CLASS_REPRESENTATIVE` \| `EVENT_OWNER` \| `CVHT` \| `SYSTEM_ADMIN`), `status?` (`ACTIVE` \| `LOCKED`), `page?` (mặc định 0), `size?` (mặc định 20, tối đa 100) | `200 AdminUserPage` *(sắp theo `loginId`)* | `403 FORBIDDEN`, `400 VALIDATION_FAILED` |
+| `GET` | `/api/v1/admin/users/{id}` | `SYSTEM_ADMIN` | — | `200 AdminUserDto` | `403 FORBIDDEN`, `400 VALIDATION_FAILED`, `404 NOT_FOUND` |
+| `POST` | `/api/v1/admin/users/{id}/grant-role` | `SYSTEM_ADMIN` | `{ role, unitId?, reason }` (`reason` 1–500 ký tự; `unitId` bắt buộc khi `role = EVENT_OWNER`) | `200 AdminUserChangeResponse` | `403 FORBIDDEN`, `400 VALIDATION_FAILED` (`fields.unitId`), `404 NOT_FOUND` |
+| `POST` | `/api/v1/admin/users/{id}/revoke-role` | `SYSTEM_ADMIN` | `{ role, reason }` | `200 AdminUserChangeResponse` | `403 FORBIDDEN` (tự gỡ `SYSTEM_ADMIN`, admin cuối cùng), `400 VALIDATION_FAILED` (vai trò cuối cùng), `404 NOT_FOUND` |
+| `POST` | `/api/v1/admin/users/{id}/lock` | `SYSTEM_ADMIN` | `{ reason }` | `200 AdminUserChangeResponse` | `403 FORBIDDEN` (tự khóa), `400 VALIDATION_FAILED`, `404 NOT_FOUND` |
+| `POST` | `/api/v1/admin/users/{id}/unlock` | `SYSTEM_ADMIN` | `{ reason }` | `200 AdminUserChangeResponse` | `403 FORBIDDEN`, `400 VALIDATION_FAILED`, `404 NOT_FOUND`
+
+Quản trị tài khoản cho các endpoint `/api/v1/admin/users/**` (`QE-35`, `UC002`; các điểm chưa có trong SRS ghi tại `A-QE35-01..A-QE35-08` trong [`decisions.md`](../decisions.md)):
+- Chỉ `SYSTEM_ADMIN`; các vai trò khác nhận `403 FORBIDDEN` ở tầng bảo mật. Phạm vi story này là tra cứu, cấp/gỡ vai trò trong năm vai trò và khóa/mở khóa tài khoản; tạo tài khoản hoặc mời chủ sự kiện mới thuộc `QE-73`. Không dùng `PATCH` và không trả `409 VERSION_CONFLICT`.
+- `q` không phân biệt hoa thường, có phân biệt dấu; `%`, `_`, `\` trong từ khóa là ký tự thường. `role` và `status` phân biệt hoa thường; giá trị ngoài danh mục trả `400 VALIDATION_FAILED`.
+- Cấp `EVENT_OWNER` phải kèm `unitId` của một khoa/đơn vị đang tồn tại (`org_department`); thiếu hoặc sai trả `400 VALIDATION_FAILED` và không đổi gì. Các vai trò khác không cần `unitId`. Cấp lại `EVENT_OWNER` với `unitId` khác là đổi phạm vi.
+- `LOCK`, `GRANT_ROLE`, `REVOKE_ROLE` (kể cả đổi phạm vi) tăng `auth_version` và thu hồi mọi phiên đang mở của tài khoản trong cùng giao dịch (`A-AUTH-02`): JWT cũ trả `401 SESSION_REVOKED`, phải đăng nhập lại để nhận quyền mới. `UNLOCK` chỉ đổi trạng thái, không khôi phục các phiên đã thu hồi.
+- Thao tác đưa tài khoản về trạng thái đã có (khóa tài khoản đã khóa, mở khóa tài khoản đang mở, cấp vai trò đang có cùng phạm vi, gỡ vai trò tài khoản không có) trả `200` với `changed = false`, `revokedSessions = 0`; không đổi dữ liệu và không ghi audit.
+- Ba quy tắc bảo vệ, vi phạm thì không đổi dữ liệu và vẫn ghi audit `DENIED`: không tự khóa (`403`, `details.reason = SELF_LOCK`); không tự gỡ `SYSTEM_ADMIN` của mình (`403`, `SELF_ADMIN_REVOKE`) và không gỡ `SYSTEM_ADMIN` của admin cuối cùng (`403`, `LAST_SYSTEM_ADMIN`); không gỡ vai trò cuối cùng của tài khoản (`400 VALIDATION_FAILED`, `fields.role`).
+- Audit ghi `action` ∈ `GRANT_ROLE` \| `REVOKE_ROLE` \| `LOCK` \| `UNLOCK` với `target_type = USER`, `details` gồm `reason`, `role`, `unitId` (khi đổi), `revokedSessions` và trạng thái `before`/`after`.
+- `AdminUserDto` có `email` định danh của tài khoản (`app_user.email`) để tìm theo email; không có mật khẩu băm, Google subject hay thư cá nhân. Danh sách đọc đúng hai câu SQL, chi tiết một câu.
+    ```typescript
+    interface AdminUserDto {
+      id: string;
+      loginId: string;
+      fullName: string;
+      studentCode: string | null;
+      email: string | null;      // thư điện tử định danh do trường cấp
+      classId: string | null;
+      className: string | null;
+      roles: ("STUDENT" | "CLASS_REPRESENTATIVE" | "EVENT_OWNER" | "CVHT" | "SYSTEM_ADMIN")[]; // sắp theo thứ tự chữ cái
+      status: "ACTIVE" | "LOCKED";
+      unitId: string | null;     // phạm vi đơn vị của EVENT_OWNER
+      unitName: string | null;
+      updatedAt: string;
+      lastChange: {              // thao tác quản trị thành công gần nhất; null nếu chưa có
+        action: "GRANT_ROLE" | "REVOKE_ROLE" | "LOCK" | "UNLOCK";
+        at: string;
+        actorId: string;
+        actorLoginId: string;
+        actorFullName: string;
+      } | null;
+    }
+
+    interface AdminUserPage {
+      content: AdminUserDto[];
+      totalElements: number;
+      totalPages: number;
+      size: number;
+      number: number;
+    }
+
+    interface AdminUserChangeResponse {
+      user: AdminUserDto;        // đã phản ánh thay đổi và audit vừa ghi
+      changed: boolean;
+      revokedSessions: number;   // số phiên đã thu hồi; giao diện hiện "Đã thu hồi N phiên"
+    }
+    ```
 
 ---
 
