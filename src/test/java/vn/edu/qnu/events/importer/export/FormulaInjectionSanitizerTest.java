@@ -33,7 +33,18 @@ class FormulaInjectionSanitizerTest {
             "   +HYPERLINK(\"http://evil\",\"click\")",
             "\u00A0=1+1",
             "\u00A0\t-1+2",
-            "  \t123"
+            "  \t123",
+            "\u200B=cmd|' /C calc'!A0",
+            "\u200C+1+1",
+            "\u200D-2+3",
+            "\u2060@SUM(1,2)",
+            "\uFEFF=cmd|' /C calc'!A0",
+            "\u0000=cmd|' /C calc'!A0",
+            "\u0001=1+1",
+            "\u0008+1",
+            "\u000B=1+1",
+            "\f=1+1",
+            " \u200B\u00A0=cmd|' /C calc'!A0"
     })
     void neutralizesDirectAndWhitespacePrefixedFormulas(String dangerous) {
         assertThat(FormulaInjectionSanitizer.needsSanitization(dangerous)).isTrue();
@@ -45,6 +56,10 @@ class FormulaInjectionSanitizerTest {
         assertThat(FormulaInjectionSanitizer.sanitize(null)).isEmpty();
         assertThat(FormulaInjectionSanitizer.sanitize("")).isEmpty();
         assertThat(FormulaInjectionSanitizer.sanitize("   ")).isEqualTo("   ");
+        assertThat(FormulaInjectionSanitizer.needsSanitization("\u200B\u0001")).isFalse();
+        assertThat(FormulaInjectionSanitizer.sanitize("\u200B\u0001")).isEqualTo("\u200B\u0001");
+        assertThat(FormulaInjectionSanitizer.needsSanitization("\u200BNguyễn Văn A")).isFalse();
+        assertThat(FormulaInjectionSanitizer.sanitize("\u200BNguyễn Văn A")).isEqualTo("\u200BNguyễn Văn A");
         assertThat(FormulaInjectionSanitizer.sanitize("0046510501")).isEqualTo("0046510501");
         assertThat(FormulaInjectionSanitizer.sanitize("Nguyễn Thị Minh Ánh")).isEqualTo("Nguyễn Thị Minh Ánh");
         assertThat(FormulaInjectionSanitizer.sanitize("Hội thảo - Khoa CNTT")).isEqualTo("Hội thảo - Khoa CNTT");

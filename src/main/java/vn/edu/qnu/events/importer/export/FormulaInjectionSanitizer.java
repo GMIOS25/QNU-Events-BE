@@ -4,7 +4,8 @@ package vn.edu.qnu.events.importer.export;
  * Neutralizes spreadsheet formula injection triggers in exported text cells
  * by prepending a single quote ({@code '}) when a cell value begins with
  * {@code =}, {@code +}, {@code -}, {@code @}, {@code \t}, {@code \r}, or {@code \n},
- * including after leading whitespace or non-breaking spaces.
+ * including after leading whitespace, non-breaking spaces, ISO control characters,
+ * or Unicode format/zero-width characters.
  */
 public final class FormulaInjectionSanitizer {
 
@@ -29,7 +30,10 @@ public final class FormulaInjectionSanitizer {
             if (codePoint <= 0xFF && isFormulaTrigger((char) codePoint)) {
                 return true;
             }
-            if (Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint) || codePoint == '\uFEFF') {
+            if (Character.isWhitespace(codePoint)
+                    || Character.isSpaceChar(codePoint)
+                    || Character.isISOControl(codePoint)
+                    || Character.getType(codePoint) == Character.FORMAT) {
                 i += Character.charCount(codePoint);
                 continue;
             }
