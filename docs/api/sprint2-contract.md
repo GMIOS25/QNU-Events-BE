@@ -14,9 +14,10 @@
 | `POST` | `/api/v1/auth/refresh` | Cookie + CSRF | Cookie `qnu_refresh` + Header `X-XSRF-TOKEN` | `200 { accessToken, expiresAt, user }` *(xoay Refresh Token mới)* | `401 SESSION_EXPIRED`, `401 SESSION_REVOKED`, `403 FORBIDDEN` |
 | `POST` | `/api/v1/auth/logout-all` | Authenticated | — | `204 No Content` *(tăng `auth_version`, thu hồi toàn bộ `refresh_tokens` của user và xóa cookie `qnu_refresh` / `XSRF-TOKEN`)* | `401 UNAUTHENTICATED` |
 | `POST` | `/api/v1/auth/google` | Public | `{ idToken, rememberMe?: boolean }` | `200 { accessToken, expiresAt, user }` *(cấp Cookie `qnu_refresh` + `XSRF-TOKEN` nếu `rememberMe=true`, liên kết nguyên tử `google_sub`)* | `401 UNAUTHENTICATED`, `403 OAUTH_DOMAIN_NOT_ALLOWED`, `403 OAUTH_ACCOUNT_NOT_PROVISIONED`, `403 OAUTH_IDENTITY_MISMATCH`, `403 FORBIDDEN` |
-| `POST` | `/api/v1/auth/change-password` | Authenticated | `{ currentPassword, newPassword }` | `204 No Content` *(xóa `mustChangePassword`, nâng `auth_version`)* | `400 VALIDATION_FAILED`, `401 INVALID_CREDENTIALS` |
-| `POST` | `/api/v1/auth/forgot-password` | Public | `{ email }` | `202 Accepted` *(trả trung lập chống enumeration)* | — |
-| `POST` | `/api/v1/auth/reset-password` | Public | `{ token, newPassword }` | `204 No Content` *(tiêu thụ `credential_tokens` 1 lần)* | `400 VALIDATION_FAILED`, `401 UNAUTHENTICATED` |
+| `POST` | `/api/v1/auth/change-password` | Authenticated | `{ currentPassword?, newPassword }` (`currentPassword` bắt buộc khi tài khoản đã có mật khẩu; `newPassword` 8–64 ký tự) | `204 No Content` *(xóa `mustChangePassword`, nâng `auth_version`, thu hồi mọi phiên)* | `400 VALIDATION_FAILED` (`fields.currentPassword`, `fields.newPassword`, `details.reason = PASSWORD_UNCHANGED`), `401 UNAUTHENTICATED` |
+| `POST` | `/api/v1/auth/forgot-password` | Public | `{ email }` | `202 { message }` *(cùng một phản hồi kể cả khi email không tồn tại, tài khoản bị khóa hay yêu cầu bị chặn)* | `400 VALIDATION_FAILED` (`fields.email`) |
+| `POST` | `/api/v1/auth/reset-password` | Public | `{ token, newPassword }` | `204 No Content` *(tiêu thụ `credential_tokens` 1 lần)* | `400 VALIDATION_FAILED` (`fields.newPassword`; token không tồn tại, hết hạn, đã dùng hay sai mục đích đều trả cùng một thông báo) |
+| `POST` | `/api/v1/auth/activate` | Public | `{ token, newPassword }` | `204 No Content` *(như đặt lại mật khẩu nhưng chỉ nhận token `ACTIVATION`)* | `400 VALIDATION_FAILED` |
 | `GET` | `/api/v1/admin/class-assignments` | `SYSTEM_ADMIN` | Query: `type` (bắt buộc, `BCS` \| `ADVISOR`), `userId?`, `classId?`, `page?` (mặc định 0), `size?` (mặc định 20, tối đa 100; giá trị ngoài khoảng bị kẹp về hợp lệ) | `200 { content: [{ id, userId, classId, assignedAt }], totalElements, totalPages, size, number }` *(chỉ bản ghi còn hiệu lực, sắp `assignedAt` giảm dần)* | `403 FORBIDDEN`, `400 VALIDATION_FAILED` |
 | `POST` | `/api/v1/admin/class-assignments/bcs` | `SYSTEM_ADMIN` | `{ userId, classId }` | `201 { id, userId, classId, assignedAt }` | `403 FORBIDDEN`, `404 NOT_FOUND`, `409 VERSION_CONFLICT` |
 | `DELETE` | `/api/v1/admin/class-assignments/bcs/{id}` | `SYSTEM_ADMIN` | — | `204 No Content` *(gán `revoked_at = now()`)* | `403 FORBIDDEN`, `404 NOT_FOUND` |
@@ -27,7 +28,10 @@
 | `POST` | `/api/v1/admin/users/{id}/grant-role` | `SYSTEM_ADMIN` | `{ role, unitId?, reason }` (`reason` 1–500 ký tự; `unitId` bắt buộc khi `role = EVENT_OWNER`) | `200 AdminUserChangeResponse` | `403 FORBIDDEN`, `400 VALIDATION_FAILED` (`fields.unitId`), `404 NOT_FOUND` |
 | `POST` | `/api/v1/admin/users/{id}/revoke-role` | `SYSTEM_ADMIN` | `{ role, reason }` | `200 AdminUserChangeResponse` | `403 FORBIDDEN` (tự gỡ `SYSTEM_ADMIN`, admin cuối cùng), `400 VALIDATION_FAILED` (vai trò cuối cùng), `404 NOT_FOUND` |
 | `POST` | `/api/v1/admin/users/{id}/lock` | `SYSTEM_ADMIN` | `{ reason }` | `200 AdminUserChangeResponse` | `403 FORBIDDEN` (tự khóa), `400 VALIDATION_FAILED`, `404 NOT_FOUND` |
-| `POST` | `/api/v1/admin/users/{id}/unlock` | `SYSTEM_ADMIN` | `{ reason }` | `200 AdminUserChangeResponse` | `403 FORBIDDEN`, `400 VALIDATION_FAILED`, `404 NOT_FOUND`
+| `POST` | `/api/v1/admin/users/{id}/unlock` | `SYSTEM_ADMIN` | `{ reason }` | `200 AdminUserChangeResponse` | `403 FORBIDDEN`, `400 VALIDATION_FAILED`, `404 NOT_FOUND` |
+| `POST` | `/api/v1/admin/users/{id}/activation-link` | `SYSTEM_ADMIN` | — | `200 AdminCredentialLinkResponse` *(chỉ khi tài khoản chưa có mật khẩu; liên kết có hiệu lực 72 giờ)* | `400 VALIDATION_FAILED` (`details.reason = PASSWORD_ALREADY_SET` \| `USER_LOCKED`), `403 FORBIDDEN`, `404 NOT_FOUND` |
+| `POST` | `/api/v1/admin/users/{id}/reset-link` | `SYSTEM_ADMIN` | — | `200 AdminCredentialLinkResponse` *(liên kết đặt lại mật khẩu có hiệu lực 30 phút)* | `400 VALIDATION_FAILED` (`details.reason = USER_LOCKED`), `403 FORBIDDEN`, `404 NOT_FOUND` |
+| `GET` | `/api/v1/admin/departments` | `SYSTEM_ADMIN` | — | `200 AdminDepartmentDto[]` *(toàn bộ khoa/đơn vị, sắp theo `code`)* | `403 FORBIDDEN` |
 
 Quản trị tài khoản cho các endpoint `/api/v1/admin/users/**` (`QE-35`, `UC002`; các điểm chưa có trong SRS ghi tại `A-QE35-01..A-QE35-08` trong [`decisions.md`](../decisions.md)):
 - Chỉ `SYSTEM_ADMIN`; các vai trò khác nhận `403 FORBIDDEN` ở tầng bảo mật. Phạm vi story này là tra cứu, cấp/gỡ vai trò trong năm vai trò và khóa/mở khóa tài khoản; tạo tài khoản hoặc mời chủ sự kiện mới thuộc `QE-73`. Không dùng `PATCH` và không trả `409 VERSION_CONFLICT`.
@@ -73,6 +77,38 @@ Quản trị tài khoản cho các endpoint `/api/v1/admin/users/**` (`QE-35`, `
       user: AdminUserDto;        // đã phản ánh thay đổi và audit vừa ghi
       changed: boolean;
       revokedSessions: number;   // số phiên đã thu hồi; giao diện hiện "Đã thu hồi N phiên"
+    }
+    ```
+
+Đổi mật khẩu, quên/đặt lại mật khẩu và kích hoạt tài khoản (`QE-73`, `UC002`; các điểm chưa có trong SRS ghi tại `A-QE73-01..A-QE73-09` trong [`decisions.md`](../decisions.md)):
+- `newPassword` dài 8–64 ký tự ở mọi endpoint (`REQ-AUTH-014`). Mỗi lần đặt mật khẩu thành công (đổi, đặt lại, kích hoạt) xóa `mustChangePassword`, tăng `auth_version` và thu hồi mọi phiên (`A-AUTH-02`): access token cũ trả `401 SESSION_REVOKED`, frontend đưa người về trang đăng nhập.
+- `POST /auth/change-password`: tài khoản đã có mật khẩu phải gửi `currentPassword`; thiếu hoặc sai trả `400` với `details.fields.currentPassword` (không dùng `401`, vì frontend coi 401 là hết phiên). Tài khoản `mustChangePassword = true` chỉ cần `newPassword`. `newPassword` trùng mật khẩu hiện tại trả `400` với `details.reason = PASSWORD_UNCHANGED`.
+- `POST /auth/forgot-password`: luôn trả `202 { message }` với cùng một nội dung. Liên kết chỉ được gửi khi email khớp một tài khoản đang hoạt động và chưa có yêu cầu nào trong 60 giây trước; mỗi địa chỉ IP tối đa 20 yêu cầu mỗi 15 phút, vượt thì bỏ qua lặng lẽ.
+- `POST /auth/reset-password` và `POST /auth/activate`: tiêu thụ token một lần. Token không tồn tại, hết hạn, đã dùng, sai mục đích hay tài khoản đã bị khóa đều trả cùng một `400 VALIDATION_FAILED`; mật khẩu yếu trả `400 fields.newPassword` và **không** tiêu thụ token.
+- Sau khi mật khẩu được đặt bằng bất kỳ đường nào (đổi, đặt lại, kích hoạt), mọi liên kết đã phát trước đó còn chưa dùng đều mất hiệu lực. `activate` chỉ nhận token khi tài khoản chưa có mật khẩu.
+- Liên kết gửi cho người dùng có dạng `{APP_AUTH_CLIENT_BASE_URL}/set-password?token=<token>&purpose=<ACTIVATION | PASSWORD_RESET>`; frontend gọi `activate` hay `reset-password` theo `purpose`.
+- Admin phát link: liên kết hiện một lần trong phản hồi và được gửi tới `app_user.email` của tài khoản; tài khoản không có email thì chỉ có trong phản hồi. Phát link mới làm link cùng mục đích còn chưa dùng mất hiệu lực. Phát link không thu hồi phiên.
+- `GET /admin/departments` phục vụ màn chọn `unitId` khi cấp `EVENT_OWNER` (`A-QE35-04`).
+- Audit: `PASSWORD_CHANGE`, `PASSWORD_RESET`, `ACCOUNT_ACTIVATED` do người dùng tự thực hiện; `ACTIVATION_LINK_ISSUED`, `PASSWORD_RESET_LINK_ISSUED` do `SYSTEM_ADMIN`. Token và mật khẩu không bao giờ nằm trong log, audit hay outbox.
+    ```typescript
+    interface ForgotPasswordResponse {
+      message: string;
+    }
+
+    interface AdminCredentialLinkResponse {
+      userId: string;
+      purpose: "ACTIVATION" | "PASSWORD_RESET";
+      link: string;              // chỉ trả một lần ở phản hồi này
+      expiresAt: string;
+      email: string | null;      // email định danh của tài khoản; null khi tài khoản không có email (lúc đó không gửi thư)
+    }
+
+    interface AdminDepartmentDto {
+      id: string;
+      code: string;
+      name: string;
+      parentId: string | null;
+      isAcademicFaculty: boolean;
     }
     ```
 

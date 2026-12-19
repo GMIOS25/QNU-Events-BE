@@ -61,6 +61,12 @@ app:
     google-client-id: ${GOOGLE_CLIENT_ID:}
     google-jwk-set-uri: ${GOOGLE_JWK_SET_URI:https://www.googleapis.com/oauth2/v3/certs}
     google-allowed-domains: ${APP_GOOGLE_ALLOWED_DOMAINS:st.qnu.edu.vn,qnu.edu.vn}
+  auth:
+    client-base-url: ${APP_AUTH_CLIENT_BASE_URL:http://localhost:5173}
+    activation-token-validity-seconds: ${APP_AUTH_ACTIVATION_TOKEN_VALIDITY_SECONDS:259200}
+    password-reset-token-validity-seconds: ${APP_AUTH_PASSWORD_RESET_TOKEN_VALIDITY_SECONDS:1800}
+  mail:
+    outbox-dir: ${APP_MAIL_OUTBOX_DIR:${java.io.tmpdir}/qnu-events/mail-outbox}
   storage:
     evidence-dir: ${APP_STORAGE_EVIDENCE_DIR:./data/evidence}
   retention:

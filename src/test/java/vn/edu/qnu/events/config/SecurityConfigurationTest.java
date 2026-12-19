@@ -266,6 +266,41 @@ class SecurityConfigurationTest {
         public String postAdminUserUnlock() {
             return "admin-user-unlock-ok";
         }
+
+        @PostMapping("/api/v1/auth/forgot-password")
+        public String postForgotPassword() {
+            return "forgot-password-ok";
+        }
+
+        @PostMapping("/api/v1/auth/reset-password")
+        public String postResetPassword() {
+            return "reset-password-ok";
+        }
+
+        @PostMapping("/api/v1/auth/activate")
+        public String postActivateAccount() {
+            return "activate-ok";
+        }
+
+        @PostMapping("/api/v1/auth/change-password")
+        public String postOwnPassword() {
+            return "me-password-ok";
+        }
+
+        @GetMapping("/api/v1/admin/departments")
+        public String getAdminDepartments() {
+            return "admin-departments-ok";
+        }
+
+        @PostMapping("/api/v1/admin/users/{id}/activation-link")
+        public String postAdminUserActivationLink() {
+            return "admin-user-activation-link-ok";
+        }
+
+        @PostMapping("/api/v1/admin/users/{id}/reset-link")
+        public String postAdminUserResetLink() {
+            return "admin-user-reset-link-ok";
+        }
     }
 
     private static final String APPEAL_ID = "00000000-0000-0000-0000-000000000002";
@@ -947,6 +982,52 @@ class SecurityConfigurationTest {
                 post("/api/v1/admin/users/" + USER_ID + "/revoke-role"),
                 post("/api/v1/admin/users/" + USER_ID + "/lock"),
                 post("/api/v1/admin/users/" + USER_ID + "/unlock"));
+    }
+
+    @Test
+    void passwordRecoveryEndpointsArePublicOnlyWithPost() throws Exception {
+        for (String path : List.of("/api/v1/auth/forgot-password", "/api/v1/auth/reset-password", "/api/v1/auth/activate")) {
+            mockMvc.perform(post(path)).andExpect(status().isOk());
+            mockMvc.perform(get(path)).andExpect(status().isUnauthorized());
+        }
+    }
+
+    @Test
+    void changeOwnPasswordRequiresAuthentication() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/change-password"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @WithMockUser(roles = {"STUDENT", "CLASS_REPRESENTATIVE", "EVENT_OWNER", "CVHT", "SYSTEM_ADMIN"})
+    void changeOwnPasswordAllowsEveryRole() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/change-password")).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "SYSTEM_ADMIN")
+    void adminCredentialLinkAndDepartmentEndpointsAllowSystemAdminRole() throws Exception {
+        for (MockHttpServletRequestBuilder request : adminCredentialRequests()) {
+            mockMvc.perform(request).andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    @WithMockUser(roles = {"STUDENT", "CLASS_REPRESENTATIVE", "EVENT_OWNER", "CVHT"})
+    void adminCredentialLinkAndDepartmentEndpointsRejectOtherRolesWith403() throws Exception {
+        for (MockHttpServletRequestBuilder request : adminCredentialRequests()) {
+            mockMvc.perform(request)
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        }
+    }
+
+    private static List<MockHttpServletRequestBuilder> adminCredentialRequests() {
+        return List.of(
+                get("/api/v1/admin/departments"),
+                post("/api/v1/admin/users/" + USER_ID + "/activation-link"),
+                post("/api/v1/admin/users/" + USER_ID + "/reset-link"));
     }
 
     @Test
