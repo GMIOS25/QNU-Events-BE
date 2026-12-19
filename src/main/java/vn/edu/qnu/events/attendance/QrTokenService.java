@@ -135,11 +135,13 @@ public class QrTokenService {
     }
 
     /**
-     * Xác thực mã QR động cho luồng đồng bộ ngoại tuyến (UC019 / QE-33 / D-6).
+     * Xác thực mã QR động cho luồng đồng bộ ngoại tuyến (UC019 / QE-33 / QE-76 / D-6).
      *
      * <p>Không tin tưởng đồng hồ client (R9): máy chủ xác minh chữ ký HMAC-SHA256, khớp {@code eventId},
-     * chặn epoch tương lai (chống Offline Prefetch / sửa giờ), và xác minh khoảng hiệu lực của epoch đã ký
-     * nằm trong cửa sổ điểm danh {@code [attendanceOpenAt, attendanceCloseAt]} của sự kiện.
+     * chặn epoch âm ({@code QR_MALFORMED}), chặn epoch tương lai ({@code QR_FROM_FUTURE} — chống Offline Prefetch
+     * và chỉnh đồng hồ), và xác minh {@code epoch} đã ký nằm chặt trong tập epoch mà màn chiếu Ban tổ chức
+     * có thể phát hành trong cửa sổ {@code [attendanceOpenAt, attendanceCloseAt]} (không cho phép token trước giờ mở
+     * lọt qua nhờ grace period).
      */
     public VerificationResult verifyForOfflineSync(
             String token,
@@ -151,38 +153,31 @@ public class QrTokenService {
             int graceSeconds
     ) {
         int effectiveRotation = resolveEpochSeconds(rotationSeconds);
-        int effectiveGrace = resolveGraceSeconds(graceSeconds);
+        // Giữ tham số graceSeconds tương thích chữ ký cũ và chuẩn hóa biên; cửa sổ epoch ngoại tuyến
+        // đối chiếu trực tiếp với tập epoch phát hành hợp lệ [openEpoch, closeEpoch] để chặn rò rỉ trước giờ mở.
+        resolveGraceSeconds(graceSeconds);
         VerificationResult cryptoResult = parseAndVerifySignature(token, expectedEventId);
         if (!cryptoResult.isValid()) {
             return cryptoResult;
         }
 
         long epoch = cryptoResult.epoch();
-        long currentEpoch = serverNow.getEpochSecond() / effectiveRotation;
+        if (epoch < 0) {
+            return VerificationResult.invalid(ErrorCode.QR_MALFORMED);
+        }
+
+        long currentEpoch = Math.floorDiv(serverNow.getEpochSecond(), effectiveRotation);
         if (epoch > currentEpoch) {
             return VerificationResult.invalid(ErrorCode.QR_FROM_FUTURE);
         }
 
-        Instant tokenStart;
-        Instant tokenEnd;
-        try {
-            long startSeconds = Math.multiplyExact(epoch, (long) effectiveRotation);
-            long endSeconds = Math.addExact(Math.multiplyExact(epoch + 1L, (long) effectiveRotation), effectiveGrace);
-            tokenStart = Instant.ofEpochSecond(startSeconds);
-            tokenEnd = Instant.ofEpochSecond(endSeconds);
-        } catch (ArithmeticException ex) {
-            return VerificationResult.invalid(ErrorCode.QR_MALFORMED);
-        }
-
-        if (tokenStart.isAfter(serverNow)) {
-            return VerificationResult.invalid(ErrorCode.QR_FROM_FUTURE);
-        }
-
-        if (attendanceOpenAt == null || attendanceCloseAt == null) {
+        if (attendanceOpenAt == null || attendanceCloseAt == null || attendanceCloseAt.isBefore(attendanceOpenAt)) {
             return VerificationResult.invalid(ErrorCode.QR_EXPIRED);
         }
 
-        if (tokenEnd.isBefore(attendanceOpenAt) || tokenStart.isAfter(attendanceCloseAt)) {
+        long openEpoch = Math.floorDiv(attendanceOpenAt.getEpochSecond(), effectiveRotation);
+        long closeEpoch = Math.floorDiv(attendanceCloseAt.getEpochSecond(), effectiveRotation);
+        if (epoch < openEpoch || epoch > closeEpoch) {
             return VerificationResult.invalid(ErrorCode.QR_EXPIRED);
         }
 
