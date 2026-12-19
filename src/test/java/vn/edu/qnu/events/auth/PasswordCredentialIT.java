@@ -550,6 +550,83 @@ class PasswordCredentialIT {
         redeem("/api/v1/auth/activate", secondToken, NEW_PASSWORD).andExpect(status().isNoContent());
     }
 
+    // ---------- đặt mật khẩu làm mất hiệu lực liên kết đã phát ----------
+
+    @Test
+    void settingTheFirstPasswordInvalidatesLinksIssuedEarlier() throws Exception {
+        UUID userId = newUser("STUDENT", false);
+        String loginId = loginIdOf(userId);
+        String activationToken = adminIssuedLink(userId, "/activation-link", "ACTIVATION");
+        String resetToken = adminIssuedLink(userId, "/reset-link", "PASSWORD_RESET");
+        // Tài khoản chưa có mật khẩu nên đặt được mật khẩu đầu tiên từ phiên Google, không cần mật khẩu hiện tại
+        AppUser user = appUserRepository.findById(userId).orElseThrow();
+        String googleSession = authService.issueSessionForAuthenticatedUser(user, false, Instant.now())
+                .response().accessToken();
+
+        postJson("/api/v1/auth/change-password", Map.of("newPassword", NEW_PASSWORD), googleSession)
+                .andExpect(status().isNoContent());
+
+        redeem("/api/v1/auth/activate", activationToken, "Another-Passw0rd#").andExpect(status().isBadRequest());
+        redeem("/api/v1/auth/reset-password", resetToken, "Another-Passw0rd#").andExpect(status().isBadRequest());
+        login(loginId, NEW_PASSWORD);
+        assertThat(tokenRowsOf(userId)).isEmpty();
+    }
+
+    @Test
+    void changingThePasswordInvalidatesTheResetLinkIssuedEarlier() throws Exception {
+        UUID userId = newUser("STUDENT", true);
+        String loginId = loginIdOf(userId);
+        String resetToken = adminIssuedLink(userId, "/reset-link", "PASSWORD_RESET");
+
+        changePassword(login(loginId, OLD_PASSWORD), OLD_PASSWORD, NEW_PASSWORD).andExpect(status().isNoContent());
+
+        redeem("/api/v1/auth/reset-password", resetToken, "Another-Passw0rd#").andExpect(status().isBadRequest());
+        login(loginId, NEW_PASSWORD);
+        assertThat(tokenRowsOf(userId)).isEmpty();
+    }
+
+    @Test
+    void resettingThePasswordInvalidatesLinksIssuedEarlier() throws Exception {
+        UUID userId = newUser("STUDENT", false);
+        String activationToken = adminIssuedLink(userId, "/activation-link", "ACTIVATION");
+        String resetToken = adminIssuedLink(userId, "/reset-link", "PASSWORD_RESET");
+
+        redeem("/api/v1/auth/reset-password", resetToken, NEW_PASSWORD).andExpect(status().isNoContent());
+
+        redeem("/api/v1/auth/activate", activationToken, "Another-Passw0rd#").andExpect(status().isBadRequest());
+        login(loginIdOf(userId), NEW_PASSWORD);
+        assertThat(tokenRowsOf(userId)).hasSize(1);
+        assertThat(tokenRow(resetToken).get("used_at")).isNotNull();
+    }
+
+    @Test
+    void activationLinkIsRejectedOnceTheAccountHasAPassword() throws Exception {
+        UUID userId = newUser("STUDENT", false);
+        String activationToken = adminIssuedLink(userId, "/activation-link", "ACTIVATION");
+        // Mô phỏng mật khẩu được đặt bằng đường khác trong lúc liên kết còn hiệu lực
+        jdbcClient.sql("UPDATE app_user SET password_hash = :hash, must_change_password = false WHERE id = :id")
+                .param("hash", passwordEncoder.encode(OLD_PASSWORD))
+                .param("id", userId)
+                .update();
+        Instant before = Instant.now();
+
+        redeem("/api/v1/auth/activate", activationToken, NEW_PASSWORD).andExpect(status().isBadRequest());
+
+        assertThat(tokenRow(activationToken).get("used_at")).isNull();
+        assertThat(passwordEncoder.matches(OLD_PASSWORD, passwordHashOf(userId))).isTrue();
+        assertThat(auditCount("ACCOUNT_ACTIVATED", userId, "REJECTED", before, Instant.now())).isEqualTo(1);
+        assertThat(jdbcClient.sql("""
+                        SELECT reason_code FROM audit_logs
+                         WHERE action = 'ACCOUNT_ACTIVATED' AND actor_id = :id AND outcome = 'REJECTED'
+                           AND occurred_at BETWEEN :from AND :to
+                        """)
+                .param("id", userId)
+                .param("from", Timestamp.from(before))
+                .param("to", Timestamp.from(Instant.now()))
+                .query(String.class)
+                .list()).containsExactly("PASSWORD_ALREADY_SET");
+    }
+
     @Test
     void adminLinkEndpointsRejectNonAdminCallersAndUnknownUsers() throws Exception {
         UUID userId = newUser("STUDENT", false);

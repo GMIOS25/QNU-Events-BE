@@ -234,8 +234,13 @@ public class PasswordService {
         if (user.getStatus() != UserStatus.ACTIVE) {
             return Attempt.rejected(actorRole, REASON_USER_LOCKED);
         }
-        setPassword(user, newPassword, now);
+        if (purpose == CredentialPurpose.ACTIVATION && !user.isMustChangePassword()) {
+            return Attempt.rejected(actorRole, REASON_PASSWORD_ALREADY_SET);
+        }
+        // Token đang dùng phải được ghi nhận đã dùng trước khi setPassword xóa mọi token còn chưa dùng
         token.setUsedAt(now);
+        credentialTokenRepository.flush();
+        setPassword(user, newPassword, now);
         return new Attempt(actorRole, null, Map.of());
     }
 
@@ -249,6 +254,7 @@ public class PasswordService {
     }
 
     // A-AUTH-02: đổi/đặt lại mật khẩu thu hồi mọi phiên đang mở và tăng auth_version trong cùng giao dịch.
+    // Liên kết đã phát trước đó cũng mất hiệu lực, kẻo người cầm liên kết rò rỉ ghi đè mật khẩu vừa đặt.
     private void setPassword(AppUser user, String newPassword, Instant now) {
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         user.setMustChangePassword(false);
@@ -262,6 +268,8 @@ public class PasswordService {
             session.setRefreshTokenHash(null);
             authSessionRepository.save(session);
         }
+        credentialTokenRepository.deleteUnused(user.getId(), CredentialPurpose.ACTIVATION);
+        credentialTokenRepository.deleteUnused(user.getId(), CredentialPurpose.PASSWORD_RESET);
     }
 
     private EmailMessage messageFor(IssuedCredential issued) {
@@ -286,7 +294,13 @@ public class PasswordService {
 
     private void audit(UUID userId, String actorRole, String action, String outcome, String reasonCode,
                        Map<String, Object> details) {
-        auditService.record(userId, actorRole, action, TARGET_TYPE, userId.toString(), outcome, reasonCode, details);
+        try {
+            auditService.record(userId, actorRole, action, TARGET_TYPE, userId.toString(), outcome, reasonCode, details);
+        } catch (RuntimeException ex) {
+            // Mật khẩu đã được commit thì không trả lỗi; message của ngoại lệ DB có thể mang PII nên chỉ ghi tên lớp
+            log.error("Không thể ghi audit sau khi đặt mật khẩu [action={}, outcome={}, reasonCode={}]: {}",
+                    action, outcome, reasonCode, ex.getClass().getSimpleName());
+        }
     }
 
     private AppUser lockUser(UUID userId) {
