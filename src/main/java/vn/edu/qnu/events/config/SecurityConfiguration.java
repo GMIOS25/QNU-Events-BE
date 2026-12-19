@@ -130,6 +130,15 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/participants")
                             .hasRole("EVENT_OWNER");
 
+                    // Event attendance CSV/XLSX export: EVENT_OWNER (own events) or SYSTEM_ADMIN (UC027 / QE-63; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/export")
+                            .hasAnyRole("EVENT_OWNER", "SYSTEM_ADMIN");
+                    // Read-only export lookups: admin event picker (SYSTEM_ADMIN) & department dropdown (EVENT_OWNER/SYSTEM_ADMIN) (UC027 / QE-63; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/exports/events")
+                            .hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/exports/departments")
+                            .hasAnyRole("EVENT_OWNER", "SYSTEM_ADMIN");
+
                     // Event listing & viewing: STUDENT, CLASS_REPRESENTATIVE, CVHT or EVENT_OWNER
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events", "/api/v1/events/{id}")
                             .hasAnyRole("STUDENT", "CLASS_REPRESENTATIVE", "CVHT", "EVENT_OWNER");
@@ -411,7 +420,7 @@ public class SecurityConfiguration {
                 "Authorization", "Content-Type", "Idempotency-Key",
                 "X-Request-Id", "X-Trace-Id", "X-XSRF-TOKEN"
         ));
-        configuration.setExposedHeaders(List.of("X-Request-Id", "X-Trace-Id"));
+        configuration.setExposedHeaders(List.of("X-Request-Id", "X-Trace-Id", "Content-Disposition", "X-Export-Row-Count"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
