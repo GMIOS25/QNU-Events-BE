@@ -1,7 +1,7 @@
 # Rà soát DTO, header bảo mật & PII — Sprint 2 (QE-164)
 
 > Story: QE-49 (NFR-SEC). Rà trên `origin/develop` sau khi merge BE #81, #84, #85; cập nhật sau BE #82 (QE-40), #91 (QE-104), #94 (QE-102).
-> Phạm vi: mọi endpoint REST đã merge. Chưa gồm QE-63 (export); bổ sung khi PR đó merge.
+> Phạm vi: mọi endpoint REST đã merge, bao gồm xuất báo cáo điểm danh QE-63 (`GET /api/v1/events/{id}/export`).
 
 ## 1. Tiêu chí
 
@@ -56,6 +56,8 @@ Cột "Trường cần lưu ý" chỉ liệt kê trường có thể gây thắc
 | `GET /review/evidences/{id}/file` | SV, BCS, CVHT, Owner (kiểm phạm vi từng yêu cầu, A-EVD-01..04) | Ảnh (`byte[]`) | Tên file `evidence-<id>.<ext>`, không lộ đường dẫn | Đạt |
 | `POST /events/{id}/appeals`, `/appeals/{id}/escalate`, `GET /me/appeals` | SV | `AppealDto` | Khối `student`, `evidenceId`, `parent*` chỉ trả cho người xử lý | Đạt |
 | `GET/POST /advisor/appeals…`, `/owner/appeals…` | CVHT, Owner (theo phạm vi lớp/sự kiện) | `AppealDto` | `student.studentCode`, `student.fullName` | Đạt |
+| `GET /events/{id}/export` (`QE-63`) | Owner (sự kiện mình), Admin | File CSV (UTF-8 BOM) / XLSX (`byte[]`) | 15 cột đã duyệt (`MSSV`, họ tên, lớp, khoa, trạng thái, thời gian GMT+7, điểm); chống Formula Injection; không `personal_email`/CCCD/GPS/URL ảnh Evidence; tên file theo UUID (`event-{id}-attendance.{csv\|xlsx}`), `Cache-Control: no-store, private`, `nosniff` | Đạt |
+| `GET /admin/exports/events`, `/exports/departments` (`QE-63`) | Admin (`/admin/exports/events`), Owner & Admin (`/exports/departments`) | `ExportableEventItem`, `ExportDepartmentOption` | Chỉ trả metadata sự kiện/khoa công khai nội bộ, không chứa PII, email hay tọa độ GPS | Đạt |
 | Mọi lỗi | – | `ApiError` | `details` là Map tự do (§4.2); lỗi 500 và lỗi ràng buộc DB chỉ trả thông báo chung | Đạt |
 
 ## 4. Phát hiện và khuyến nghị
@@ -91,5 +93,4 @@ Không có phát hiện nào làm lộ trường cấm ở §1 qua response. Cá
 
 ## 5. Còn lại
 
-- Rà và thêm dòng vào bảng §3 sau khi merge QE-63 (export: kiểm cột xuất, không có `personal_email`/CCCD, tên file và header tải về).
 - Checklist phủ định đủ 5 vai trò (401/403/404 theo từng endpoint ở §3): QE-165, xem [`sprint2-role-negative-checklist.md`](sprint2-role-negative-checklist.md).
