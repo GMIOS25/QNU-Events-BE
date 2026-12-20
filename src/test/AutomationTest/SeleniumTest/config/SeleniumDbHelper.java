@@ -331,6 +331,16 @@ public final class SeleniumDbHelper {
         }
     }
 
+    public void setMustChangePassword(UUID userId, boolean mustChangePassword) throws SQLException {
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "UPDATE app_user SET must_change_password = ? WHERE id = ?")) {
+            ps.setBoolean(1, mustChangePassword);
+            ps.setObject(2, userId);
+            ps.executeUpdate();
+        }
+    }
+
     public void markEventNoShowProcessed(UUID eventId, Instant processedAt) throws SQLException {
         try (Connection conn = openConnection();
              PreparedStatement ps = conn.prepareStatement(
