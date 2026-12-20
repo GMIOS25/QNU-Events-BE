@@ -1,0 +1,241 @@
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] -----------------------< vn.edu.qnu:qnu-events >------------------------
+[INFO] Building QNU Events Backend 0.0.1-SNAPSHOT
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.5.0:resources (default-resources) @ qnu-events ---
+[INFO] Copying 2 resources from src\main\resources to target\classes
+[INFO] Copying 2 resources from src\main\resources to target\classes
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ qnu-events ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- build-helper:3.6.2:add-test-source (add-automation-test-source) @ qnu-events ---
+[INFO] Test Source directory: D:\QNU-EVENT\QNU-Events-BE\src\test\AutomationTest added.
+[INFO] 
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ qnu-events ---
+[INFO] skip non existing resourceDirectory D:\QNU-EVENT\QNU-Events-BE\src\test\resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ qnu-events ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 171 source files with javac [debug parameters release 21] to target\test-classes
+[INFO] /D:/QNU-EVENT/QNU-Events-BE/src/test/java/vn/edu/qnu/events/attendance/AttendanceIT.java: Some input files use or override a deprecated API.
+[INFO] /D:/QNU-EVENT/QNU-Events-BE/src/test/java/vn/edu/qnu/events/attendance/AttendanceIT.java: Recompile with -Xlint:deprecation for details.
+[INFO] /D:/QNU-EVENT/QNU-Events-BE/src/test/java/vn/edu/qnu/events/attendance/OfflineSyncBatchValidationTest.java: Some input files use unchecked or unsafe operations.
+[INFO] /D:/QNU-EVENT/QNU-Events-BE/src/test/java/vn/edu/qnu/events/attendance/OfflineSyncBatchValidationTest.java: Recompile with -Xlint:unchecked for details.
+[INFO] 
+[INFO] --- surefire:3.5.6:test (default-test) @ qnu-events ---
+[INFO] 
+[INFO] --- jar:3.5.1:jar (default-jar) @ qnu-events ---
+[INFO] 
+[INFO] --- spring-boot:4.1.2:repackage (repackage) @ qnu-events ---
+[INFO] Replacing main artifact D:\QNU-EVENT\QNU-Events-BE\target\qnu-events-0.0.1-SNAPSHOT.jar with repackaged archive, adding nested dependencies in BOOT-INF/.
+[INFO] The original artifact has been renamed to D:\QNU-EVENT\QNU-Events-BE\target\qnu-events-0.0.1-SNAPSHOT.jar.original
+[INFO] 
+[INFO] --- failsafe:3.5.6:integration-test (default) @ qnu-events ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running vn.edu.qnu.events.e2e.RbacFiveRoleNegativeIT
+17:16:18.275 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [vn.edu.qnu.events.e2e.RbacFiveRoleNegativeIT]: RbacFiveRoleNegativeIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+17:16:18.447 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration vn.edu.qnu.events.QnuEventsApplication for test class vn.edu.qnu.events.e2e.RbacFiveRoleNegativeIT
+17:16:18.547 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [vn.edu.qnu.events.e2e.RbacFiveRoleNegativeIT]: RbacFiveRoleNegativeIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+17:16:18.551 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration vn.edu.qnu.events.QnuEventsApplication for test class vn.edu.qnu.events.e2e.RbacFiveRoleNegativeIT
+17:16:18.816 [main] INFO org.springframework.boot.devtools.restart.RestartApplicationListener -- Restart disabled due to context in which it is running
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.2)
+
+2026-12-20T17:16:19.221+07:00  INFO 14096 --- [qnu-events] [           main] v.e.q.events.e2e.RbacFiveRoleNegativeIT  : Starting RbacFiveRoleNegativeIT using Java 25.0.4 with PID 14096 (started by yangk in D:\QNU-EVENT\QNU-Events-BE)
+2026-12-20T17:16:19.222+07:00  INFO 14096 --- [qnu-events] [           main] v.e.q.events.e2e.RbacFiveRoleNegativeIT  : The following 1 profile is active: "dev"
+2026-12-20T17:16:21.301+07:00  INFO 14096 --- [qnu-events] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-12-20T17:16:21.459+07:00  INFO 14096 --- [qnu-events] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 147 ms. Found 16 JPA repository interfaces.
+2026-12-20T17:16:22.397+07:00  INFO 14096 --- [qnu-events] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Starting...
+2026-12-20T17:16:22.592+07:00  INFO 14096 --- [qnu-events] [           main] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@7096d451
+2026-12-20T17:16:22.593+07:00  INFO 14096 --- [qnu-events] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
+2026-12-20T17:16:22.638+07:00  INFO 14096 --- [qnu-events] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:5432/qnu_events (PostgreSQL 17.11)
+2026-12-20T17:16:22.754+07:00  INFO 14096 --- [qnu-events] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 2 migrations (execution time 00:00.050s)
+2026-12-20T17:16:22.794+07:00  INFO 14096 --- [qnu-events] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": 2
+2026-12-20T17:16:22.801+07:00  INFO 14096 --- [qnu-events] [           main] o.f.core.internal.command.DbMigrate      : Schema "public" is up to date. No migration necessary.
+2026-12-20T17:16:22.986+07:00  INFO 14096 --- [qnu-events] [           main] org.hibernate.orm.jpa                    : HHH008540: Processing PersistenceUnitInfo [name: default]
+2026-12-20T17:16:23.059+07:00  INFO 14096 --- [qnu-events] [           main] org.hibernate.orm.core                   : HHH000001: Hibernate ORM core version 7.4.13.Final
+2026-12-20T17:16:23.748+07:00  INFO 14096 --- [qnu-events] [           main] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-12-20T17:16:23.850+07:00  INFO 14096 --- [qnu-events] [           main] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [jdbc:postgresql://localhost:5432/qnu_events]
+	Database driver: PostgreSQL JDBC Driver
+	Database dialect: PostgreSQLDialect
+	Database version: 17.11
+	Default catalog/schema: qnu_events/public
+	Autocommit mode: undefined/unknown
+	Isolation level: READ_COMMITTED [default READ_COMMITTED]
+	JDBC fetch size: none
+	Pool: DataSourceConnectionProvider
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-12-20T17:16:25.021+07:00  INFO 14096 --- [qnu-events] [           main] org.hibernate.orm.core                   : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-12-20T17:16:25.080+07:00  INFO 14096 --- [qnu-events] [           main] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-12-20T17:16:25.162+07:00  INFO 14096 --- [qnu-events] [           main] o.s.d.j.r.query.QueryEnhancerFactories   : Hibernate is in classpath; If applicable, HQL parser will be used.
+2026-12-20T17:16:28.829+07:00  INFO 14096 --- [qnu-events] [           main] o.s.b.t.m.w.SpringBootMockServletContext : Initializing Spring TestDispatcherServlet ''
+2026-12-20T17:16:28.830+07:00  INFO 14096 --- [qnu-events] [           main] o.s.t.web.servlet.TestDispatcherServlet  : Initializing Servlet ''
+2026-12-20T17:16:28.848+07:00  INFO 14096 --- [qnu-events] [           main] o.s.b.a.e.web.EndpointLinksResolver      : Exposing 1 endpoint beneath base path '/actuator'
+2026-12-20T17:16:28.860+07:00  INFO 14096 --- [qnu-events] [           main] o.s.t.web.servlet.TestDispatcherServlet  : Completed initialization in 30 ms
+2026-12-20T17:16:29.102+07:00  INFO 14096 --- [qnu-events] [           main] v.e.q.events.e2e.RbacFiveRoleNegativeIT  : Started RbacFiveRoleNegativeIT in 10.299 seconds (process running for 11.573)
+2026-12-20T17:16:29.205+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.auth.DemoDataSeeder    : Running DemoDataSeeder for dev/demo profile...
+2026-12-20T17:16:29.637+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.auth.DemoDataSeeder    : DemoDataSeeder completed successfully.
+.\mvnw.cmd : Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future 
+releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: 
+https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+At line:1 char:163
++ ... -Events-BE; .\mvnw.cmd -B -ntp verify -Pintegration "-Dtest=None" "-D ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Mockito is curr...ockito.html#0.3:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Java HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap 
+classpath has been appended
+WARNING: A Java agent has been loaded dynamically 
+(C:\Users\yangk\.m2\repository\net\bytebuddy\byte-buddy-agent\1.18.15\byte-buddy-agent-1.18.15.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+2026-12-20T17:16:32.395+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: b3632ce6-0176-4188-89dd-2cb6f103c7d4)
+2026-12-20T17:16:34.672+07:00  WARN 14096 --- [qnu-events] [           main] ration$PageModule$WarningLoggingModifier : Serializing PageImpl instances as-is is not supported, meaning that there is no guarantee about the stability of the resulting JSON structure!
+	For a stable JSON structure, please use Spring Data's PagedModel (globally via @EnableSpringDataWebSupport(pageSerializationMode = VIA_DTO))
+	or Spring HATEOAS and Spring Data's PagedResourcesAssembler as documented in https://docs.spring.io/spring-data/commons/reference/repositories/core-extensions.html#core.web.pageables.
+
+2026-12-20T17:16:34.712+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: aaebcb89-ca48-4d14-a658-35c63ab474be)
+2026-12-20T17:16:34.766+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVIDENCE_FILE_VIEWED, targetType=ATTENDANCE_EVIDENCE, targetId=8f8a0734-ab86-4544-9e96-d731ece63a9f, outcome=SUCCESS, reason=null
+2026-12-20T17:16:34.785+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 9211db1c-098f-45fa-854a-79398512fe6f)
+2026-12-20T17:16:34.802+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVIDENCE_APPROVE, targetType=ATTENDANCE_EVIDENCE, targetId=50e112dd-c847-4c0f-8ec8-c1ff7b78f6ae, outcome=DENIED, reason=FORBIDDEN
+2026-12-20T17:16:34.807+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng c� quy?n duy?t minh ch?ng c?a sinh vi�n ngo�i l?p ???c ph�n c�ng. (traceId: e01ac591-e28b-47b3-85b4-b5ef8f8a660c)
+2026-12-20T17:16:34.829+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVIDENCE_REJECT, targetType=ATTENDANCE_EVIDENCE, targetId=50e112dd-c847-4c0f-8ec8-c1ff7b78f6ae, outcome=DENIED, reason=FORBIDDEN
+2026-12-20T17:16:34.833+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng c� quy?n duy?t minh ch?ng c?a sinh vi�n ngo�i l?p ???c ph�n c�ng. (traceId: ca196c26-c2f8-45de-b7c9-64da683b9483)
+2026-12-20T17:16:34.858+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=CLASS_ASSIGNMENT_REVOKE, targetType=BCS_CLASS_ASSIGNMENT, targetId=5c072e16-1117-4831-ac53-641b60adc317, outcome=SUCCESS, reason=null
+2026-12-20T17:16:34.887+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVIDENCE_APPROVE, targetType=ATTENDANCE_EVIDENCE, targetId=8f8a0734-ab86-4544-9e96-d731ece63a9f, outcome=DENIED, reason=FORBIDDEN
+2026-12-20T17:16:34.892+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng c� quy?n duy?t minh ch?ng c?a sinh vi�n ngo�i l?p ???c ph�n c�ng. (traceId: 35a0fea9-3197-4a05-bc36-e291fd18a43f)
+2026-12-20T17:16:34.902+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 411f74a5-4d75-48ae-9b8b-9dac33965448)
+2026-12-20T17:16:37.629+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: c683e544-e88e-4280-9725-a6c7e872f34a)
+2026-12-20T17:16:37.676+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: ed57faa2-1bc5-4075-a1ed-d47cddf45c12)
+2026-12-20T17:16:37.687+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 0edeef32-cf9d-4703-bdc5-372509acbc17)
+2026-12-20T17:16:37.885+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y ng??i d�ng. (traceId: 23ba7ebe-dd5e-4526-a0cc-c6e204c1fa37)
+2026-12-20T17:16:37.962+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y ng??i d�ng. (traceId: 55f204bd-cdcd-41a3-8048-7699b4be9856)
+2026-12-20T17:16:38.014+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y ng??i d�ng. (traceId: 2d09ed67-81c4-4042-978a-1b8f6a50d7d3)
+2026-12-20T17:16:38.066+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y ng??i d�ng. (traceId: bd0d955c-7c7e-41b7-b881-20d9770483bd)
+2026-12-20T17:16:38.122+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y ng??i d�ng. (traceId: 80f46d35-ce01-48f4-ba1c-7f3c46108171)
+2026-12-20T17:16:38.174+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y ng??i d�ng. (traceId: 0f87a333-011c-46fe-9057-2e3e0fbca41d)
+2026-12-20T17:16:38.215+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y ng??i d�ng. (traceId: 87c5634d-cc63-4892-ada0-4cd81691811a)
+2026-12-20T17:16:38.318+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=AUDIT_LOG_SEARCHED, targetType=AUDIT_LOG, targetId=null, outcome=SUCCESS, reason=null
+2026-12-20T17:16:38.429+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [VALIDATION_FAILED]: Header Idempotency-Key l� b?t bu?c. (traceId: 865d2ec6-3e70-4d20-abe3-a3f06ae7864e)
+2026-12-20T17:16:38.544+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 648f47d5-3e49-4b8d-900b-4617db0f2d83)
+2026-12-20T17:16:38.720+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: ba1237db-b5f2-4458-9e70-372521aad7f4)
+2026-12-20T17:16:38.729+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 2c010be5-46dd-42dc-be4d-bc5fa35a0a3e)
+2026-12-20T17:16:38.738+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: f6e2f58a-a626-415a-b9de-f44721bb6978)
+2026-12-20T17:16:38.749+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 57728071-a8d7-4438-8d93-97423274dee3)
+2026-12-20T17:16:38.863+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 4a62fd4c-cb69-406e-8eff-3b2b3e3c7162)
+2026-12-20T17:16:39.135+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y h? s? minh ch?ng. (traceId: e053b651-ccb9-4b1e-bba0-07d8a4f95b9c)
+2026-12-20T17:16:39.167+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 6ef2b8e0-3766-4a7c-b0ca-277b2837d137)
+2026-12-20T17:16:39.176+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 9230a20e-e8e7-423e-ab18-3d05a45c3c3e)
+2026-12-20T17:16:39.185+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 9aaa9778-3e81-4329-99cf-879db9a51a0c)
+2026-12-20T17:16:39.196+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 3dafa31e-07fa-449e-b647-2899a5cb41c6)
+2026-12-20T17:16:41.704+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_EXPORT, targetType=EVENT, targetId=d4518708-1242-4fc7-a702-9ca0f67bd7a7, outcome=SUCCESS, reason=null
+2026-12-20T17:16:41.716+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVIDENCE_FILE_VIEWED, targetType=ATTENDANCE_EVIDENCE, targetId=e4d5b1e6-faba-4e58-98da-0ee553101c94, outcome=SUCCESS, reason=null
+2026-12-20T17:16:41.745+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng c� quy?n th?c hi?n thao t�c n�y. (traceId: 9df39d2c-0988-4f38-ae04-b2d396a77388)
+2026-12-20T17:16:41.754+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 9c7c1d31-e974-4a37-b82c-14f85b49044c)
+2026-12-20T17:16:41.763+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng c� quy?n th?c hi?n thao t�c n�y. (traceId: bdc1d20d-193d-4823-9ebf-997539c1a76f)
+2026-12-20T17:16:41.777+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng c� quy?n th?c hi?n thao t�c n�y. (traceId: 115ca811-a339-489b-b7a3-f195630a0ed0)
+2026-12-20T17:16:41.802+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng c� quy?n th?c hi?n thao t�c n�y. (traceId: 6fadf2ba-578e-4cb6-af0e-83e904b6e2c5)
+2026-12-20T17:16:41.814+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng c� quy?n th?c hi?n thao t�c n�y. (traceId: 7cc7808c-1161-4162-97ed-181ad2453686)
+2026-12-20T17:16:41.823+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng c� quy?n th?c hi?n thao t�c n�y. (traceId: 5c781dbf-88a7-443a-bfd7-6549f934bd8e)
+2026-12-20T17:16:41.836+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng c� quy?n th?c hi?n thao t�c n�y. (traceId: 86c17978-30ab-4565-bbe0-06bf7df8ca5e)
+2026-12-20T17:16:41.845+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng c� quy?n th?c hi?n thao t�c n�y. (traceId: 110044bb-7e5e-410e-a570-ddd3840be455)
+2026-12-20T17:16:41.854+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: a9b59fb8-5f06-419c-b678-e34b735e018f)
+2026-12-20T17:16:41.863+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_EXPORT_DENIED, targetType=EVENT, targetId=d4518708-1242-4fc7-a702-9ca0f67bd7a7, outcome=DENIED, reason=OUT_OF_SCOPE
+2026-12-20T17:16:41.868+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: f0daa0b9-2bfc-4890-a55d-c332f1ceda9c)
+2026-12-20T17:16:41.877+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_EXPORT_DENIED, targetType=EVENT, targetId=d4518708-1242-4fc7-a702-9ca0f67bd7a7, outcome=DENIED, reason=OUT_OF_SCOPE
+2026-12-20T17:16:41.879+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 0994f16a-8312-497f-9bed-3254fa54b143)
+2026-12-20T17:16:41.890+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 0fb09cca-2e4c-41dd-9b73-c49736117517)
+2026-12-20T17:16:41.911+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 03b09092-336b-42c3-8d08-c328ba11465b)
+2026-12-20T17:16:41.921+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 984ad14e-8c2a-4683-a2ec-29516422a952)
+2026-12-20T17:16:41.929+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=RESTRICTION_LIFT, targetType=STUDENT_RESTRICTION, targetId=d3254313-235a-4039-a039-29ca60505547, outcome=DENIED, reason=FORBIDDEN
+2026-12-20T17:16:41.932+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng c� quy?n th?c hi?n thao t�c n�y. (traceId: 62a7e6be-d99b-4adb-8a52-044a633a0d59)
+2026-12-20T17:16:41.954+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=RESTRICTION_LIFT, targetType=STUDENT_RESTRICTION, targetId=d3254313-235a-4039-a039-29ca60505547, outcome=SUCCESS, reason=null
+2026-12-20T17:16:44.598+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 015d35e7-03ba-48c8-860b-d009ccb3ef66)
+2026-12-20T17:16:44.620+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: cb36acbc-f1c4-4a7a-8d1d-3f3dcb2c8f50)
+2026-12-20T17:16:44.647+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 780a07cc-c0e8-4635-a455-940a25902195)
+2026-12-20T17:16:44.653+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng c� quy?n th?c hi?n thao t�c n�y. (traceId: 23b5bc47-9380-4a12-81a1-2465e3006aa0)
+2026-12-20T17:16:45.113+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng c� quy?n th?c hi?n thao t�c n�y. (traceId: ee5500a3-6cfa-41f5-8c83-963d02c54fa3)
+2026-12-20T17:16:45.157+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: e3df963f-c3a9-42a5-bee4-fe6484366916)
+2026-12-20T17:16:45.166+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 1be3a7a3-85dc-48e3-af40-83de60a5dc04)
+2026-12-20T17:16:47.870+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 7aead6e3-2e1a-48d1-9e96-43da074a27d9)
+2026-12-20T17:16:47.879+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: f77aea78-1c2b-4d22-9f5b-0cc4a5c1bb00)
+2026-12-20T17:16:47.887+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 226a9cfa-e966-4113-a4e9-0799385d42db)
+2026-12-20T17:16:47.894+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: cb31e126-271f-46db-bb28-48d8c5411b44)
+2026-12-20T17:16:47.904+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVIDENCE_FILE_VIEWED, targetType=ATTENDANCE_EVIDENCE, targetId=c68075d0-5549-421a-b6a6-56e4abfb65fa, outcome=SUCCESS, reason=null
+2026-12-20T17:16:47.926+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng c� quy?n th?c hi?n thao t�c n�y. (traceId: bb2bf068-3507-4f07-b4c4-774b1a8c36e0)
+2026-12-20T17:16:47.932+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng c� quy?n th?c hi?n thao t�c n�y. (traceId: 60a48a62-1b71-4c82-97d6-af67e2a8d80c)
+2026-12-20T17:16:47.946+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 61a52ff6-3565-43ae-9fd4-4873d9e10135)
+2026-12-20T17:16:47.959+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=CLASS_ASSIGNMENT_REVOKE, targetType=ADVISOR_CLASS_ASSIGNMENT, targetId=ffa64e4f-ffba-494b-921a-c4cf36ac1252, outcome=SUCCESS, reason=null
+2026-12-20T17:16:47.980+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: f074b63f-6d8e-4b70-8f34-51cc2e1ced03)
+2026-12-20T17:16:47.988+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 5ae8681d-1c0a-4d19-a9f8-f34cded5010f)
+2026-12-20T17:16:50.629+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: e06eecb3-ac37-4c51-989c-6a9b6a28e54e)
+2026-12-20T17:16:50.685+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=ATTENDANCE_OFFLINE_SYNC_REJECT, targetType=EVENT, targetId=b83ecd81-d4f3-401e-97a5-e82ed28836b9, outcome=DENIED, reason=NOT_REGISTERED
+2026-12-20T17:16:50.724+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=ATTENDANCE_OFFLINE_SYNC_REJECT, targetType=EVENT, targetId=f588bfed-d967-486a-ab0e-f513486853f8, outcome=DENIED, reason=FORBIDDEN
+2026-12-20T17:16:50.754+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=ATTENDANCE_OFFLINE_SYNC_REJECT, targetType=EVENT, targetId=2d620265-5464-4380-8733-0243cd07a336, outcome=REJECTED, reason=EVENT_NOT_PUBLISHED
+2026-12-20T17:16:50.782+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=ATTENDANCE_OFFLINE_SYNC_REJECT, targetType=EVENT, targetId=9f4e505b-ed4c-49fe-a89c-37d37cdef985, outcome=REJECTED, reason=EVENT_NOT_PUBLISHED
+2026-12-20T17:16:52.936+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_EXPORT, targetType=EVENT, targetId=1bb3900e-ba16-4815-afa2-c5d2bd6b7a67, outcome=SUCCESS, reason=null
+2026-12-20T17:16:52.957+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=LOCK, targetType=USER, targetId=9df64100-3b02-44fb-b71b-594f0ab5314a, outcome=DENIED, reason=SELF_LOCK
+2026-12-20T17:16:52.961+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng th? kh�a t�i kho?n c?a ch�nh m�nh. (traceId: d2460b94-9228-491e-9d9f-24cea93e9e70)
+2026-12-20T17:16:52.972+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REVOKE_ROLE, targetType=USER, targetId=9df64100-3b02-44fb-b71b-594f0ab5314a, outcome=DENIED, reason=SELF_ADMIN_REVOKE
+2026-12-20T17:16:52.978+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: B?n kh�ng th? g? vai tr� SYSTEM_ADMIN c?a ch�nh m�nh. (traceId: 3ef6ef6c-5219-4834-aff1-c13a60b12b5b)
+2026-12-20T17:16:53.222+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REVOKE_ROLE, targetType=USER, targetId=5ef3364b-d697-448e-86ba-b5d5f6873bca, outcome=DENIED, reason=LAST_ROLE
+2026-12-20T17:16:53.227+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [VALIDATION_FAILED]: T�i kho?n ph?i gi? �t nh?t m?t vai tr�. (traceId: 05e5d8f9-29a2-42a0-aa24-80adf6f2fad4)
+2026-12-20T17:16:53.239+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [VALIDATION_FAILED]: C?p vai tr� EVENT_OWNER c?n ch?n ??n v?. (traceId: 19ac11a7-c1a9-4434-b0cc-7255d92dd8f4)
+2026-12-20T17:16:53.256+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [VALIDATION_FAILED]: ??n v? kh�ng t?n t?i. (traceId: 0935dc3e-57ae-4aa1-8d08-921d837d3cb8)
+2026-12-20T17:16:53.274+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: bfd1c70c-8bda-4edc-9b40-f7eebf5115b2)
+2026-12-20T17:16:53.293+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=ACTIVATION_LINK_ISSUED, targetType=USER, targetId=5ef3364b-d697-448e-86ba-b5d5f6873bca, outcome=REJECTED, reason=PASSWORD_ALREADY_SET
+2026-12-20T17:16:53.298+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [VALIDATION_FAILED]: T�i kho?n ?� c� m?t kh?u. (traceId: f3775066-85a1-46c3-b0bb-bb0ec906d198)
+2026-12-20T17:16:53.564+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=PASSWORD_RESET_LINK_ISSUED, targetType=USER, targetId=0f7de311-f2ac-41f7-8d21-bb1108dc75d6, outcome=REJECTED, reason=USER_LOCKED
+2026-12-20T17:16:53.568+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [VALIDATION_FAILED]: T�i kho?n ?ang b? kh�a. (traceId: 355cc6d3-32f0-43f1-81b9-19e4e498f4db)
+2026-12-20T17:16:55.774+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 6d615b0e-b72a-4fdd-a1bb-9994bc625fe7)
+2026-12-20T17:16:55.796+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: c0696f89-2991-4dbf-a48e-ed413454ae56)
+2026-12-20T17:16:55.804+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: df57cb20-fc1c-42a9-ab7b-965c41690089)
+2026-12-20T17:16:55.825+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_REJECTED, targetType=EVENT, targetId=650447ab-da96-4eb3-9c06-03f95eb83d4b, outcome=REJECTED, reason=NOT_IN_AUDIENCE
+2026-12-20T17:16:55.828+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_IN_AUDIENCE]: S? ki?n kh�ng d�nh cho l?p c?a b?n. (traceId: 6fe4d86b-c48e-4c07-9aca-c49041e19b8c)
+2026-12-20T17:16:55.836+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 220b3cc4-12aa-4d99-890c-4ed74762dd76)
+2026-12-20T17:16:55.850+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: db6d5eef-4fae-4e81-a243-e5debc9292e9)
+2026-12-20T17:16:55.908+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: d3d814cf-8df1-49e9-8550-249d09a23f66)
+2026-12-20T17:16:55.917+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: de39a0de-0903-4736-af6e-302445510991)
+2026-12-20T17:16:55.930+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_REGISTERED]: B?n ch?a c� su?t ??ng k� s? ki?n n�y. (traceId: 5c6fe5bd-96f9-4167-9c12-42e8701e7393)
+2026-12-20T17:16:55.947+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 64445d4f-ad81-414f-af12-156df659394b)
+2026-12-20T17:16:55.958+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 114cbebf-df5f-4da2-adcd-d7ad6d455a95)
+2026-12-20T17:16:55.965+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [NOT_FOUND]: Kh�ng t�m th?y t�i nguy�n y�u c?u. (traceId: 0603d12f-c957-488e-9d3a-48d5b2d91577)
+2026-12-20T17:16:59.259+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=LOGOUT_ALL, targetType=USER, targetId=0383ac72-0deb-4c05-8e19-88df56b7e9ec, outcome=SUCCESS, reason=null
+2026-12-20T17:16:59.731+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=LOCK, targetType=USER, targetId=6921dde3-3037-46bf-81c1-28c29b15e13e, outcome=SUCCESS, reason=null
+2026-12-20T17:16:59.977+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=LOGIN_DENIED_LOCKED, targetType=USER, targetId=6921dde3-3037-46bf-81c1-28c29b15e13e, outcome=DENIED, reason=FORBIDDEN
+2026-12-20T17:16:59.981+07:00  WARN 14096 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [FORBIDDEN]: T�i kho?n c?a b?n ?� b? kh�a. (traceId: 0b0d2507-a346-4dec-90d9-6b88b005415c)
+2026-12-20T17:17:00.451+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REVOKE_ROLE, targetType=USER, targetId=24a54b03-818d-447f-ab97-d1e3b396e80d, outcome=SUCCESS, reason=null
+2026-12-20T17:17:01.822+07:00  INFO 14096 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=PASSWORD_CHANGE, targetType=USER, targetId=b816a476-2c2d-438d-bc69-484380d421d3, outcome=SUCCESS, reason=null
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 43.76 s -- in vn.edu.qnu.events.e2e.RbacFiveRoleNegativeIT
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] 
+[INFO] --- failsafe:3.5.6:verify (default) @ qnu-events ---
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  54.812 s
+[INFO] Finished at: 2026-12-20T17:17:02+07:00
+[INFO] ------------------------------------------------------------------------

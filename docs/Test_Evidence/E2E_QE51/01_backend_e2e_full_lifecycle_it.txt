@@ -1,0 +1,206 @@
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] -----------------------< vn.edu.qnu:qnu-events >------------------------
+[INFO] Building QNU Events Backend 0.0.1-SNAPSHOT
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.5.0:resources (default-resources) @ qnu-events ---
+[INFO] Copying 2 resources from src\main\resources to target\classes
+[INFO] Copying 2 resources from src\main\resources to target\classes
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ qnu-events ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- build-helper:3.6.2:add-test-source (add-automation-test-source) @ qnu-events ---
+[INFO] Test Source directory: D:\QNU-EVENT\QNU-Events-BE\src\test\AutomationTest added.
+[INFO] 
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ qnu-events ---
+[INFO] skip non existing resourceDirectory D:\QNU-EVENT\QNU-Events-BE\src\test\resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ qnu-events ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 173 source files with javac [debug parameters release 21] to target\test-classes
+[INFO] /D:/QNU-EVENT/QNU-Events-BE/src/test/java/vn/edu/qnu/events/attendance/AttendanceIT.java: Some input files use or override a deprecated API.
+[INFO] /D:/QNU-EVENT/QNU-Events-BE/src/test/java/vn/edu/qnu/events/attendance/AttendanceIT.java: Recompile with -Xlint:deprecation for details.
+[INFO] /D:/QNU-EVENT/QNU-Events-BE/src/test/java/vn/edu/qnu/events/attendance/OfflineSyncBatchValidationTest.java: Some input files use unchecked or unsafe operations.
+[INFO] /D:/QNU-EVENT/QNU-Events-BE/src/test/java/vn/edu/qnu/events/attendance/OfflineSyncBatchValidationTest.java: Recompile with -Xlint:unchecked for details.
+[INFO] 
+[INFO] --- surefire:3.5.6:test (default-test) @ qnu-events ---
+[INFO] 
+[INFO] --- jar:3.5.1:jar (default-jar) @ qnu-events ---
+[INFO] 
+[INFO] --- spring-boot:4.1.2:repackage (repackage) @ qnu-events ---
+[INFO] Replacing main artifact D:\QNU-EVENT\QNU-Events-BE\target\qnu-events-0.0.1-SNAPSHOT.jar with repackaged archive, adding nested dependencies in BOOT-INF/.
+[INFO] The original artifact has been renamed to D:\QNU-EVENT\QNU-Events-BE\target\qnu-events-0.0.1-SNAPSHOT.jar.original
+[INFO] 
+[INFO] --- failsafe:3.5.6:integration-test (default) @ qnu-events ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running vn.edu.qnu.events.e2e.Sprint1To3FullLifecycleE2EIT
+18:23:56.821 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [vn.edu.qnu.events.e2e.Sprint1To3FullLifecycleE2EIT]: Sprint1To3FullLifecycleE2EIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+18:23:57.018 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration vn.edu.qnu.events.QnuEventsApplication for test class vn.edu.qnu.events.e2e.Sprint1To3FullLifecycleE2EIT
+18:23:57.126 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [vn.edu.qnu.events.e2e.Sprint1To3FullLifecycleE2EIT]: Sprint1To3FullLifecycleE2EIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+18:23:57.131 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration vn.edu.qnu.events.QnuEventsApplication for test class vn.edu.qnu.events.e2e.Sprint1To3FullLifecycleE2EIT
+18:23:57.407 [main] INFO org.springframework.boot.devtools.restart.RestartApplicationListener -- Restart disabled due to context in which it is running
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.2)
+
+2026-12-20T18:23:57.817+07:00  INFO 13112 --- [qnu-events] [           main] v.e.q.e.e.Sprint1To3FullLifecycleE2EIT   : Starting Sprint1To3FullLifecycleE2EIT using Java 25.0.4 with PID 13112 (started by yangk in D:\QNU-EVENT\QNU-Events-BE)
+2026-12-20T18:23:57.818+07:00  INFO 13112 --- [qnu-events] [           main] v.e.q.e.e.Sprint1To3FullLifecycleE2EIT   : The following 1 profile is active: "dev"
+2026-12-20T18:24:00.815+07:00  INFO 13112 --- [qnu-events] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-12-20T18:24:01.056+07:00  INFO 13112 --- [qnu-events] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 227 ms. Found 16 JPA repository interfaces.
+2026-12-20T18:24:02.528+07:00  INFO 13112 --- [qnu-events] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Starting...
+2026-12-20T18:24:02.808+07:00  INFO 13112 --- [qnu-events] [           main] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@666b91db
+2026-12-20T18:24:02.811+07:00  INFO 13112 --- [qnu-events] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
+2026-12-20T18:24:02.848+07:00  INFO 13112 --- [qnu-events] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:5432/qnu_events (PostgreSQL 17.11)
+2026-12-20T18:24:02.995+07:00  INFO 13112 --- [qnu-events] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 2 migrations (execution time 00:00.050s)
+2026-12-20T18:24:03.032+07:00  INFO 13112 --- [qnu-events] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": 2
+2026-12-20T18:24:03.037+07:00  INFO 13112 --- [qnu-events] [           main] o.f.core.internal.command.DbMigrate      : Schema "public" is up to date. No migration necessary.
+2026-12-20T18:24:03.234+07:00  INFO 13112 --- [qnu-events] [           main] org.hibernate.orm.jpa                    : HHH008540: Processing PersistenceUnitInfo [name: default]
+2026-12-20T18:24:03.330+07:00  INFO 13112 --- [qnu-events] [           main] org.hibernate.orm.core                   : HHH000001: Hibernate ORM core version 7.4.13.Final
+2026-12-20T18:24:04.336+07:00  INFO 13112 --- [qnu-events] [           main] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-12-20T18:24:04.534+07:00  INFO 13112 --- [qnu-events] [           main] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [jdbc:postgresql://localhost:5432/qnu_events]
+	Database driver: PostgreSQL JDBC Driver
+	Database dialect: PostgreSQLDialect
+	Database version: 17.11
+	Default catalog/schema: qnu_events/public
+	Autocommit mode: undefined/unknown
+	Isolation level: READ_COMMITTED [default READ_COMMITTED]
+	JDBC fetch size: none
+	Pool: DataSourceConnectionProvider
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-12-20T18:24:08.415+07:00  INFO 13112 --- [qnu-events] [           main] org.hibernate.orm.core                   : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-12-20T18:24:08.731+07:00  INFO 13112 --- [qnu-events] [           main] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-12-20T18:24:09.168+07:00  INFO 13112 --- [qnu-events] [           main] o.s.d.j.r.query.QueryEnhancerFactories   : Hibernate is in classpath; If applicable, HQL parser will be used.
+2026-12-20T18:24:19.815+07:00  INFO 13112 --- [qnu-events] [           main] o.s.b.t.m.w.SpringBootMockServletContext : Initializing Spring TestDispatcherServlet ''
+2026-12-20T18:24:19.815+07:00  INFO 13112 --- [qnu-events] [           main] o.s.t.web.servlet.TestDispatcherServlet  : Initializing Servlet ''
+2026-12-20T18:24:19.878+07:00  INFO 13112 --- [qnu-events] [           main] o.s.b.a.e.web.EndpointLinksResolver      : Exposing 1 endpoint beneath base path '/actuator'
+2026-12-20T18:24:19.933+07:00  INFO 13112 --- [qnu-events] [           main] o.s.t.web.servlet.TestDispatcherServlet  : Completed initialization in 118 ms
+2026-12-20T18:24:20.849+07:00  INFO 13112 --- [qnu-events] [           main] v.e.q.e.e.Sprint1To3FullLifecycleE2EIT   : Started Sprint1To3FullLifecycleE2EIT in 23.455 seconds (process running for 25.165)
+2026-12-20T18:24:21.500+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.auth.DemoDataSeeder    : Running DemoDataSeeder for dev/demo profile...
+2026-12-20T18:24:23.500+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.auth.DemoDataSeeder    : DemoDataSeeder completed successfully.
+.\mvnw.cmd : Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future 
+releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: 
+https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+At line:1 char:289
++ ... UT="10000"; .\mvnw.cmd -B -ntp verify -Pintegration "-Dtest=NO_UNIT_T ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Mockito is curr...ockito.html#0.3:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+WARNING: A Java agent has been loaded dynamically 
+(C:\Users\yangk\.m2\repository\net\bytebuddy\byte-buddy-agent\1.18.15\byte-buddy-agent-1.18.15.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+Java HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap 
+classpath has been appended
+2026-12-20T18:24:28.582+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=CATALOG_IMPORT_BATCH, targetType=CATALOG_IMPORT, targetId=833ecbe9-7fab-4cbb-b10b-2861704578db, outcome=SUCCESS, reason=null
+2026-12-20T18:24:30.163+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=GRANT_ROLE, targetType=USER, targetId=82506df2-584a-453c-807f-012bb4b95b26, outcome=SUCCESS, reason=null
+2026-12-20T18:24:30.638+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.mail.FileEmailSender   : Email written to the dev outbox: file=20261220T112430629Z-000000000001.eml
+2026-12-20T18:24:30.645+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=PASSWORD_RESET_LINK_ISSUED, targetType=USER, targetId=82506df2-584a-453c-807f-012bb4b95b26, outcome=SUCCESS, reason=null
+2026-12-20T18:24:31.359+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=PASSWORD_RESET, targetType=USER, targetId=82506df2-584a-453c-807f-012bb4b95b26, outcome=SUCCESS, reason=null
+2026-12-20T18:24:33.478+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=PASSWORD_CHANGE, targetType=USER, targetId=82506df2-584a-453c-807f-012bb4b95b26, outcome=SUCCESS, reason=null
+2026-12-20T18:24:34.225+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=LOCK, targetType=USER, targetId=82506df2-584a-453c-807f-012bb4b95b26, outcome=SUCCESS, reason=null
+2026-12-20T18:24:34.383+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=UNLOCK, targetType=USER, targetId=82506df2-584a-453c-807f-012bb4b95b26, outcome=SUCCESS, reason=null
+2026-12-20T18:24:34.501+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=AUDIT_LOG_SEARCHED, targetType=AUDIT_LOG, targetId=null, outcome=SUCCESS, reason=null
+2026-12-20T18:24:34.524+07:00  WARN 13112 --- [qnu-events] [           main] ration$PageModule$WarningLoggingModifier : Serializing PageImpl instances as-is is not supported, meaning that there is no guarantee about the stability of the resulting JSON structure!
+	For a stable JSON structure, please use Spring Data's PagedModel (globally via @EnableSpringDataWebSupport(pageSerializationMode = VIA_DTO))
+	or Spring HATEOAS and Spring Data's PagedResourcesAssembler as documented in https://docs.spring.io/spring-data/commons/reference/repositories/core-extensions.html#core.web.pageables.
+
+2026-12-20T18:24:45.516+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_UPDATE, targetType=EVENT, targetId=dc9323b9-f09f-4c29-91a9-889e815b5b67, outcome=SUCCESS, reason=null
+2026-12-20T18:24:45.698+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_PUBLISH, targetType=EVENT, targetId=dc9323b9-f09f-4c29-91a9-889e815b5b67, outcome=SUCCESS, reason=null
+2026-12-20T18:24:46.239+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_CREATE, targetType=REGISTRATION, targetId=1f444453-e397-42c8-a870-c59cf70fc632, outcome=SUCCESS, reason=null
+2026-12-20T18:24:46.413+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_CREATE, targetType=REGISTRATION, targetId=404bad35-16b3-4da3-a0cc-6a365817fe6a, outcome=SUCCESS, reason=null
+2026-12-20T18:24:46.545+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_CREATE, targetType=REGISTRATION, targetId=90f64f1f-2dee-4979-8374-58e8234b741e, outcome=SUCCESS, reason=null
+2026-12-20T18:24:46.690+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_CREATE, targetType=REGISTRATION, targetId=932be324-8b31-414d-af45-292342993764, outcome=SUCCESS, reason=null
+2026-12-20T18:24:46.911+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_CREATE, targetType=REGISTRATION, targetId=e0348b03-42a4-45d9-be94-5189ca0b17ff, outcome=SUCCESS, reason=null
+2026-12-20T18:24:47.160+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_CREATE, targetType=REGISTRATION, targetId=7a334f69-4568-491c-ba12-73470fa93bb3, outcome=SUCCESS, reason=null
+2026-12-20T18:24:47.458+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_CANCEL, targetType=REGISTRATION, targetId=e0348b03-42a4-45d9-be94-5189ca0b17ff, outcome=SUCCESS, reason=null
+2026-12-20T18:24:47.483+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=WAITLIST_PROMOTED, targetType=REGISTRATION, targetId=7a334f69-4568-491c-ba12-73470fa93bb3, outcome=SUCCESS, reason=null
+2026-12-20T18:24:48.302+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=ATTENDANCE_QR_ACCEPT, targetType=ATTENDANCE, targetId=44600db2-6bc2-420a-ac88-38d114363d13, outcome=SUCCESS, reason=null
+2026-12-20T18:24:49.259+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=ATTENDANCE_EVIDENCE_SUBMIT, targetType=ATTENDANCE, targetId=51c076e4-f216-410c-82ba-d1c36572418c, outcome=SUCCESS, reason=null
+2026-12-20T18:24:49.359+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVIDENCE_FILE_VIEWED, targetType=ATTENDANCE_EVIDENCE, targetId=b5f93a8d-d86d-4c0d-87f2-104c62e20ccb, outcome=SUCCESS, reason=null
+2026-12-20T18:24:49.537+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVIDENCE_APPROVE, targetType=ATTENDANCE_EVIDENCE, targetId=b5f93a8d-d86d-4c0d-87f2-104c62e20ccb, outcome=SUCCESS, reason=null
+2026-12-20T18:24:49.938+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=ATTENDANCE_EVIDENCE_SUBMIT, targetType=ATTENDANCE, targetId=03e0a65f-62a4-4e26-8c24-ba391344cbba, outcome=SUCCESS, reason=null
+2026-12-20T18:24:50.114+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVIDENCE_REJECT, targetType=ATTENDANCE_EVIDENCE, targetId=94c8ecd6-4ca2-4e1f-a703-4ef08be2964c, outcome=SUCCESS, reason=null
+2026-12-20T18:24:50.492+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=ATTENDANCE_OFFLINE_SYNC_ACCEPT, targetType=ATTENDANCE, targetId=43b1b703-e76d-4074-82f4-0f56c5b73bcb, outcome=SUCCESS, reason=null
+2026-12-20T18:24:50.810+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=APPEAL_SUBMITTED, targetType=APPEAL, targetId=3860d819-02bd-4e1e-8975-6b790370b3cb, outcome=SUCCESS, reason=null
+2026-12-20T18:24:50.930+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=APPEAL_DECIDED, targetType=APPEAL, targetId=3860d819-02bd-4e1e-8975-6b790370b3cb, outcome=SUCCESS, reason=null
+2026-12-20T18:24:51.012+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=APPEAL_ESCALATED, targetType=APPEAL, targetId=d9339979-e905-4281-98ca-0e2f5f6d29a9, outcome=SUCCESS, reason=null
+2026-12-20T18:24:51.136+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=APPEAL_DECIDED, targetType=APPEAL, targetId=d9339979-e905-4281-98ca-0e2f5f6d29a9, outcome=SUCCESS, reason=null
+2026-12-20T18:24:51.155+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=ATTENDANCE_ACCEPTED_BY_APPEAL, targetType=ATTENDANCE, targetId=03e0a65f-62a4-4e26-8c24-ba391344cbba, outcome=SUCCESS, reason=null
+2026-12-20T18:24:51.413+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=NO_SHOW_APPLY, targetType=STUDENT_RESTRICTION, targetId=c35c91e8-b53d-49f8-80e9-05b364373c8c, outcome=SUCCESS, reason=null
+2026-12-20T18:24:51.428+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=NO_SHOW_EVENT_PROCESSED, targetType=EVENT, targetId=dc9323b9-f09f-4c29-91a9-889e815b5b67, outcome=SUCCESS, reason=null
+2026-12-20T18:24:51.701+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_PUBLISH, targetType=EVENT, targetId=f96725eb-d861-410d-a29c-d69f1ccd9778, outcome=SUCCESS, reason=null
+2026-12-20T18:24:51.839+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_REJECTED, targetType=EVENT, targetId=f96725eb-d861-410d-a29c-d69f1ccd9778, outcome=REJECTED, reason=STUDENT_PENALIZED
+2026-12-20T18:24:51.862+07:00  WARN 13112 --- [qnu-events] [           main] v.e.q.e.common.GlobalExceptionHandler    : Business error [STUDENT_PENALIZED]: T�i kho?n sinh vi�n ?ang b? h?n ch? ??ng k� do vi ph?m No-show. (traceId: c5a40063-2635-4ccd-8702-2c30d960d1d3)
+2026-12-20T18:24:51.934+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=APPEAL_SUBMITTED, targetType=APPEAL, targetId=9eaa87b9-ef80-44c1-acb5-60059ee736e9, outcome=SUCCESS, reason=null
+2026-12-20T18:24:52.062+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_CREATE, targetType=REGISTRATION, targetId=738fa631-a8cc-4c21-bd6d-19bb5461b379, outcome=SUCCESS, reason=null
+2026-12-20T18:24:52.144+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=APPEAL_DECIDED, targetType=APPEAL, targetId=9eaa87b9-ef80-44c1-acb5-60059ee736e9, outcome=SUCCESS, reason=null
+2026-12-20T18:24:52.270+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=RESTRICTION_LIFT, targetType=STUDENT_RESTRICTION, targetId=c35c91e8-b53d-49f8-80e9-05b364373c8c, outcome=SUCCESS, reason=null
+2026-12-20T18:24:52.418+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_EXPORT, targetType=EVENT, targetId=dc9323b9-f09f-4c29-91a9-889e815b5b67, outcome=SUCCESS, reason=null
+2026-12-20T18:24:52.511+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_EXPORT, targetType=EVENT, targetId=dc9323b9-f09f-4c29-91a9-889e815b5b67, outcome=SUCCESS, reason=null
+2026-12-20T18:24:55.377+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_EXPORT, targetType=EVENT, targetId=dc9323b9-f09f-4c29-91a9-889e815b5b67, outcome=SUCCESS, reason=null
+2026-12-20T18:25:02.382+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_PUBLISH, targetType=EVENT, targetId=b68e0d31-c422-48e5-a7d1-8d79a883df8b, outcome=SUCCESS, reason=null
+2026-12-20T18:25:02.517+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_CREATE, targetType=REGISTRATION, targetId=47de80df-b529-486c-a931-4d466fe0b4cf, outcome=SUCCESS, reason=null
+2026-12-20T18:25:02.607+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_CREATE, targetType=REGISTRATION, targetId=dfdaeda3-7e24-4b2b-acf0-e7a6147841ae, outcome=SUCCESS, reason=null
+2026-12-20T18:25:02.735+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_CREATE, targetType=REGISTRATION, targetId=3c835827-5c29-4ae0-85e6-37edf2aa7b05, outcome=SUCCESS, reason=null
+2026-12-20T18:25:02.960+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=ATTENDANCE_GPS_REJECT, targetType=EVENT, targetId=b68e0d31-c422-48e5-a7d1-8d79a883df8b, outcome=REJECTED, reason=GPS_OUT_OF_RANGE
+2026-12-20T18:25:03.100+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=ATTENDANCE_GPS_ACCEPT, targetType=ATTENDANCE, targetId=6aee61c4-9896-48b8-aad0-fde9038752a4, outcome=SUCCESS, reason=null
+2026-12-20T18:25:03.272+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=ATTENDANCE_OFFLINE_SYNC_ACCEPT, targetType=ATTENDANCE, targetId=f6939f1a-5439-416f-895d-055a812babe0, outcome=SUCCESS, reason=null
+2026-12-20T18:25:03.534+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=ATTENDANCE_OFFLINE_SYNC_ACCEPT, targetType=ATTENDANCE, targetId=2fc348c3-0cb9-476a-bb6d-2a8fe9d76c9c, outcome=SUCCESS, reason=null
+2026-12-20T18:25:03.632+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVIDENCE_APPROVE, targetType=ATTENDANCE_EVIDENCE, targetId=c16b7e3b-6602-410b-a8b0-5be203a7b2b0, outcome=SUCCESS, reason=null
+2026-12-20T18:25:03.694+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_EXPORT, targetType=EVENT, targetId=b68e0d31-c422-48e5-a7d1-8d79a883df8b, outcome=SUCCESS, reason=null
+2026-12-20T18:25:03.752+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_EXPORT, targetType=EVENT, targetId=b68e0d31-c422-48e5-a7d1-8d79a883df8b, outcome=SUCCESS, reason=null
+2026-12-20T18:25:06.495+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_PUBLISH, targetType=EVENT, targetId=48e4805e-b31c-40c0-bcb5-f42e60882856, outcome=SUCCESS, reason=null
+2026-12-20T18:25:06.652+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_CREATE, targetType=REGISTRATION, targetId=a65e6bf5-e1ac-4eb1-9ecf-db64fedd6b6b, outcome=SUCCESS, reason=null
+2026-12-20T18:25:06.808+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=NO_SHOW_APPLY, targetType=STUDENT_RESTRICTION, targetId=bb1c207d-ee15-4f99-84cb-03bd3c6b6d13, outcome=SUCCESS, reason=null
+2026-12-20T18:25:06.839+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=NO_SHOW_EVENT_PROCESSED, targetType=EVENT, targetId=48e4805e-b31c-40c0-bcb5-f42e60882856, outcome=SUCCESS, reason=null
+2026-12-20T18:25:06.936+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=APPEAL_SUBMITTED, targetType=APPEAL, targetId=0bd28c32-d8d3-4fde-a69d-c106a1319ad5, outcome=SUCCESS, reason=null
+2026-12-20T18:25:07.038+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=APPEAL_DECIDED, targetType=APPEAL, targetId=0bd28c32-d8d3-4fde-a69d-c106a1319ad5, outcome=SUCCESS, reason=null
+2026-12-20T18:25:07.391+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_PUBLISH, targetType=EVENT, targetId=b1da8701-bf91-4941-b51b-ace2c0c627f9, outcome=SUCCESS, reason=null
+2026-12-20T18:25:07.563+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_CREATE, targetType=REGISTRATION, targetId=2095d502-58ac-408c-9d3f-4d875982c953, outcome=SUCCESS, reason=null
+2026-12-20T18:25:14.302+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_PUBLISH, targetType=EVENT, targetId=568123ae-172b-4d78-97c4-8113debe9a99, outcome=SUCCESS, reason=null
+2026-12-20T18:25:14.456+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_CREATE, targetType=REGISTRATION, targetId=aee8df08-295a-459d-a897-93980f9dd1be, outcome=SUCCESS, reason=null
+2026-12-20T18:25:14.572+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=REGISTRATION_CREATE, targetType=REGISTRATION, targetId=5d281ab4-0279-4574-85f4-aea9f4ce3da0, outcome=SUCCESS, reason=null
+2026-12-20T18:25:14.854+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=ATTENDANCE_PROXY_SUBMIT, targetType=ATTENDANCE, targetId=6d8e4a05-dbac-488f-90f1-bf9a58c64cc2, outcome=SUCCESS, reason=null
+2026-12-20T18:25:14.945+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVIDENCE_REJECT, targetType=ATTENDANCE_EVIDENCE, targetId=c2da95fa-bc1a-45cb-80e6-b705957a620c, outcome=SUCCESS, reason=null
+2026-12-20T18:25:15.054+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=APPEAL_SUBMITTED, targetType=APPEAL, targetId=374d7eca-e575-4c15-aa8d-4cf7ae92a76d, outcome=SUCCESS, reason=null
+2026-12-20T18:25:15.181+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=APPEAL_DECIDED, targetType=APPEAL, targetId=374d7eca-e575-4c15-aa8d-4cf7ae92a76d, outcome=SUCCESS, reason=null
+2026-12-20T18:25:15.213+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=ATTENDANCE_ACCEPTED_BY_APPEAL, targetType=ATTENDANCE, targetId=6d8e4a05-dbac-488f-90f1-bf9a58c64cc2, outcome=SUCCESS, reason=null
+2026-12-20T18:25:16.845+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=CATALOG_IMPORT_BATCH, targetType=CATALOG_IMPORT, targetId=7fc39971-f391-49f2-a097-449c7ecaf521, outcome=SUCCESS, reason=null
+2026-12-20T18:25:16.944+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=CATALOG_IMPORT_BATCH, targetType=CATALOG_IMPORT, targetId=55422dfe-4401-44fd-b7b3-b6dbf33373f5, outcome=SUCCESS, reason=null
+2026-12-20T18:25:17.047+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=CATALOG_IMPORT_BATCH, targetType=CATALOG_IMPORT, targetId=13d1e71e-0390-4ca3-a163-abeec2eea35f, outcome=SUCCESS, reason=null
+2026-12-20T18:25:17.154+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=CATALOG_IMPORT_BATCH, targetType=CATALOG_IMPORT, targetId=31a5cefd-3984-4f8f-9411-42c8b2645b49, outcome=SUCCESS, reason=null
+2026-12-20T18:25:17.358+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=USER_IMPORT_BATCH, targetType=STUDENT_IMPORT, targetId=77a281e5-c447-4bad-887e-9e5912558546, outcome=SUCCESS, reason=null
+2026-12-20T18:25:17.605+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_PUBLISH, targetType=EVENT, targetId=dba94027-d036-4d31-a3f4-e1ed1df28ed8, outcome=SUCCESS, reason=null
+2026-12-20T18:25:17.725+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_CANCELLED, targetType=EVENT, targetId=dba94027-d036-4d31-a3f4-e1ed1df28ed8, outcome=SUCCESS, reason=null
+2026-12-20T18:25:17.840+07:00  INFO 13112 --- [qnu-events] [           main] vn.edu.qnu.events.audit.AuditService     : Audit logged: action=EVENT_EXPORT, targetType=EVENT, targetId=dba94027-d036-4d31-a3f4-e1ed1df28ed8, outcome=SUCCESS, reason=null
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 81.69 s -- in vn.edu.qnu.events.e2e.Sprint1To3FullLifecycleE2EIT
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] 
+[INFO] --- failsafe:3.5.6:verify (default) @ qnu-events ---
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  01:38 min
+[INFO] Finished at: 2026-12-20T18:25:18+07:00
+[INFO] ------------------------------------------------------------------------

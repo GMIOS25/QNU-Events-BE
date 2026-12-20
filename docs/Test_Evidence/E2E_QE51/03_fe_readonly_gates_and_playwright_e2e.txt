@@ -1,0 +1,843 @@
+===== npm run lint =====
+
+> qnu-events-fe@0.0.0 lint
+> oxlint src -A react/only-export-components
+
+Found 0 warnings and 0 errors.
+Finished in 205ms on 202 files with 115 rules using 12 threads.
+
+EXIT=0
+
+===== npm run typecheck =====
+
+> qnu-events-fe@0.0.0 typecheck
+> tsc -b --noEmit
+
+
+EXIT=0
+
+===== npm run test -- --run =====
+
+> qnu-events-fe@0.0.0 test
+> vitest run --run
+
+
+ RUN  v5.1.0 D:/QNU-EVENT/QNU-Events-FE
+
+ ✓ src/test/EventParticipantsMonitor.test.tsx (22 tests) 7842ms
+   ✓ EventParticipantsMonitor: summary strip (5)
+     ✓ shows the four counters the server returned as soon as the page opens 982ms
+     ✓ opens the roster beside the QR code from the toggle and closes it from the panel 380ms
+     ✓ returns keyboard focus to the toggle when the panel is closed 470ms
+   ✓ EventParticipantsMonitor: roster filters and paging (7)
+     ✓ sends the registration and attendance filters in uppercase and starts again from the first page 775ms
+     ✓ sends the keyword once the owner stops typing and drops a blank keyword 2204ms
+     ✓ moves between pages and blocks the buttons at both ends 717ms
+     ✓ offers the first page when the page being shown has run empty 621ms
+ ✓ src/test/RegistrationSlot.test.tsx (27 tests) 7869ms
+   ✓ RegistrationSlot component (27)
+     ✓ renders quota summary and register button for students 946ms
+     ✓ reuses Idempotency-Key on transient 5xx failure and rotates key after 4xx error 702ms
+     ✓ allows REGISTERED student before 12h cutoff to open dialog, dismiss, and confirm cancellation 1171ms
+     ✓ handles 409 ALREADY_CHECKED_IN by closing dialog and rendering Vietnamese ErrorBanner 372ms
+     ✓ handles 409 VERSION_CONFLICT by closing dialog and rendering Vietnamese ErrorBanner 314ms
+     ✓ generates a fresh Idempotency-Key across cancel -> re-register -> cancel cycles 367ms
+ ✓ src/test/GpsAttendance.test.tsx (34 tests) 7344ms
+   ✓ AttendanceSlot GPS Mode (QE-55) (24)
+     ✓ 1. Hiển thị giao diện điểm danh GPS, bán kính cho phép và bộ đếm 0/3 mà KHÔNG làm lộ tọa độ tâm sự kiện 1116ms
+     ✓ 2. Lấy tọa độ thành công & gửi checkInGps -> hiển thị ACCEPTED và khoảng cách xác thực 334ms
+     ✓ chỉ lấy vị trí và gửi một yêu cầu khi bấm hai lần trong cùng lượt cập nhật 341ms
+     ✓ không gửi điểm danh nếu tọa độ được trả về sau khi rời trang 507ms
+     ✓ 3. Điểm danh ngoài biên 60.04m -> báo 422 GPS_OUT_OF_RANGE hiển thị đúng 60.04 m và cập nhật 1/3 626ms
+     ✓ 4. Chạm giới hạn 3/3 (ATTEMPT_LIMIT_REACHED) -> khóa nút điểm danh GPS và hiển thị cảnh báo đỏ 884ms
+     ✓ 12. Lỗi HTTP 502 giữ payload và Idempotency-Key khi gửi lại 301ms
+     ✓ 12. Lỗi HTTP 503 giữ payload và Idempotency-Key khi gửi lại 339ms
+ ✓ src/test/EventFormPage.test.tsx (11 tests) 8406ms
+   ✓ EventFormPage edit flow [QE-65] (11)
+     ✓ sends the loaded version when saving changes to an existing event 1121ms
+     ✓ asks to reload the page when the event was changed by someone else (VERSION_CONFLICT) 1069ms
+     ✓ shows the server error of the invalid field (details.fields) 772ms
+     ✓ allows switching to GPS attendance method and sends gpsLat, gpsLng, allowedRadiusMeters [QE-55] 1853ms
+     ✓ validates GPS radius range (10..500m) before submitting [QE-55] 831ms
+     ✓ fills gpsLat and gpsLng when clicking "Lấy tọa độ hiện tại" [QE-55] 736ms
+     ✓ shows error banner if geolocation fails when clicking "Lấy tọa độ hiện tại" [QE-55] 780ms
+     ✓ renders the form with its version once the retry loads the event 513ms
+     ✓ supports selecting EVIDENCE attendance method without GPS fields [P1-3] 430ms
+ ✓ src/test/EventExportIntegration.test.tsx (6 tests) 7921ms
+   ✓ Attendance export RBAC & screen integration [QE-63] (6)
+     ✓ shows Export buttons on EventsPage for EVENT_OWNER and SYSTEM_ADMIN, and hides them for STUDENT/BCS/CVHT 2695ms
+     ✓ hides Export buttons on EventsPage and EventDetailPage when dual-role user switches to STUDENT view 1008ms
+     ✓ shows Export button on EventDetailPage across DRAFT, PUBLISHED, and CANCELLED events for EVENT_OWNER and opens modal 1646ms
+     ✓ carries active roster filters and sourceRowCount when opened from EventParticipantsMonitor 1309ms
+     ✓ drops stale debounced keyword and omits stale sourceRowCount when search is cleared before debounce settles 814ms
+     ✓ omits stale sourceRowCount when roster is showing placeholder data during filter transition 421ms
+ ✓ src/test/AttendanceSlot.test.tsx (19 tests) 8484ms
+   ✓ AttendanceSlot Component (QE-54 3-attempt limit & confirmation counter) (19)
+     ✓ 1. Hiển thị mặc định bộ đếm lượt 0/3 và các nút khả dụng khi chưa thử 1345ms
+     ✓ 2. Cập nhật Lượt gửi xác nhận: 1/3 và hiển thị thông báo lỗi khi quét mã hết hạn 715ms
+     ✓ 3. Khóa chức năng và hiển thị cảnh báo đỏ khi chạm trần 3/3 hoặc ATTEMPT_LIMIT_REACHED 1140ms
+     ✓ 4. Điểm danh thành công -> hiển thị trạng thái ACCEPTED và ẩn badge đếm lượt 682ms
+     ✓ 8. Tái sử dụng đúng Idempotency-Key khi retry QR sau lỗi mạng (QE-42 / QE-144) 367ms
+     ✓ 11. Sau khi Evidence replay trả PENDING nhưng GET /attendance/me refetch về REJECTED, UI hiển thị đúng trạng thái REJECTED thật của server 509ms
+     ✓ 12. Retry QR vẫn bấm được với đúng Idempotency-Key ngay cả khi cổng điểm danh vừa đóng (QE-144 P2) 451ms
+     ✓ 13. Khi có retry QR treo và cổng vừa đóng, tự đọc lại GET /attendance/me để nhận trạng thái ACCEPTED đã lưu (QE-144 P2) 426ms
+     ✓ 17. Đóng form rồi mở lại sau lỗi mạng vẫn giữ nguyên Idempotency-Key, MSSV và ảnh để retry Proxy (QE-147 P2) 748ms
+     ✓ 18. Khi cửa sổ minh chứng vừa hết hạn trong lúc có yêu cầu Proxy treo, vẫn giữ nút Gửi lại yêu cầu trước với key cũ (QE-147 P2) 606ms
+ ✓ src/test/AdminImporterPage.test.tsx (19 tests) 10549ms
+   ✓ AdminImporterPage top-level tabs & Router sync (3)
+     ✓ defaults to Danh mục tổ chức outside Router and switches cleanly between both integrated tabs 1037ms
+   ✓ OrganizationCatalogImportTab (QE-104) (7)
+     ✓ downloads CSV and XLSX templates and surfaces download errors 621ms
+     ✓ runs 2-step Preview -> Commit for Khoa, shows 5 metric cards, marks step completed, and invalidates classes query 797ms
+     ✓ filters errors and warnings, exports formula-safe CSV, and opens ConfirmDialog when errors > 0 1456ms
+     ✓ requires ConfirmDialog when allowHierarchyChange is enabled on Ngành and does not invalidate classes 814ms
+   ✓ StudentImportTab (QE-62) (9)
+     ✓ downloads CSV and XLSX templates and displays ErrorBanner with code on failure 663ms
+     ✓ validates extension, empty size, >10MB size, drag-and-drop, and clear button 495ms
+     ✓ renders mixed dry-run preview (3 valid / 9 errors / 1 warning), filters, searches, preserves leading zeros, and exports all issues 741ms
+     ✓ paginates issues at 50 rows per page when filteredIssues.length > 50 and exports all issues 647ms
+     ✓ shows class-transfer guidance, enforces stale-preview guard when options change, and opens danger ConfirmDialog 518ms
+     ✓ requires ConfirmDialog even on clean preview, shows post-commit security notice, and locks Commit button after commit 589ms
+     ✓ shows amber Partial Import banner post-commit when committed report has skipped errors 453ms
+     ✓ displays mapped file-level 4xx / 413 / 422 / 5xx errors in ErrorBanner with code 320ms
+ ✓ src/test/HistoryPage.test.tsx (27 tests) 9761ms
+   ✓ HistoryPage component (27)
+     ✓ renders empty state when student has no event registrations 946ms
+     ✓ renders registered and attended events with points calculation 543ms
+     ✓ filters history by attendance status and supports pagination 1606ms
+     ✓ controls semester dropdown based on academicYear and includes Semester 3 (Summer) 668ms
+     ✓ renders error state with retry button on API failure 334ms
+     ✓ [QE-153] offers PENDING and REJECTED attendance filters 326ms
+     ✓ [QE-156] opens the appeal modal with the timeline for an existing appeal 413ms
+     ✓ [QE-40] cancels an upcoming REGISTERED event (>12h) via confirm dialog and shows success notice 414ms
+     ✓ [QE-40] keeps cancel enabled for WAITING_LIST within 12h cutoff and handles cancel confirmation 395ms
+     ✓ [QE-40] shows ErrorBanner and marks row cutoff-blocked when BE rejects cancel with 409 CANCELLATION_CUTOFF_PASSED 343ms
+ ✓ src/test/EventFormPublishedEdit.test.tsx (19 tests) 12993ms
+   ✓ EventFormPage while the published event has registrations [QE-102] (14)
+     ✓ locks every field except the title, description, quota and pool capacities 2349ms
+     ✓ offers no way to add or remove a pool 679ms
+     ✓ names each locked section so a screen reader tells what is locked 512ms
+     ✓ tells the owner what can still be edited and marks the locked sections 958ms
+     ✓ sends the edited fields together with the stored values of the locked ones 1485ms
+     ✓ sends every pool with its stored structure when one capacity changes 687ms
+     ✓ leaves the pools out of the request while no capacity changes 321ms
+     ✓ refuses a pool capacity below the seats already granted before sending 845ms
+     ✓ refuses a quota below the number of registered students before sending 666ms
+     ✓ still refuses a quota below the total pool capacity 653ms
+     ✓ refuses a title that is too short before sending 371ms
+     ✓ names the locked fields the server refused 405ms
+     ✓ shows a capacity error of the server under that pool 500ms
+     ✓ keeps the form and shows the server message when a non-API error happens 434ms
+   ✓ EventFormPage while the published event has no registration [QE-102] (4)
+     ✓ asks before saving because the event goes back to a draft 438ms
+     ✓ keeps the event published when the owner backs out of the confirmation 523ms
+     ✓ closes the confirmation and shows the error when the server rejects the change 846ms
+ ✓ src/test/AdminUsersPage.test.tsx (42 tests) 16492ms
+   ✓ AdminUsersPage: cấp, gỡ vai trò, khóa và mở khóa (25)
+     ✓ offers only the roles the account does not have yet 2291ms
+     ✓ grants a role with the reason, reloads the list and reports the revoked sessions 1720ms
+     ✓ keeps the confirm button off until both a role and a reason are given 644ms
+     ✓ warns the signed-in admin that they will be signed out when changing their own roles 444ms
+     ✓ keeps the general warning for the account of someone else 471ms
+     ✓ marks the role, the unit and the reason as required for assistive technology 479ms
+     ✓ counts the reason the way the browser enforces its limit, spaces included 310ms
+     ✓ loads the unit list only for "Ban tổ chức" and offers each unit as "code — name" 458ms
+     ✓ sends the chosen unit once the unit list is available 543ms
+     ✓ drops the chosen unit when the role is switched away from "Ban tổ chức" 479ms
+     ✓ offers only the roles the account has when revoking, and sends the reason 419ms
+     ✓ locks an account with the reason and reports the revoked sessions 332ms
+     ✓ unlocks an account with the reason and does not mention revoked sessions 435ms
+     ✓ says that nothing changed when the account was already in that state 387ms
+     ✓ shows the server message and stays open when the server refuses 367ms
+     ✓ closes on Escape and on a click outside the panel, without sending anything 530ms
+     ✓ moves focus into the dialog, keeps it there and returns it to the button that opened it 431ms
+     ✓ offers a retry when the unit list fails to load, then lets the unit be chosen 651ms
+     ✓ says that nothing changed when the account already has the role being granted 327ms
+     ✓ does not show the error of a cancelled action in the dialog opened next 314ms
+   ✓ AdminUsersPage: danh sách, lọc và phân trang (12)
+     ✓ sends the keyword, role and status filters only after "Tìm" and starts again from the first page 415ms
+     ✓ does not show the previous results under a new filter while it is loading 301ms
+ ✓ src/test/OfflineQrSync.test.tsx (5 tests) 1926ms
+   ✓ Offline Dynamic QR Scan & Sync E2E Flows (QE-76 / QE-198) (5)
+     ✓ 1. Quét QR bằng Camera khi mất mạng lưu signed token + ngữ cảnh sự kiện, không báo ACCEPTED trước phản hồi server và chỉ báo ACCEPTED sau khi đồng bộ thành công 873ms
+     ✓ 2. Token giả (QR_BAD_SIGNATURE), sửa payload (PAYLOAD_INTEGRITY_MISMATCH) và sai sự kiện (QR_WRONG_EVENT) đều bị từ chối có lý do, không báo ACCEPTED 411ms
+     ✓ 3. Lùi giờ thiết bị khi lưu QR hết hạn/tương lai không làm token được chấp nhận — server từ chối QR_EXPIRED / QR_FROM_FUTURE 330ms
+ ✓ src/test/OfflineEvidenceSync.test.tsx (6 tests) 1973ms
+   ✓ Offline Evidence Blob Storage, Browser Reopen & Account Switching (QE-78 / QE-202) (6)
+     ✓ 1. Lưu Blob ảnh JPEG/PNG (< 5MB) vào IndexedDB khi mất mạng, chặn ảnh giả/quá 5MB phía client và không báo ACCEPTED 749ms
+     ✓ 2. Giả lập đóng/mở lại trình duyệt: Blob ảnh vẫn bền vững trong IndexedDB, tự đồng bộ multipart sang PENDING chờ BCS duyệt và giải phóng Blob sau khi sync 434ms
+     ✓ 4. Lỗi ghi IndexedDB (ATT-020), allowOfflineSync=false và phản hồi từ chối từ server (INVALID_EVIDENCE_FILE / VERSION_CONFLICT / OFFLINE_SYNC_WINDOW_EXPIRED) 488ms
+ ✓ src/test/ImageUploader.test.tsx (15 tests) 2547ms
+   ✓ ImageUploader (QE-42 / QE-144) (15)
+     ✓ 1. Hiển thị thông báo quyền riêng tư trước khi nộp ảnh (NFR-SEC-011) 402ms
+     ✓ 4. Giữ nguyên Idempotency-Key khi bấm Gửi lại yêu cầu trước sau lỗi mạng 309ms
+     ✓ 11. Ánh xạ thông báo rõ ràng cho 409 VERSION_CONFLICT, 409 ATTENDANCE_NOT_OPEN và 403 NOT_REGISTERED 335ms
+ ✓ src/test/CalendarPage.test.tsx (22 tests) 3224ms
+   ✓ CalendarPage [QE-105] (22)
+     ✓ opens on the current week and asks for it from Monday in Vietnam time 554ms
+     ✓ moves a week at a time and comes back to today 331ms
+     ✓ switches to the six-week month grid and steps through months 390ms
+ ✓ src/test/ClassAssignmentsPage.test.tsx (13 tests) 3426ms
+   ✓ ClassAssignmentsPage component (13)
+     ✓ loads the BCS assignments and shows the class of each row 619ms
+     ✓ returns to the last page that still has data when the current page becomes empty 301ms
+     ✓ steps back to the previous page after revoking the last row of the last page 386ms
+     ✓ shows the page returned by the server when the requested page no longer has data 449ms
+     ✓ revokes an assignment only after confirmation and removes the row 317ms
+ ✓ src/test/EvidenceReviewPage.test.tsx (12 tests) 3259ms
+   ✓ EvidenceReviewPage (QE-43 / QE-150) (12)
+     ✓ 1. Tải mặc định hàng chờ PENDING, hiển thị ảnh bảo mật qua blob và thu hồi ObjectURL khi unmount 663ms
+     ✓ 2. Hiển thị nhãn Proxy rõ ràng (SV A được điểm danh · SV B nộp thay) khi chọn hồ sơ điểm danh hộ 309ms
+     ✓ 5. Phê duyệt thành công gửi optional note, cập nhật trạng thái đã quyết định và ẩn nút duyệt 331ms
+     ✓ 6. Từ chối bắt buộc lý do 1–255 ký tự phía client trước khi gọi API, và gửi thành công khi hợp lệ 373ms
+     ✓ 8. Xử lý 403 FORBIDDEN (ngoài phạm vi lớp) và hiển thị fallback khi ảnh lỗi kèm nút Tải lại ảnh 324ms
+ ✓ src/test/EventControlPanel.test.tsx (22 tests) 2334ms
+   ✓ EventControlPanel [QE-32] (20)
+     ✓ shows the state of both gates and offers no attendance action before the window 399ms
+ ✓ src/test/EventFormExtensions.test.tsx (27 tests) 21472ms
+   ✓ EventFormPage activity categories [QE-12] (4)
+     ✓ lists the activity categories of the server and sends the selected name 3448ms
+     ✓ uses the first category of the server when the built-in default is not one of them 1843ms
+     ✓ keeps a stored activity type that is not a category as an option 543ms
+   ✓ EventFormPage optional metadata [QE-12] (10)
+     ✓ sends the optional metadata that was filled in and trims it 1395ms
+     ✓ leaves the optional fields out of the request while they are empty 769ms
+     ✓ turns offline attendance off when the switch is unchecked 638ms
+     ✓ rejects the banner address "ftp://example.edu/banner.png" before sending 926ms
+     ✓ rejects the banner address "https:///banner.png" before sending 681ms
+     ✓ rejects the banner address "example.edu/banner.png" before sending 794ms
+     ✓ rejects the banner address "https://example.edu/banner image.png" before sending 1060ms
+     ✓ rejects an evidence deadline before the attendance close time before sending 712ms
+     ✓ rejects a title longer than 255 characters before sending 614ms
+   ✓ EventFormPage quota pools [QE-12] (9)
+     ✓ sends the pools added to the form with numbers and booleans 939ms
+     ✓ sends an empty pools list when no pool is added 442ms
+     ✓ offers only the classes chosen as the audience to a class pool 524ms
+     ✓ blocks submitting while the total pool capacity exceeds the quota 917ms
+     ✓ drops the total capacity message once the quota is raised 782ms
+     ✓ clears the class error of a pool once its class is chosen as audience again 947ms
+     ✓ shows the error of each invalid pool under that pool and sends nothing 714ms
+     ✓ marks the second of two whole-university pools and sends nothing 926ms
+   ✓ EventFormPage pool errors from the server [QE-12] (4)
+     ✓ drops the pool errors of an earlier failure when a later one is not about pools 390ms
+ ✓ src/test/AdminCredentialLinks.test.tsx (19 tests) 4896ms
+   ✓ AdminUsersPage: phát liên kết [QE-73] (19)
+     ✓ offers "Phát liên kết" on active rows and hides it on locked rows 538ms
+     ✓ asks which kind of link to issue and sends nothing before a choice 342ms
+     ✓ issues an activation link and shows it once with its expiry and the email note 369ms
+     ✓ closes the result with "Đóng" 324ms
+ ✓ src/test/EventPublishFlow.test.tsx (10 tests) 3168ms
+   ✓ EventDetailPage publish flow [QE-65] (10)
+     ✓ loads the preview and keeps publish disabled until the owner confirms 895ms
+     ✓ publishes exactly once with confirm: true and the previewVersion returned by preview 399ms
+     ✓ shows "Bạn cần xem trước sự kiện trước khi côn…" when publish is rejected with PREVIEW_REQUIRED 303ms
+     ✓ shows "Bản xem trước đã cũ do có sự thay đổi. …" when publish is rejected with PREVIEW_OUTDATED 344ms
+     ✓ shows GPS coordinates in preview modal, maps GPS_NOT_CONFIGURED error, and hides QR button for published GPS events [QE-55] 340ms
+node.exe : stderr | src/test/EventDraftDelete.test.tsx > EventDetailPage edit entry [QE-102] 
+> hides the edit entry from a student
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (stderr... from a student:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Query data cannot be undefined. Please make sure to return a value other than undefined from your query 
+function. Affected query key: ["my-attendance","evt-1"]
+
+ ✓ src/test/EventDraftDelete.test.tsx (9 tests) 2996ms
+   ✓ EventDetailPage edit entry [QE-102] (3)
+     ✓ offers to edit a published event, with or without registrations 695ms
+   ✓ EventDetailPage delete draft [QE-102] (6)
+     ✓ offers to delete only a draft 376ms
+     ✓ deletes the draft only after the owner confirms 387ms
+     ✓ keeps the page and shows a fallback message when the network drops 335ms
+     ✓ returns to the list without a success message when the event is already gone 383ms
+stderr | src/test/EventControls.test.tsx > EventDetailPage event controls [QE-32] > 
+hides the control panel from a student
+Query data cannot be undefined. Please make sure to return a value other than undefined from your query 
+function. Affected query key: ["my-attendance","evt-1"]
+
+ ✓ src/test/AuditLogPage.test.tsx (12 tests) 2854ms
+   ✓ AuditLogPage [QE-208] (7)
+     ✓ loads the newest logs once and fills the action filter from /actions 587ms
+     ✓ does not query while typing; applies filters (VN time → UTC) only on "Tìm" 483ms
+     ✓ rejects from >= to without calling the API 301ms
+     ✓ keeps applied filters when paging and resets to page 0 when changing page size 303ms
+     ✓ shows details as JSON keeping [REDACTED], read-only, and closes with Escape 303ms
+ ✓ src/test/OwnerRestrictionLiftPage.test.tsx (8 tests) 2197ms
+   ✓ OwnerRestrictionLiftPage [QE-14] (8)
+     ✓ validates restriction UUID and trimmed reason before opening confirmation dialog 597ms
+     ✓ confirms lift via ConfirmDialog, displays LIFTED summary card, clears inputs, and tracks session history 543ms
+ ✓ src/test/EventExportModal.test.tsx (10 tests) 3930ms
+   ✓ EventExportModal [QE-63] (10)
+     ✓ renders event selector when multiple events are supplied and fixed banner for a single event 872ms
+     ✓ submits unified filters + XLSX/CSV format with departmentId and Vietnamese keyword and triggers download 635ms
+     ✓ keeps second export loading intact when an earlier cancelled request settles afterwards (F-03 race) 510ms
+     ✓ shows progress banner, disables double-click, supports cancellation, and formats large dataset row count (15.000) 437ms
+     ✓ validates 200-char keyword limit on client and surfaces 400 maxRows, 403, and 404 server errors 586ms
+     ✓ shows source reconciliation match and mismatch notices when sourceRowCount is provided 360ms
+ ✓ src/test/EventDetailPerspective.test.tsx (11 tests) 3592ms
+   ✓ EventDetailPage perspective switch [QE-102] (11)
+     ✓ opens the owner view for an account that has both roles 623ms
+     ✓ shows the student view without the owner controls until the owner switches back 536ms
+     ✓ explains why a draft is missing in the student view and lets the owner switch back 412ms
+     ✓ applies a control action to the view that is on screen 398ms
+     ✓ keeps the owner view in the cache entry that the edit form and the QR page read 390ms
+     ✓ offers registration and attendance only in the student view 349ms
+ ✓ src/test/ProxyEvidenceUploader.test.tsx (6 tests) 2198ms
+   ✓ ProxyEvidenceUploader (QE-19 / QE-147) (6)
+     ✓ 1. Hiển thị badge Điểm danh thay (indigo), yêu cầu ảnh rõ mặt hai người và thông báo quyền riêng tư 150 ngày 447ms
+     ✓ 4. Giữ nguyên Idempotency-Key khi retry sau lỗi mạng; đổi MSSV hoặc đổi ảnh phát key mới 383ms
+     ✓ 6. Ánh xạ thông báo rõ ràng cho SELF_PROXY_NOT_ALLOWED, 404 NOT_FOUND, 403 NOT_REGISTERED và 409 ALREADY_CHECKED_IN / VERSION_CONFLICT 657ms
+ ✓ src/test/AppealReviewPage.test.tsx (14 tests) 2754ms
+   ✓ AppealReviewPage [QE-159] (14)
+     ✓ requires a note to reject and sends it to the decide API 475ms
+ ✓ src/test/EventDetailPage.test.tsx (9 tests) 2192ms
+   ✓ EventDetailPage component [QE-31] (9)
+     ✓ renders all key facts: time, location, deadline, attendance window, quota, and audience (AC2) 647ms
+     ✓ renders the optional metadata and the quota pools of the event [QE-12] 499ms
+ ✓ src/test/EventControls.test.tsx (9 tests) 2880ms
+   ✓ EventDetailPage event controls [QE-32] (9)
+     ✓ shows the control panel to the owner of a published event 742ms
+     ✓ hides the control panel from a student 306ms
+     ✓ turns the page into the cancelled state after the owner confirms the cancellation 459ms
+     ✓ moves the keyboard focus to the cancellation notice once the dialog closes 325ms
+     ✓ keeps the controls and the typed reason when the network drops while cancelling 351ms
+ ✓ src/test/AdminExportPage.test.tsx (2 tests) 1629ms
+   ✓ AdminExportPage [QE-63] (2)
+     ✓ lists events across statuses, supports search/status filters and pagination, and exports with departmentId 1509ms
+ ✓ src/test/StudentRestrictionBanner.test.tsx (7 tests) 1615ms
+   ✓ StudentRestrictionBanner & R9 server-authoritative flow [QE-14] (7)
+     ✓ renders active 7-day warning banner from GET /api/v1/me/restrictions with countdown, copyable id, and links 557ms
+     ✓ keeps PAUSED banner visible after 201 Created and 200 alreadyRegistered registration successes [R9 Blocker #3] 518ms
+ ✓ src/test/offlineSyncContracts.test.ts (83 tests) 108ms
+ ✓ src/test/AppealModal.test.tsx (8 tests) 1439ms
+   ✓ AppealModal [QE-156] (8)
+     ✓ submits round 1 with attendanceId for EVIDENCE_REJECTED 626ms
+ ✓ src/test/AuthContext.test.tsx (7 tests) 1003ms
+   ✓ AuthProvider session cleanup & token sync (7)
+     ✓ clears cached query data on logout so the next user cannot see it 388ms
+ ✓ src/test/OfflineSyncEngine.test.tsx (6 tests) 1366ms
+   ✓ Offline Sync Engine, OfflineQueueBar & AttendanceSlot Offline Flows (QE-33 / QE-196) (6)
+     ✓ 3. OfflineQueueBar: ẩn với vai trò ngoài STUDENT; hiển thị cho STUDENT và tự đồng bộ trong <= 10s khi có mạng trở lại 350ms
+     ✓ 4. AttendanceSlot khi mất mạng: lưu thành công mới báo "Chờ đồng bộ"; ghi IndexedDB lỗi báo "Chưa lưu được" (ATT-020); allowOfflineSync=false bị chặn 534ms
+ ✓ src/test/SetPasswordPage.test.tsx (11 tests) 1302ms
+   ✓ SetPasswordPage [QE-73] (11)
+     ✓ checks the length of the new password and the confirmation before sending 381ms
+ ✓ src/test/OfflineGpsSync.test.tsx (5 tests) 1459ms
+   ✓ Offline GPS Capture & Sync E2E Flows (QE-77 / QE-200) (5)
+     ✓ 1. Ghi nhận GPS lúc mất mạng lưu tọa độ, timestamp, eventId và payloadSha256 chuẩn hóa (gồm chuẩn hóa -0.000000); chỉ báo ACCEPTED sau khi server xác nhận 759ms
+ ✓ src/test/ChangePasswordPage.test.tsx (9 tests) 1476ms
+   ✓ ChangePasswordPage [QE-73] (9)
+     ✓ asks for the current password and the new password twice, and sends nothing while they are blank 629ms
+ ✓ src/test/PasswordRoutes.test.tsx (7 tests) 919ms
+   ✓ route và chặn trang cho mật khẩu [QE-73] (7)
+     ✓ brings the success notice to the login page and does not point `from` back at the form 664ms
+ ✓ src/test/OwnerRestrictionsAuthz.test.tsx (14 tests) 1507ms
+   ✓ /owner/restrictions authorization & navigation [QE-14] (14)
+     ✓ allows EVENT_OWNER to access the manual restriction lift page 345ms
+ ✓ src/test/PoolEditor.test.tsx (21 tests) 1482ms
+ ✓ src/test/Layout.test.tsx (24 tests) 2291ms
+   ✓ Layout navigation (24)
+     ✓ shows the assignment and import links and admin workspace title to a system admin 453ms
+ ✓ src/test/EventQrPage.test.tsx (4 tests) 983ms
+   ✓ EventQrPage (QE-42 / QE-144) (4)
+     ✓ Dừng spinner xoay vòng và ẩn countdown khi API /qr trả lỗi 409 ATTENDANCE_NOT_OPEN 550ms
+ ✓ src/test/LoginPage.test.tsx (3 tests) 1097ms
+   ✓ LoginPage Sprint 2 rememberMe & session notices (3)
+     ✓ enables rememberMe checkbox and submits rememberMe=true when checked 552ms
+ ✓ src/test/EventsPerspective.test.tsx (5 tests) 1360ms
+   ✓ EventsPage perspective switch [QE-102] (5)
+     ✓ offers the switch to an account that has both roles and starts in the owner view 356ms
+     ✓ shows what a student sees in the student view and the owner list again when switching back 381ms
+ ✓ src/test/EventsPage.test.tsx (6 tests) 1184ms
+   ✓ EventsPage component [QE-31] (6)
+     ✓ renders published events with quota, points and registration status (AC1, AC5) 405ms
+     ✓ filters events by activityType and resets filters (AC3) 329ms
+ ✓ src/test/ClassAssignmentForm.test.tsx (7 tests) 1066ms
+   ✓ ClassAssignmentForm component (7)
+     ✓ names the form after the assignment type and lists the classes to choose 317ms
+ ✓ src/test/SecureEvidenceImage.test.tsx (13 tests) 700ms
+ ✓ src/test/EventQrPageParticipants.test.tsx (2 tests) 898ms
+   ✓ EventQrPage with the participants monitor [QE-75] (2)
+     ✓ asks for the participants as soon as the QR page opens, without hiding the QR code 573ms
+     ✓ opens the roster from the summary strip and closes it without disturbing the QR code 302ms
+ ✓ src/test/AuditLogAuthz.test.tsx (8 tests) 576ms
+ ✓ src/test/perspective.test.tsx (23 tests) 833ms
+ ✓ src/test/calendarRoute.test.tsx (7 tests) 757ms
+   ✓ calendar route [QE-105] (7)
+     ✓ opens the calendar for STUDENT 531ms
+ ✓ src/test/NotificationBell.test.tsx (2 tests) 624ms
+   ✓ NotificationBell (QE-101) (2)
+     ✓ hiển thị huy hiệu số thông báo chưa đọc và đánh dấu từng mục / tất cả đã đọc 535ms
+ ✓ src/test/exportsApi.test.ts (7 tests) 195ms
+ ✓ src/test/client.test.ts (10 tests) 130ms
+ ✓ src/test/appealRules.test.ts (12 tests) 83ms
+ ✓ src/test/admin.test.ts (4 tests) 46ms
+ ✓ src/test/adminUsersApi.test.ts (9 tests) 49ms
+ ✓ src/test/cancelRules.test.ts (19 tests) 46ms
+ ✓ src/test/AdminRoute.test.tsx (13 tests) 495ms
+ ✓ src/test/adminCredentialLinksApi.test.ts (3 tests) 34ms
+ ✓ src/test/ForgotPasswordPage.test.tsx (6 tests) 915ms
+   ✓ ForgotPasswordPage [QE-73] (6)
+     ✓ asks for an email before sending anything 486ms
+ ✓ src/test/UnauthorizedPage.test.tsx (3 tests) 399ms
+   ✓ UnauthorizedPage (3)
+     ✓ renders 403 unauthorized message and link back to events for authenticated users 325ms
+ ✓ src/test/AdminUsersRoute.test.tsx (3 tests) 599ms
+   ✓ /admin/users: route và mục menu [QE-35] (3)
+     ✓ gives a system admin the menu link, marked active on that page 443ms
+ ✓ src/test/GoogleLoginButton.test.tsx (2 tests) 456ms
+   ✓ GoogleLoginButton [QE-74] (2)
+     ✓ disables button and shows config note when VITE_GOOGLE_CLIENT_ID is empty 380ms
+ ✓ src/test/StatusBadge.test.tsx (6 tests) 171ms
+ ✓ src/test/importsApi.test.ts (9 tests) 113ms
+ ✓ src/test/Field.test.tsx (1 test) 132ms
+ ✓ src/test/poolUtils.test.ts (30 tests) 127ms
+ ✓ src/test/restrictionRules.test.ts (7 tests) 79ms
+ ✓ src/test/offlineQueueDb.test.ts (6 tests) 110ms
+ ✓ src/test/importUtils.test.ts (13 tests) 97ms
+ ✓ src/test/calendarApi.test.ts (3 tests) 39ms
+ ✓ src/test/restrictionsApi.test.ts (4 tests) 29ms
+ ✓ src/test/publishedEdit.test.ts (18 tests) 55ms
+ ✓ src/test/passwordApi.test.ts (6 tests) 48ms
+ ✓ src/test/Button.test.tsx (2 tests) 319ms
+ ✓ src/test/AuthContextClearSession.test.tsx (1 test) 412ms
+   ✓ AuthContext.clearSession [QE-73] (1)
+     ✓ is offered by useAuth and removes the signed-in person from the page and from storage 398ms
+ ✓ src/test/LayoutPasswordMenu.test.tsx (2 tests) 616ms
+   ✓ Layout: mục Đổi mật khẩu [QE-73] (2)
+     ✓ offers the change password page in the sidebar 400ms
+ ✓ src/test/time.test.ts (2 tests) 68ms
+ ✓ src/test/LoginPagePassword.test.tsx (5 tests) 1131ms
+   ✓ LoginPage: liên kết quên mật khẩu và thông báo sau khi đổi mật khẩu [QE-73] (5)
+     ✓ links to the forgot password page 458ms
+ ✓ src/test/AuditLogPageDeepLink.test.tsx (2 tests) 258ms
+ ✓ src/test/eventEditApi.test.ts (5 tests) 50ms
+ ✓ src/test/eventParticipantsApi.test.ts (4 tests) 59ms
+ ✓ src/test/eventStateApi.test.ts (2 tests) 35ms
+ ✓ src/test/calendarWindow.test.ts (21 tests) 40ms
+ ✓ src/test/historyApi.test.ts (2 tests) 30ms
+ ✓ src/test/activityCategoriesApi.test.ts (1 test) 32ms
+ ✓ src/test/eventControls.test.ts (21 tests) 20ms
+ ✓ src/test/assignmentUtils.test.ts (6 tests) 11ms
+ ✓ src/test/EventFormTime.test.ts (2 tests) 9ms
+ ✓ src/test/roleHome.test.ts (1 test) 7ms
+
+ Test Files  92 passed (92)
+      Tests  1022 passed (1022)
+   Start at  18:24:03
+   Duration  93.69s (environment 54%, tests 22%, setup 12%, import 9%, transform 2%, worker 1%)
+
+Environment  jsdom was created 92 times · 509.45s total, 54% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+
+
+EXIT=0
+
+===== npm run build =====
+
+> qnu-events-fe@0.0.0 build
+> tsc -b && vite build
+
+vite v8.3.6 building client environment for production...
+transforming...
+✓ 2335 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                     0.79 kB │ gzip:   0.46 kB
+dist/assets/index-D_KIwp-F.css     64.11 kB │ gzip:  12.02 kB
+dist/assets/index-ozkyyUAy.js   1,349.90 kB │ gzip: 383.32 kB
+
+node.exe : [plugin builtin:vite-reporter] 
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([plugin builtin:vite-reporter] :String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: 
+https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 1.97s
+
+EXIT=0
+
+===== npm audit --package-lock-only =====
+# npm audit report
+
+vite  8.3.0 - 8.3.6
+Severity: critical
+Vite: Network-exposed development server permits remote code execution - https://github.com/advisories/GHSA-p4f5-76q4-ffq7
+fix available via `npm audit fix`
+node_modules/vite
+
+1 critical severity vulnerability
+
+To address all issues, run:
+  npm audit fix
+
+EXIT=1
+
+===== npm audit --package-lock-only --omit=dev =====
+found 0 vulnerabilities
+
+EXIT=0
+
+===== git status --short =====
+?? PR_DESCRIPTION.md
+
+EXIT=0
+
+
+===== npm run e2e =====
+
+> qnu-events-fe@0.0.0 e2e
+> playwright test
+
+
+Running 86 tests using 6 workers
+
+  ok  4 [chromium] › e2e\admin-users.spec.ts:374:3 › Admin user management (QE-35) › hides lock on the admin's own row and keeps revoke off for single-role accounts (8.8s)
+  ok  3 [chromium] › e2e\admin-users.spec.ts:393:3 › Admin user management (QE-35) › lets the mouse reach the explanation of a disabled rule (8.9s)
+  ok  2 [chromium] › e2e\admin-users.spec.ts:416:3 › Admin user management (QE-35) › keeps focus on the pager while the next page loads and turns "Sau" off on the last page (9.2s)
+  ok  1 [chromium] › e2e\admin-users.spec.ts:275:3 › Admin user management (QE-35) › lists accounts as the server sent them and sends the filters only on search (9.2s)
+  ok  6 [chromium] › e2e\admin-users.spec.ts:334:3 › Admin user management (QE-35) › lets the admin pick a unit when granting "Ban tổ chức" and sends it with the request (9.4s)
+  ok  5 [chromium] › e2e\admin-users.spec.ts:306:3 › Admin user management (QE-35) › grants a role with a reason and reports the revoked sessions (12.7s)
+  ok  9 [chromium] › e2e\admin-users.spec.ts:491:3 › Admin user management (QE-35) › never asks for accounts when the visitor is not a system admin (5.2s)
+  ok  8 [chromium] › e2e\admin-users.spec.ts:459:3 › Admin user management (QE-35) › opens the audit log filtered to the account from the history link (5.6s)
+  ok  7 [chromium] › e2e\admin-users.spec.ts:441:3 › Admin user management (QE-35) › shows the server message and stays open when the server refuses (6.0s)
+  ok 10 [chromium] › e2e\admin-users.spec.ts:502:3 › Admin user management (QE-35) › keeps the page and the dialog from scrolling sideways at every layout width (5.9s)
+node.exe : [WebServer] 18:26:35 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([WebServer] 18:...?page=0&size=10:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:26:35 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 11 [chromium] › e2e\audit-logs.spec.ts:65:3 › Admin audit logs (QE-208) › SYSTEM_ADMIN searches logs and opens a read-only detail (5.8s)
+  ok 12 [chromium] › e2e\audit-logs.spec.ts:83:3 › Admin audit logs (QE-208) › STUDENT opening /admin/audit-logs is redirected and the audit API is never called (5.1s)
+  ok 15 [chromium] › e2e\auth-and-routes.spec.ts:35:3 › Authentication & Access Control › student cannot access owner event creation route (4.7s)
+  ok 14 [chromium] › e2e\auth-and-routes.spec.ts:4:3 › Authentication & Access Control › redirects unauthenticated user to /login (5.1s)
+  ok 13 [chromium] › e2e\auth-and-routes.spec.ts:12:3 › Authentication & Access Control › displays login error on invalid credentials (5.2s)
+[WebServer] 18:26:41 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:26:41 [vite] http proxy error: /api/v1/me/restrictions
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:26:41 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 16 [chromium] › e2e\auth-and-routes.spec.ts:83:3 › Authentication & Access Control › student can navigate to history page and view items (5.7s)
+  ok 17 [chromium] › e2e\calendar-layout.spec.ts:89:3 › Event calendar layout (QE-105) › stacks the days in one column while the content area is too narrow for seven columns (5.5s)
+  ok 18 [chromium] › e2e\calendar-layout.spec.ts:99:3 › Event calendar layout (QE-105) › lays the days out in seven columns when the content area is wide enough (4.6s)
+  ok 19 [chromium] › e2e\calendar-layout.spec.ts:107:3 › Event calendar layout (QE-105) › moves to seven columns when the sidebar is collapsed on a tablet-width window (5.7s)
+  ok 20 [chromium] › e2e\calendar-layout.spec.ts:118:3 › Event calendar layout (QE-105) › keeps the page free of horizontal overflow in the month view on a narrow window (7.3s)
+  ok 22 [chromium] › e2e\calendar.spec.ts:355:3 › Event calendar (QE-105) › switches to the six-week month grid (6.9s)
+  ok 21 [chromium] › e2e\calendar.spec.ts:320:3 › Event calendar (QE-105) › opens on the current week, from Monday to Sunday in Vietnam time (7.8s)
+  ok 23 [chromium] › e2e\calendar.spec.ts:337:3 › Event calendar (QE-105) › moves to the next week and comes back to today (6.9s)
+  ok 25 [chromium] › e2e\calendar.spec.ts:400:3 › Event calendar (QE-105) › marks a cancelled event with its reason and gives a student no link to it (2.4s)
+  ok 24 [chromium] › e2e\calendar.spec.ts:377:3 › Event calendar (QE-105) › shows an event on its day with the time and place, and opens its detail page (6.6s)
+[WebServer] 18:26:52 [vite] http proxy error: /api/v1/me/restrictions
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 27 [chromium] › e2e\calendar.spec.ts:448:3 › Event calendar (QE-105) › shows the advisor calendar without links to details for an advisor-only account (4.1s)
+  ok 29 [chromium] › e2e\calendar.spec.ts:480:3 › Event calendar (QE-105) › hides the calendar link from an account that only reviews evidence (4.1s)
+  ok 30 [chromium] › e2e\calendar.spec.ts:493:3 › Event calendar (QE-105) › sends an account without any calendar role to the unauthorized page (3.5s)
+  ok 28 [chromium] › e2e\calendar.spec.ts:462:3 › Event calendar (QE-105) › reaches the calendar from the sidebar link (4.5s)
+  ok 26 [chromium] › e2e\calendar.spec.ts:420:3 › Event calendar (QE-105) › asks again in the chosen view when the account owns events and is also a student (5.3s)
+  ok 31 [chromium] › e2e\calendar.spec.ts:503:3 › Event calendar (QE-105) › shows the server message for a rejected window, then loads again on retry (4.0s)
+  ok 32 [chromium] › e2e\calendar.spec.ts:529:3 › Event calendar (QE-105) › keeps the week in one column without horizontal scrolling on a narrow screen (4.6s)
+[WebServer] 18:26:57 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:26:57 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:26:57 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:26:57 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:26:57 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:26:57 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:26:57 [vite] http proxy error: /api/v1/me/restrictions
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 34 [chromium] › e2e\cancel-registration.spec.ts:169:3 › Cancel Registration & 12h Cutoff Flow [QE-40] › REGISTERED inside 12h cutoff disables cancel button and shows 12h cutoff notice (4.6s)
+[WebServer] 18:26:57 [vite] http proxy error: /api/v1/me/restrictions
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:26:57 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:26:57 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:26:57 [vite] http proxy error: /api/v1/me/restrictions
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 33 [chromium] › e2e\cancel-registration.spec.ts:81:3 › Cancel Registration & 12h Cutoff Flow [QE-40] › REGISTERED before 12h cutoff cancels with Idempotency-Key and transitions to CANCELLED with re-register CTA (5.3s)
+  ok 35 [chromium] › e2e\cancel-registration.spec.ts:228:3 › Cancel Registration & 12h Cutoff Flow [QE-40] › 409 CANCELLATION_CUTOFF_PASSED on confirm closes dialog, shows ErrorBanner, and latches cutoff block (5.3s)
+  ok 36 [chromium] › e2e\cancel-registration.spec.ts:303:3 › Cancel Registration & 12h Cutoff Flow [QE-40] › WAITING_LIST inside 12h cutoff keeps cancel enabled, warns about FIFO loss, and cancels successfully (5.0s)
+[WebServer] 18:27:00 [vite] http proxy error: /api/v1/me/restrictions
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 38 [chromium] › e2e\event-export.spec.ts:328:3 › Event Attendance Export Modal & RBAC [QE-63] › Scenario 2: Empty dataset returns 200 with header-only file and 0-row confirmation (4.3s)
+[WebServer] 18:27:02 [vite] http proxy error: /api/v1/me/restrictions
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 40 [chromium] › e2e\event-export.spec.ts:403:3 › Event Attendance Export Modal & RBAC [QE-63] › Scenario 4: Large dataset (15.000 rows) shows progress indicator and 400 maxRows limit surfaces error (5.2s)
+  ok 37 [chromium] › e2e\event-export.spec.ts:233:3 › Event Attendance Export Modal & RBAC [QE-63] › Scenario 1: EVENT_OWNER exports UTF-8 BOM CSV (Vietnamese, leading zero, formula-safe, no PII) and XLSX from management screens (10.4s)
+  ok 43 [chromium] › e2e\event-participants.spec.ts:267:3 › Event participants monitor (QE-75) › shows the live counters right away and keeps the roster closed until the owner opens it (3.1s)
+  ok 41 [chromium] › e2e\event-export.spec.ts:457:3 › Event Attendance Export Modal & RBAC [QE-63] › Scenario 5: QR roster export reconciles active filters and EventExportModal fits 320px mobile viewport without overflow (7.3s)
+  ok 44 [chromium] › e2e\event-participants.spec.ts:290:3 › Event participants monitor (QE-75) › opens the roster beside the QR code and shows every status as the server sent it (3.7s)
+  ok 46 [chromium] › e2e\event-participants.spec.ts:343:3 › Event participants monitor (QE-75) › explains when the event cannot be seen by this owner and keeps the QR code on screen (3.2s)
+  ok 45 [chromium] › e2e\event-participants.spec.ts:314:3 › Event participants monitor (QE-75) › sends the roster filters to the server in uppercase and starts again from the first page (4.3s)
+  ok 42 [chromium] › e2e\event-export.spec.ts:564:3 › Event Attendance Export Modal & RBAC [QE-63] › Scenario 6: SYSTEM_ADMIN navigates to /admin/exports, filters events across owners, exports XLSX with departmentId, and non-admins are redirected (10.5s)
+  ok 48 [chromium] › e2e\event-participants.spec.ts:378:3 › Event participants monitor (QE-75) › places the roster beside the QR code on a wide screen and above it on a narrow one (3.5s)
+  ok 49 [chromium] › e2e\event-participants.spec.ts:401:3 › Event participants monitor (QE-75) › stacks the roster above the QR code and adds no sideways scrolling on a 1024px wide screen (3.5s)
+  ok 50 [chromium] › e2e\event-participants.spec.ts:420:3 › Event participants monitor (QE-75) › keeps the open roster from adding horizontal scrolling on a 320px wide screen (3.1s)
+[WebServer] 18:27:12 [vite] http proxy error: /api/v1/events/bbbbbbbb-cccc-dddd-eeee-fffffffffff2/attendance/me
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 47 [chromium] › e2e\event-participants.spec.ts:358:3 › Event participants monitor (QE-75) › refreshes the counters by itself while the page stays open (7.8s)
+  ok 54 [chromium] › e2e\no-show-restriction.spec.ts:412:3 › 7-day No-show restriction & owner lift UI [QE-14] › STUDENT navigating to /owner/restrictions is redirected to /unauthorized and lift API is never called (3.1s)
+  ok 53 [chromium] › e2e\no-show-restriction.spec.ts:334:3 › 7-day No-show restriction & owner lift UI [QE-14] › EVENT_OWNER navigates to /owner/restrictions and lifts a restriction after confirming (3.8s)
+  ok 39 [chromium] › e2e\event-export.spec.ts:360:3 › Event Attendance Export Modal & RBAC [QE-63] › Scenario 3: RBAC hides Export buttons for STUDENT/BCS/CVHT and surfaces 403/404 API errors safely (18.8s)
+  ok 51 [chromium] › e2e\no-show-restriction.spec.ts:92:3 › 7-day No-show restriction & owner lift UI [QE-14] › restricted STUDENT sees ACTIVE banner from GET /api/v1/me/restrictions, receives 403 STUDENT_PENALIZED, and banner clears immediately after Owner lift even with old notification present (7.3s)
+  ok 55 [chromium] › e2e\owner-flow.spec.ts:53:3 › Owner Flow › owner sees management header and creation button (3.3s)
+  ok 52 [chromium] › e2e\no-show-restriction.spec.ts:232:3 › 7-day No-show restriction & owner lift UI [QE-14] › STUDENT with PAUSED restriction keeps PAUSED banner after registering successfully (201 Created) [R9 Blocker #3] (6.7s)
+[WebServer] 18:27:18 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:18 [vite] http proxy error: /api/v1/activity-categories
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 56 [chromium] › e2e\owner-flow.spec.ts:73:3 › Owner Flow › owner can open event creation form and see class selector (3.8s)
+[WebServer] 18:27:18 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 57 [chromium] › e2e\owner-flow.spec.ts:80:3 › Owner Flow › owner can view QR code presentation page (4.0s)
+[WebServer] 18:27:20 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:20 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:21 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:21 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:21 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:21 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:21 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:21 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 58 [chromium] › e2e\owner-flow.spec.ts:235:3 › Owner Flow › owner publishes an event, closes registration and then cancels it [QE-32] (6.1s)
+[WebServer] 18:27:22 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 59 [chromium] › e2e\owner-flow.spec.ts:289:3 › Owner Flow › owner controls stay usable on a 320px wide screen [QE-32] (6.0s)
+[WebServer] 18:27:22 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 61 [chromium] › e2e\owner-flow.spec.ts:374:3 › Owner Flow › owner deletes a draft only after confirming [QE-102] (5.6s)
+[WebServer] 18:27:23 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:23 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 62 [chromium] › e2e\owner-flow.spec.ts:406:3 › Owner Flow › owner edits a published event with registrations without touching its locked fields [QE-102] (5.5s)
+  ok 63 [chromium] › e2e\owner-flow.spec.ts:511:3 › Owner Flow › owner confirms before a published event without registrations returns to a draft [QE-102] (5.3s)
+[WebServer] 18:27:25 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:25 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 60 [chromium] › e2e\owner-flow.spec.ts:319:3 › Owner Flow › owner gets no attendance action outside the attendance window [QE-32] (8.2s)
+[WebServer] 18:27:26 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:26 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:26 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:26 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:26 [vite] http proxy error: /api/v1/me/restrictions
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 64 [chromium] › e2e\owner-flow.spec.ts:552:3 › Owner Flow › owner actions stay on screen on a 320px wide screen [QE-102] (3.9s)
+[WebServer] 18:27:27 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:27 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 68 [chromium] › e2e\password.spec.ts:319:3 › Password pages and routes (QE-73) › links to forgot-password from the login page (3.2s)
+  ok 66 [chromium] › e2e\owner-flow.spec.ts:654:3 › Owner Flow › an account with both roles sees its own draft only in the owner view [QE-102] (5.9s)
+  ok 69 [chromium] › e2e\password.spec.ts:330:3 › Forgot password (QE-73) › sends the trimmed email and shows the server message (4.2s)
+[WebServer] 18:27:29 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:29 [vite] http proxy error: /api/v1/me/restrictions
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:29 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 65 [chromium] › e2e\owner-flow.spec.ts:570:3 › Owner Flow › an account with both roles switches between the owner list and the student list [QE-102] (6.8s)
+  ok 70 [chromium] › e2e\password.spec.ts:349:3 › Forgot password (QE-73) › rejects a malformed email before sending anything (3.2s)
+  ok 67 [chromium] › e2e\password.spec.ts:304:3 › Password pages and routes (QE-73) › opens the public password pages without a session and sends /change-password to login (6.1s)
+  ok 71 [chromium] › e2e\password.spec.ts:364:3 › Set password from a link (QE-73) › sets a new password with a reset link and leads to the login page (3.5s)
+  ok 72 [chromium] › e2e\password.spec.ts:385:3 › Set password from a link (QE-73) › activates an account with an activation link (2.9s)
+  ok 73 [chromium] › e2e\password.spec.ts:405:3 › Set password from a link (QE-73) › refuses a link without a token and sends nothing (2.9s)
+  ok 74 [chromium] › e2e\password.spec.ts:415:3 › Set password from a link (QE-73) › keeps the link usable when the server rejects a weak password (3.6s)
+  ok 75 [chromium] › e2e\password.spec.ts:438:3 › Set password from a link (QE-73) › explains an unusable link and points to forgot password (3.6s)
+  ok 76 [chromium] › e2e\password.spec.ts:459:3 › Change password (QE-73) › changes the password from the sidebar, clears the session and says so on the login page (4.3s)
+  ok 77 [chromium] › e2e\password.spec.ts:490:3 › Change password (QE-73) › keeps the session when the current password is wrong (4.3s)
+  ok 78 [chromium] › e2e\password.spec.ts:515:3 › Change password (QE-73) › makes an account with mustChangePassword change it before opening any other page (4.4s)
+[WebServer] 18:27:38 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:38 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 79 [chromium] › e2e\password.spec.ts:539:3 › Admin issues credential links (QE-73) › issues an activation link, shows it once and copies it for the administrator (5.6s)
+  ok 81 [chromium] › e2e\password.spec.ts:633:3 › Admin issues credential links (QE-73) › keeps the link dialog readable on a phone screen (4.7s)
+  ok 80 [chromium] › e2e\password.spec.ts:591:3 › Admin issues credential links (QE-73) › shows the server refusal, lets the administrator pick again and issues a reset link (4.9s)
+[WebServer] 18:27:39 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:39 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 83 [chromium] › e2e\student-import.spec.ts:240:3 › UC025 / QE-62 Student Import Flow › Scenario 2 (Templates): downloads CSV and XLSX templates with Bearer auth (3.8s)
+[WebServer] 18:27:39 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:39 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:40 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:40 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:41 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:41 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:41 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:41 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:41 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+[WebServer] 18:27:41 [vite] http proxy error: /api/v1/me/notifications?page=0&size=10
+[WebServer] AggregateError [ECONNREFUSED]: 
+[WebServer]     at internalConnectMultiple (node:net:1194:18)
+[WebServer]     at afterConnectMultiple (node:net:1784:7)
+  ok 86 [chromium] › e2e\student-import.spec.ts:575:3 › UC025 / QE-62 Student Import Flow › Scenario 5 (Responsive 320px): renders cleanly without page overflow or hidden controls (3.5s)
+  ok 84 [chromium] › e2e\student-import.spec.ts:289:3 › UC025 / QE-62 Student Import Flow › Scenario 3 (Preview -> Filter/Search/Export -> Confirm -> Commit): handles mixed report and formula-safe export (5.9s)
+  ok 82 [chromium] › e2e\student-import.spec.ts:187:3 › UC025 / QE-62 Student Import Flow › Scenario 1 (RBAC): enforces SYSTEM_ADMIN route guard and sidebar navigation (7.4s)
+  ok 85 [chromium] › e2e\student-import.spec.ts:418:3 › UC025 / QE-62 Student Import Flow › Scenario 4 (allowClassTransfer & 4xx Error): guards class transfer override and displays FILE_MISSING_REQUIRED_COLUMNS (4.5s)
+
+  86 passed (1.7m)
+
+EXIT=0

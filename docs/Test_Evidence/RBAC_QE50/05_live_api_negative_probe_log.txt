@@ -1,0 +1,101 @@
+# Live HTTP API Negative Probe Log (QE-51 / Subsumed QE-50)
+# Timestamp: 2026-12-20 18:00:22 +07:00
+# Target: http://localhost:8080 (Spring Boot dev profile + PostgreSQL 17.11)
+# Security note (R7): All Bearer JWT tokens and cookies are redacted (<REDACTED_JWT>).
+
+## 1. Anonymous & Revoked Session Probes
+[ANON] GET /api/v1/events/calendar?view=WEEK&from=2026-12-19T11:00:27Z&to=2026-12-25T11:00:27Z -> HTTP 401 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[ANON] GET /api/v1/admin/users -> HTTP 401 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[ANON] GET /api/v1/admin/audit-logs -> HTTP 401 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[ANON] GET /api/v1/me/restrictions -> HTTP 401 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[ANON] POST /api/v1/events/1821f312-527b-4c56-bd15-a84bdc860db3/attendance/offline-sync -> HTTP 401 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[REVOKE_BEFORE] GET /api/v1/auth/me -> HTTP 200 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body={"id":"b75c79fe-f669-4571-8064-827b8870db69","loginId":"probe_rev_933a657f","fullName":"Probe Revoke","studentCode":"4992388342","roles":["S...
+[LOGOUT] POST /api/v1/auth/logout -> HTTP 204 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[REVOKE_AFTER] GET /api/v1/auth/me -> HTTP 401 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+
+## 2. Five-Role Sprint 3 Negative Probes (Live HTTP + Security Headers)
+[STUDENT] GET /api/v1/events/1821f312-527b-4c56-bd15-a84bdc860db3/participants -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[STUDENT] GET /api/v1/events/1821f312-527b-4c56-bd15-a84bdc860db3/export -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[STUDENT] GET /api/v1/admin/exports/events -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[STUDENT] GET /api/v1/admin/users -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[STUDENT] GET /api/v1/admin/audit-logs -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[STUDENT] POST /api/v1/restrictions/28007bd5-a3fe-43b7-b6b0-128f96e51061/lift -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[PURE_BCS] GET /api/v1/events/calendar?view=WEEK&from=2026-12-19T11:00:27Z&to=2026-12-25T11:00:27Z -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[PURE_BCS] GET /api/v1/me/history -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[PURE_BCS] GET /api/v1/me/restrictions -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[PURE_BCS] POST /api/v1/events/1821f312-527b-4c56-bd15-a84bdc860db3/attendance/offline-sync -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[PURE_BCS] GET /api/v1/admin/users -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[CVHT] GET /api/v1/events/1821f312-527b-4c56-bd15-a84bdc860db3/participants -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[CVHT] GET /api/v1/events/1821f312-527b-4c56-bd15-a84bdc860db3/export -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[CVHT] GET /api/v1/admin/audit-logs -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[CVHT] POST /api/v1/events/1821f312-527b-4c56-bd15-a84bdc860db3/attendance/offline-sync -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[CVHT] POST /api/v1/restrictions/28007bd5-a3fe-43b7-b6b0-128f96e51061/lift -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[OWNER2_CROSS] GET /api/v1/events/1821f312-527b-4c56-bd15-a84bdc860db3/participants -> HTTP 404 (code=NOT_FOUND) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body={"code":"NOT_FOUND","message":"Không tìm thấy tài nguyên yêu cầu.","details":{},"traceId":"b8a67d61-008d-4c7a-8c78-828179ec40b4","timestamp"...
+[OWNER2_CROSS] GET /api/v1/events/1821f312-527b-4c56-bd15-a84bdc860db3/export?format=csv -> HTTP 404 (code=NOT_FOUND) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body={"code":"NOT_FOUND","message":"Không tìm thấy tài nguyên yêu cầu.","details":{},"traceId":"37dea8cb-3360-4c49-a21b-280b44bdf9d7","timestamp"...
+[OWNER1_POSITIVE] GET /api/v1/events/1821f312-527b-4c56-bd15-a84bdc860db3/participants -> HTTP 200 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body={"content":[],"totalElements":0,"totalPages":0,"size":20,"number":0,"counters":{"registered":0,"waitingList":0,"checkedIn":0,"pendingEvidenc...
+[OWNER1_DENY] GET /api/v1/admin/exports/events -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[OWNER1_DENY] GET /api/v1/admin/users -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[OWNER1_DENY] GET /api/v1/admin/audit-logs -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[OWNER1_DENY] GET /api/v1/me/restrictions -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[ADMIN_POSITIVE] GET /api/v1/admin/exports/events -> HTTP 200 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body={"content":[{"id":"1821f312-527b-4c56-bd15-a84bdc860db3","title":"QE51 Live Probe Event","status":"PUBLISHED","startAt":"2026-12-22T11:00:27...
+[ADMIN_POSITIVE] GET /api/v1/admin/audit-logs?size=5 -> HTTP 200 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body={"content":[{"id":"ef1c6662-5245-4a4d-abea-e9181d10624b","occurredAt":"2026-12-20T11:00:28.343676Z","actorId":"4233212e-4c53-4e9d-be6d-68858...
+[ADMIN_DENY] GET /api/v1/events/calendar?view=WEEK&from=2026-12-19T11:00:27Z&to=2026-12-25T11:00:27Z -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[ADMIN_DENY] GET /api/v1/events/1821f312-527b-4c56-bd15-a84bdc860db3/participants -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[ADMIN_DENY] POST /api/v1/events/1821f312-527b-4c56-bd15-a84bdc860db3/attendance/offline-sync -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[ADMIN_DENY] GET /api/v1/me/restrictions -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[ADMIN_DENY] POST /api/v1/restrictions/28007bd5-a3fe-43b7-b6b0-128f96e51061/lift -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+[ADMIN_DENY_METHOD] POST /api/v1/admin/audit-logs -> HTTP 403 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body=
+
+## 3. Empirical Verification of QA Observations (R1 / R8 - NO src/main edits)
+[OBS-RBAC-01_SELF_APPROVE] POST /api/v1/review/evidences/2b2d5085-016f-41a3-8584-e7ee5bf388a6/approve -> HTTP 200 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body={"id":"2b2d5085-016f-41a3-8584-e7ee5bf388a6","attendanceId":"1059d014-4202-4c4b-b656-98a7b23a6fb9","eventId":"1821f312-527b-4c56-bd15-a84bdc...
+OBS-RBAC-01 result: Dual-role BCS self-approval returned HTTP 200; attendances.status is now 'ACCEPTED' (Owner: A3 evidence module).
+[OBS-RBAC-02_ME] GET /api/v1/auth/me -> HTTP 200 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body={"id":"f1692338-8784-4b35-b044-7e83b6a013e9","loginId":"probe_mcp_933a657f","fullName":"Probe MustChangePW","studentCode":"4993245017","role...
+[OBS-RBAC-02_DIRECT_API] GET /api/v1/events -> HTTP 200 (code=) | XCTO=nosniff | XFO=DENY | CC=no-cache, no-store, max-age=0, must-revalidate | CSP=default-src 'none'; frame-ancestors 'none' | body={"content":[{"id":"1821f312-527b-4c56-bd15-a84bdc860db3","title":"QE51 Live Probe Event","location":"Hall A","startAt":"2026-12-22T11:00:27Z...
+OBS-RBAC-02 result: Account with must_change_password=true got HTTP 200 on /auth/me and HTTP 200 on /events directly via BE API (FE RequireRole redirects to /change-password; Owner: A0/A1).
+
+## 4. Cleanup of Temporary Probe Fixtures (audit_logs untouched)
+Cleanup complete.
+
+## 5. Supplemental Raw HTTP Verification (curl.exe) for 401 & 403 ApiError JSON Bodies
+# Note: Windows PowerShell 5.1 Invoke-WebRequest consumes/returns empty stream for Spring Security filter-level 401/403 responses;
+# curl.exe confirms full RFC-style ApiError JSON bodies and standard security headers on live wire.
+
+### GET /api/v1/admin/users (Anonymous -> 401 UNAUTHENTICATED)
+HTTP/1.1 401 
+Vary: Origin
+Vary: Access-Control-Request-Method
+Vary: Access-Control-Request-Headers
+X-Content-Type-Options: nosniff
+X-XSS-Protection: 0
+Cache-Control: no-cache, no-store, max-age=0, must-revalidate
+Pragma: no-cache
+Expires: 0
+X-Frame-Options: DENY
+Referrer-Policy: no-referrer
+Permissions-Policy: camera=(), microphone=(), geolocation=()
+Content-Security-Policy: default-src 'none'; frame-ancestors 'none'
+Content-Type: application/json;charset=UTF-8
+Content-Length: 191
+Date: Sun, 20 Dec 2026 11:00:46 GMT
+
+{"code":"UNAUTHENTICATED","message":"Yêu cầu đăng nhập để thực hiện.","details":{},"traceId":"48c0ad0c-9697-4435-bfd2-fc3b057b9d42","timestamp":"2026-12-20T11:00:46.030263700Z"}
+
+### GET /api/v1/admin/users (sv001 STUDENT -> 403 FORBIDDEN, Authorization header redacted)
+HTTP/1.1 403 
+Vary: Origin
+Vary: Access-Control-Request-Method
+Vary: Access-Control-Request-Headers
+X-Content-Type-Options: nosniff
+X-XSS-Protection: 0
+Cache-Control: no-cache, no-store, max-age=0, must-revalidate
+Pragma: no-cache
+Expires: 0
+X-Frame-Options: DENY
+Referrer-Policy: no-referrer
+Permissions-Policy: camera=(), microphone=(), geolocation=()
+Content-Security-Policy: default-src 'none'; frame-ancestors 'none'
+Content-Type: application/json;charset=UTF-8
+Content-Length: 194
+Date: Sun, 20 Dec 2026 11:00:46 GMT
+
+{"code":"FORBIDDEN","message":"Bạn không có quyền thực hiện thao tác này.","details":{},"traceId":"005ee3d0-0808-47fc-a45e-959a949c8f2d","timestamp":"2026-12-20T11:00:46.077605200Z"}
