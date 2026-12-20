@@ -119,10 +119,7 @@ if [ "$SKIP_EVIDENCE" -eq 0 ]; then
 
   # Mọi minh chứng còn hiệu lực trong DB khôi phục phải có file ở đích.
   DST_FILES="$(helper 'ls -1 /dst' -v "$DST_MOUNT")"
-  while IFS= read -r key; do
-    [ -z "$key" ] && continue
-    printf '%s\n' "$DST_FILES" | grep -qxF "$key" || MISSING=$((MISSING + 1))
-  done < <(pg_query "$LIVE_EVIDENCE_KEYS_SQL" "$TARGET_DB")
+  MISSING="$(count_missing "$(pg_query "$LIVE_EVIDENCE_KEYS_SQL" "$TARGET_DB")" "$DST_FILES")"
   if [ "$MISSING" -gt 0 ]; then
     log "CẢNH BÁO: $MISSING minh chứng trong DB khôi phục không có file (lúc backup ghi nhận thiếu: $(info_get "$SET_DIR" evidence_referenced_but_missing))."
   fi

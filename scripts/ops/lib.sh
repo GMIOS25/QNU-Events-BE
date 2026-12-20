@@ -108,10 +108,18 @@ check_restored_db() {
   local tables
   tables="$(pg_query "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public';" "$db")"
   for table in $REQUIRED_TABLES; do
-    printf '%s\n' "$tables" | grep -qx "$table" || die "DB '$db' thiếu bảng bắt buộc '$table'."
+    grep -qx "$table" <<< "$tables" || die "DB '$db' thiếu bảng bắt buộc '$table'."
   done
   [ -n "$(pg_query "$FLYWAY_VERSION_SQL" "$db")" ] || die "DB '$db' không có migration Flyway thành công."
   pg_query "$COUNT_ROWS_SQL" "$db"
+}
+
+# Số mục của danh sách $1 không có trong danh sách $2 (mỗi dòng một mục).
+# Dùng sort + comm (đọc hết đầu vào) thay vì `printf | grep -q`: với `pipefail`, grep -q thoát sớm làm printf
+# nhận SIGPIPE và cả pipeline bị coi là thất bại khi danh sách lớn hơn bộ đệm pipe (lỗi phát hiện ở QE-206).
+count_missing() {
+  comm -23 <(printf '%s\n' "$1" | tr -d '\r' | sed '/^$/d' | sort -u) \
+           <(printf '%s\n' "$2" | tr -d '\r' | sed '/^$/d' | sort -u) | wc -l | tr -d ' '
 }
 
 resolve_set_dir() {
