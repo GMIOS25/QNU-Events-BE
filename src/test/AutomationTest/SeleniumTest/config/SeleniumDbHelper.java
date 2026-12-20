@@ -351,6 +351,46 @@ public final class SeleniumDbHelper {
         }
     }
 
+    public UUID insertStudentRestriction(UUID studentId, UUID sourceEventId, Instant bannedUntil) throws SQLException {
+        UUID restrictionId = UUID.randomUUID();
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement("""
+                     INSERT INTO student_restrictions (id, student_id, source_event_id, banned_until)
+                     VALUES (?, ?, ?, ?)
+                     """)) {
+            ps.setObject(1, restrictionId);
+            ps.setObject(2, studentId);
+            ps.setObject(3, sourceEventId);
+            ps.setTimestamp(4, Timestamp.from(bannedUntil));
+            ps.executeUpdate();
+        }
+        return restrictionId;
+    }
+
+    public String getRestrictionStatus(UUID restrictionId) throws SQLException {
+        try (Connection conn = openConnection();
+             PreparedStatement ps = conn.prepareStatement("""
+                     SELECT banned_until, paused_by_appeal_id, lifted_at
+                     FROM student_restrictions
+                     WHERE id = ?
+                     """)) {
+            ps.setObject(1, restrictionId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                if (rs.getTimestamp("lifted_at") != null) {
+                    return "LIFTED";
+                }
+                if (rs.getObject("paused_by_appeal_id") != null) {
+                    return "PAUSED";
+                }
+                Timestamp bannedUntil = rs.getTimestamp("banned_until");
+                return bannedUntil != null && bannedUntil.toInstant().isAfter(Instant.now()) ? "ACTIVE" : "EXPIRED";
+            }
+        }
+    }
+
     public void updateEventTimes(
             UUID eventId,
             Instant startAt,

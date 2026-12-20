@@ -56,6 +56,7 @@ public abstract class BaseSeleniumTest {
     private final List<String> createdDeptCodes = new ArrayList<>();
     private final List<String> createdStudentCodes = new ArrayList<>();
     private final List<Path> createdFiles = new ArrayList<>();
+    private final List<Path> createdDirs = new ArrayList<>();
 
     @BeforeEach
     void startBrowser() {
@@ -69,6 +70,7 @@ public abstract class BaseSeleniumTest {
             if (driver != null) {
                 clearGeolocation();
                 setNetworkOffline(false);
+                setBrowserOffline(false);
                 driver.quit();
             }
         } catch (Exception ignored) {
@@ -108,6 +110,11 @@ public abstract class BaseSeleniumTest {
             }
         }
         createdFiles.clear();
+
+        for (Path dir : createdDirs) {
+            deleteDirectoryQuietly(dir);
+        }
+        createdDirs.clear();
     }
 
     protected WebDriver createWebDriver() {
@@ -227,6 +234,62 @@ public abstract class BaseSeleniumTest {
                 ));
             } catch (Exception ignored) {
             }
+        }
+    }
+
+    /**
+     * Emulates true browser offline/online state via Chrome DevTools Protocol so navigator.onLine
+     * and window online/offline events fire accurately for offline queue E2E tests.
+     */
+    protected void setBrowserOffline(boolean offline) {
+        if (driver instanceof ChromiumDriver chromiumDriver) {
+            try {
+                chromiumDriver.executeCdpCommand("Network.enable", Map.of());
+                Map<String, Object> params = new HashMap<>();
+                params.put("offline", offline);
+                params.put("latency", 0);
+                params.put("downloadThroughput", -1);
+                params.put("uploadThroughput", -1);
+                chromiumDriver.executeCdpCommand("Network.emulateNetworkConditions", params);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /**
+     * Creates a temporary download directory, tracks it for recursive cleanup in @AfterEach,
+     * and configures Chrome DevTools Protocol Browser.setDownloadBehavior to save downloads there.
+     */
+    protected Path configureTempDownloadDirectory() {
+        if (!(driver instanceof ChromiumDriver chromiumDriver)) {
+            throw new IllegalStateException("CDP download directory requires a Chromium-based WebDriver.");
+        }
+        try {
+            Path tempDir = Files.createTempDirectory("qnu-e2e-downloads-");
+            createdDirs.add(tempDir);
+            chromiumDriver.executeCdpCommand("Browser.setDownloadBehavior", Map.of(
+                    "behavior", "allow",
+                    "downloadPath", tempDir.toAbsolutePath().toString(),
+                    "eventsEnabled", false
+            ));
+            return tempDir;
+        } catch (IOException ex) {
+            throw new RuntimeException("Failed to create temp download directory", ex);
+        }
+    }
+
+    private void deleteDirectoryQuietly(Path dir) {
+        if (dir == null || !Files.exists(dir)) {
+            return;
+        }
+        try (var stream = Files.walk(dir)) {
+            stream.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (Exception ignored) {
+                }
+            });
+        } catch (Exception ignored) {
         }
     }
 
