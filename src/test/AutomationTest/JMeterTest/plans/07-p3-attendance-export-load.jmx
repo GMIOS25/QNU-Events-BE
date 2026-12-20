@@ -1,0 +1,354 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+  <hashTree>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="07 - QNU-Events P3-Export 3,000-Row Attendance Export Load Test (CSV &amp; XLSX, NFR-PERF-005 / QE-63)" enabled="true">
+      <stringProp name="TestPlan.comments">Mô phỏng Hồ sơ tải P3-Export theo QNU_Event_SRS.docx v1.2 §4.1 (NFR-PERF-005, QE-63, QE-46):
+- Cô lập khỏi P1/P2/P3-Import.
+- setUp đăng nhập SYSTEM_ADMIN (admin01).
+- Main TG thực hiện đo lặp lại xuất báo cáo điểm danh 3.000 dòng từ sự kiện [QA-P1-SCALE] (a2001000-0000-4000-8000-000000000044):
+  1. CSV không lọc (P3_EXPORT_LOOPS lần, mặc định 3)
+  2. XLSX không lọc (P3_EXPORT_LOOPS lần, mặc định 3)
+  3. CSV có lọc status=REGISTERED (1 lần)
+  4. XLSX có lọc status=REGISTERED (1 lần)
+- Xác minh HTTP 200, X-Export-Row-Count == 3000, Cache-Control chứa private &amp; no-store, UTF-8 BOM (CSV) / ZIP magic PK 50 4B 03 04 (XLSX),
+  không lộ storageKey/evidence path, và thời gian hoàn tất &lt;= 30.000 ms (chấm tại run-jmeter.ps1).</stringProp>
+      <boolProp name="TestPlan.functional_mode">false</boolProp>
+      <boolProp name="TestPlan.tearDown_on_shutdown">true</boolProp>
+      <boolProp name="TestPlan.serialize_threadgroups">false</boolProp>
+      <elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="User Defined Variables" enabled="true">
+        <collectionProp name="Arguments.arguments">
+          <elementProp name="HOST" elementType="Argument">
+            <stringProp name="Argument.name">HOST</stringProp>
+            <stringProp name="Argument.value">${__P(host,localhost)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="PORT" elementType="Argument">
+            <stringProp name="Argument.name">PORT</stringProp>
+            <stringProp name="Argument.value">${__P(port,8080)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="PROTOCOL" elementType="Argument">
+            <stringProp name="Argument.name">PROTOCOL</stringProp>
+            <stringProp name="Argument.value">${__P(protocol,http)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="DEMO_PASSWORD" elementType="Argument">
+            <stringProp name="Argument.name">DEMO_PASSWORD</stringProp>
+            <stringProp name="Argument.value">${__P(demoPassword,Demo@12345)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="P3_EXPORT_EVENT_ID" elementType="Argument">
+            <stringProp name="Argument.name">P3_EXPORT_EVENT_ID</stringProp>
+            <stringProp name="Argument.value">${__P(p3ExportEventId,a2001000-0000-4000-8000-000000000044)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="P3_EXPORT_EXPECTED_ROWS" elementType="Argument">
+            <stringProp name="Argument.name">P3_EXPORT_EXPECTED_ROWS</stringProp>
+            <stringProp name="Argument.value">${__P(p3ExportExpectedRows,3000)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="P3_EXPORT_LOOPS" elementType="Argument">
+            <stringProp name="Argument.name">P3_EXPORT_LOOPS</stringProp>
+            <stringProp name="Argument.value">${__P(p3ExportLoops,3)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+        </collectionProp>
+      </elementProp>
+      <stringProp name="TestPlan.user_define_classpath"></stringProp>
+    </TestPlan>
+    <hashTree>
+      <ConfigTestElement guiclass="HttpDefaultsGui" testclass="ConfigTestElement" testname="HTTP Request Defaults (60s Response Timeout)" enabled="true">
+        <stringProp name="HTTPSampler.domain">${HOST}</stringProp>
+        <stringProp name="HTTPSampler.port">${PORT}</stringProp>
+        <stringProp name="HTTPSampler.protocol">${PROTOCOL}</stringProp>
+        <stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp>
+        <stringProp name="HTTPSampler.connect_timeout">10000</stringProp>
+        <stringProp name="HTTPSampler.response_timeout">60000</stringProp>
+        <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="User Defined Variables" enabled="true">
+          <collectionProp name="Arguments.arguments"/>
+        </elementProp>
+        <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+      </ConfigTestElement>
+      <hashTree/>
+
+      <!-- ================================================================== -->
+      <!-- setUp: Authenticate SYSTEM_ADMIN (admin01)                         -->
+      <!-- ================================================================== -->
+      <SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="setUp - Đăng nhập SYSTEM_ADMIN (admin01)" enabled="true">
+        <stringProp name="ThreadGroup.on_sample_error">stoptest</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true">
+          <stringProp name="LoopController.loops">1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+        <stringProp name="ThreadGroup.num_threads">1</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">1</stringProp>
+        <boolProp name="ThreadGroup.scheduler">false</boolProp>
+      </SetupThreadGroup>
+      <hashTree>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[Setup] POST /api/v1/auth/login (admin01)" enabled="true">
+          <stringProp name="HTTPSampler.path">/api/v1/auth/login</stringProp>
+          <stringProp name="HTTPSampler.method">POST</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+            <collectionProp name="Arguments.arguments">
+              <elementProp name="" elementType="HTTPArgument">
+                <boolProp name="HTTPArgument.always_encode">false</boolProp>
+                <stringProp name="Argument.value">{"loginId":"admin01","password":"${DEMO_PASSWORD}"}</stringProp>
+                <stringProp name="Argument.metadata">=</stringProp>
+              </elementProp>
+            </collectionProp>
+          </elementProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="JSON Headers" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">Content-Type</stringProp>
+                <stringProp name="Header.value">application/json; charset=UTF-8</stringProp>
+              </elementProp>
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">Accept</stringProp>
+                <stringProp name="Header.value">application/json</stringProp>
+              </elementProp>
+            </collectionProp>
+          </HeaderManager>
+          <hashTree/>
+          <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert HTTP 200" enabled="true">
+            <collectionProp name="Asserion.test_strings">
+              <stringProp name="49586">200</stringProp>
+            </collectionProp>
+            <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+            <boolProp name="Assertion.assume_success">false</boolProp>
+            <intProp name="Assertion.test_type">8</intProp>
+          </ResponseAssertion>
+          <hashTree/>
+          <JSONPostProcessor guiclass="JSONPostProcessorGui" testclass="JSONPostProcessor" testname="Extract adminToken" enabled="true">
+            <stringProp name="JSONPostProcessor.referenceNames">adminToken</stringProp>
+            <stringProp name="JSONPostProcessor.jsonPathExprs">$.accessToken</stringProp>
+            <stringProp name="JSONPostProcessor.match_numbers">1</stringProp>
+          </JSONPostProcessor>
+          <hashTree/>
+          <JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="Publish p3exp_admin_token" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">props.put("p3exp_admin_token", vars.get("adminToken"))</stringProp>
+          </JSR223PostProcessor>
+          <hashTree/>
+        </hashTree>
+      </hashTree>
+
+      <!-- ================================================================== -->
+      <!-- Main Thread Group: CSV & XLSX 3,000-Row Exports (Unfiltered/Filtered)-->
+      <!-- ================================================================== -->
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="TG - P3 Attendance Export Benchmark (CSV &amp; XLSX, ${P3_EXPORT_EXPECTED_ROWS} Rows)" enabled="true">
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true">
+          <stringProp name="LoopController.loops">1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+        <stringProp name="ThreadGroup.num_threads">1</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">1</stringProp>
+        <boolProp name="ThreadGroup.scheduler">false</boolProp>
+      </ThreadGroup>
+      <hashTree>
+        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Admin Bearer Header" enabled="true">
+          <collectionProp name="HeaderManager.headers">
+            <elementProp name="" elementType="Header">
+              <stringProp name="Header.name">Authorization</stringProp>
+              <stringProp name="Header.value">Bearer ${__P(p3exp_admin_token)}</stringProp>
+            </elementProp>
+          </collectionProp>
+        </HeaderManager>
+        <hashTree/>
+
+        <!-- 1. CSV Unfiltered (P3_EXPORT_LOOPS iterations) -->
+        <LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Loop CSV Export (${P3_EXPORT_LOOPS}x)" enabled="true">
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+          <stringProp name="LoopController.loops">${P3_EXPORT_LOOPS}</stringProp>
+        </LoopController>
+        <hashTree>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P3-Export-01 - GET /api/v1/events/{id}/export?format=csv (3000 rows)" enabled="true">
+            <stringProp name="HTTPSampler.path">/api/v1/events/${P3_EXPORT_EVENT_ID}/export?format=csv</stringProp>
+            <stringProp name="HTTPSampler.method">GET</stringProp>
+            <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          </HTTPSamplerProxy>
+          <hashTree>
+            <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Assert CSV 200, BOM, Headers &amp; RowCount" enabled="true">
+              <stringProp name="scriptLanguage">groovy</stringProp>
+              <stringProp name="cacheKey">true</stringProp>
+              <stringProp name="script">if (prev.getResponseCode() != "200") {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected HTTP 200 on CSV export, got " + prev.getResponseCode())
+    return
+}
+def hdrs = prev.getResponseHeaders() ?: ""
+def expRows = vars.get("P3_EXPORT_EXPECTED_ROWS")
+def rowMatcher = (hdrs =~ /(?im)^X-Export-Row-Count:\s*(\d+)/)
+if (!rowMatcher.find() || rowMatcher.group(1) != expRows) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected X-Export-Row-Count=" + expRows + ", headers=" + hdrs)
+    return
+}
+def ccMatcher = (hdrs =~ /(?im)^Cache-Control:\s*(.+)$/)
+def ccVal = ccMatcher.find() ? ccMatcher.group(1).toLowerCase() : ""
+if (!ccVal.contains("no-store") || !ccVal.contains("private")) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Missing private/no-store Cache-Control header: " + ccVal)
+    return
+}
+byte[] data = prev.getResponseData()
+if (data == null || data.length &lt; 100 || (data[0] &amp; 0xFF) != 0xEF || (data[1] &amp; 0xFF) != 0xBB || (data[2] &amp; 0xFF) != 0xBF) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("CSV missing UTF-8 BOM (EF BB BF), size=" + (data == null ? 0 : data.length))
+    return
+}
+def headText = new String(data, 3, Math.min(2048, data.length - 3), "UTF-8")
+def firstLine = headText.split(/\r?\n/)[0]
+if (!firstLine.contains("MSSV") || !firstLine.contains("Họ và tên")) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("CSV header missing required columns: " + firstLine)
+    return
+}
+if (firstLine.toLowerCase().contains("storagekey") || firstLine.toLowerCase().contains("storage_key")) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("SECURITY LEAK: CSV header exposes storageKey!")
+}</stringProp>
+            </JSR223Assertion>
+            <hashTree/>
+          </hashTree>
+        </hashTree>
+
+        <!-- 2. XLSX Unfiltered (P3_EXPORT_LOOPS iterations) -->
+        <LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Loop XLSX Export (${P3_EXPORT_LOOPS}x)" enabled="true">
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+          <stringProp name="LoopController.loops">${P3_EXPORT_LOOPS}</stringProp>
+        </LoopController>
+        <hashTree>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P3-Export-02 - GET /api/v1/events/{id}/export?format=xlsx (3000 rows)" enabled="true">
+            <stringProp name="HTTPSampler.path">/api/v1/events/${P3_EXPORT_EVENT_ID}/export?format=xlsx</stringProp>
+            <stringProp name="HTTPSampler.method">GET</stringProp>
+            <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          </HTTPSamplerProxy>
+          <hashTree>
+            <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Assert XLSX 200, ZIP Magic, Headers &amp; RowCount" enabled="true">
+              <stringProp name="scriptLanguage">groovy</stringProp>
+              <stringProp name="cacheKey">true</stringProp>
+              <stringProp name="script">if (prev.getResponseCode() != "200") {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected HTTP 200 on XLSX export, got " + prev.getResponseCode())
+    return
+}
+def hdrs = prev.getResponseHeaders() ?: ""
+def expRows = vars.get("P3_EXPORT_EXPECTED_ROWS")
+def rowMatcher = (hdrs =~ /(?im)^X-Export-Row-Count:\s*(\d+)/)
+if (!rowMatcher.find() || rowMatcher.group(1) != expRows) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected X-Export-Row-Count=" + expRows + ", headers=" + hdrs)
+    return
+}
+def ccMatcher = (hdrs =~ /(?im)^Cache-Control:\s*(.+)$/)
+def ccVal = ccMatcher.find() ? ccMatcher.group(1).toLowerCase() : ""
+if (!ccVal.contains("no-store") || !ccVal.contains("private")) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Missing private/no-store Cache-Control header: " + ccVal)
+    return
+}
+byte[] data = prev.getResponseData()
+if (data == null || data.length &lt;= 50000 || (data[0] &amp; 0xFF) != 0x50 || (data[1] &amp; 0xFF) != 0x4B || (data[2] &amp; 0xFF) != 0x03 || (data[3] &amp; 0xFF) != 0x04) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("XLSX failed ZIP magic (50 4B 03 04) or size &lt;= 50KB, size=" + (data == null ? 0 : data.length))
+}</stringProp>
+            </JSR223Assertion>
+            <hashTree/>
+          </hashTree>
+        </hashTree>
+
+        <!-- 3. CSV Filtered (status=REGISTERED) -->
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P3-Export-03 - GET /api/v1/events/{id}/export?format=csv&amp;status=REGISTERED" enabled="true">
+          <stringProp name="HTTPSampler.path">/api/v1/events/${P3_EXPORT_EVENT_ID}/export?format=csv&amp;status=REGISTERED</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Assert Filtered CSV 200, BOM, Headers &amp; RowCount" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">if (prev.getResponseCode() != "200") {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected HTTP 200 on filtered CSV export, got " + prev.getResponseCode())
+    return
+}
+def hdrs = prev.getResponseHeaders() ?: ""
+def expRows = vars.get("P3_EXPORT_EXPECTED_ROWS")
+def rowMatcher = (hdrs =~ /(?im)^X-Export-Row-Count:\s*(\d+)/)
+if (!rowMatcher.find() || rowMatcher.group(1) != expRows) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected X-Export-Row-Count=" + expRows + ", headers=" + hdrs)
+    return
+}
+def ccMatcher = (hdrs =~ /(?im)^Cache-Control:\s*(.+)$/)
+def ccVal = ccMatcher.find() ? ccMatcher.group(1).toLowerCase() : ""
+if (!ccVal.contains("no-store") || !ccVal.contains("private")) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Missing private/no-store Cache-Control header: " + ccVal)
+    return
+}
+byte[] data = prev.getResponseData()
+if (data == null || data.length &lt; 100 || (data[0] &amp; 0xFF) != 0xEF || (data[1] &amp; 0xFF) != 0xBB || (data[2] &amp; 0xFF) != 0xBF) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Filtered CSV missing UTF-8 BOM, size=" + (data == null ? 0 : data.length))
+    return
+}
+def headText = new String(data, 3, Math.min(2048, data.length - 3), "UTF-8")
+def firstLine = headText.split(/\r?\n/)[0]
+if (!firstLine.contains("MSSV") || !firstLine.contains("Họ và tên")) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Filtered CSV header missing required columns: " + firstLine)
+}</stringProp>
+          </JSR223Assertion>
+          <hashTree/>
+        </hashTree>
+
+        <!-- 4. XLSX Filtered (status=REGISTERED) -->
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="P3-Export-04 - GET /api/v1/events/{id}/export?format=xlsx&amp;status=REGISTERED" enabled="true">
+          <stringProp name="HTTPSampler.path">/api/v1/events/${P3_EXPORT_EVENT_ID}/export?format=xlsx&amp;status=REGISTERED</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Assert Filtered XLSX 200, ZIP Magic, Headers &amp; RowCount" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">if (prev.getResponseCode() != "200") {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected HTTP 200 on filtered XLSX export, got " + prev.getResponseCode())
+    return
+}
+def hdrs = prev.getResponseHeaders() ?: ""
+def expRows = vars.get("P3_EXPORT_EXPECTED_ROWS")
+def rowMatcher = (hdrs =~ /(?im)^X-Export-Row-Count:\s*(\d+)/)
+if (!rowMatcher.find() || rowMatcher.group(1) != expRows) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Expected X-Export-Row-Count=" + expRows + ", headers=" + hdrs)
+    return
+}
+def ccMatcher = (hdrs =~ /(?im)^Cache-Control:\s*(.+)$/)
+def ccVal = ccMatcher.find() ? ccMatcher.group(1).toLowerCase() : ""
+if (!ccVal.contains("no-store") || !ccVal.contains("private")) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Missing private/no-store Cache-Control header: " + ccVal)
+    return
+}
+byte[] data = prev.getResponseData()
+if (data == null || data.length &lt;= 50000 || (data[0] &amp; 0xFF) != 0x50 || (data[1] &amp; 0xFF) != 0x4B || (data[2] &amp; 0xFF) != 0x03 || (data[3] &amp; 0xFF) != 0x04) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage("Filtered XLSX failed ZIP magic or size &lt;= 50KB, size=" + (data == null ? 0 : data.length))
+}</stringProp>
+          </JSR223Assertion>
+          <hashTree/>
+        </hashTree>
+      </hashTree>
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>
