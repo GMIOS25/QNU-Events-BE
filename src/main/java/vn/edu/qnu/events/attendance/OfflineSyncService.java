@@ -483,6 +483,23 @@ public class OfflineSyncService {
             }
         }
 
+        // 8b. Kiểm tra thiếu/rỗng tệp đính kèm cho mục EVIDENCE trước khi so hash (QE-78 / A-QE78-01)
+        if (ctx.method() == OfflineSyncMethod.EVIDENCE && (fileBytes == null || fileBytes.length == 0)) {
+            shouldCleanupWrittenFile.set(true);
+            Map<String, Object> auditDetails = new HashMap<>(baseAuditDetails);
+            auditDetails.put("validationReason", "MISSING_FILE_PART");
+            return rejectItem(
+                    ctx,
+                    ErrorCode.INVALID_EVIDENCE_FILE,
+                    false,
+                    "REJECTED",
+                    auditDetails,
+                    Map.of(),
+                    "Thiếu tệp ảnh minh chứng đính kèm cho mục đồng bộ ngoại tuyến.",
+                    resolveCurrentAttendanceStatus(ctx.eventId(), ctx.studentId())
+            );
+        }
+
         // 9. Kiểm tra dấu vết toàn vẹn payloadSha256 (phát hiện sửa/hỏng dữ liệu cục bộ; không thay thế xác thực server — NFR-SEC-010)
         if (serverCanonicalSha256 == null || !constantTimeEqualsAscii(serverCanonicalSha256, item.payloadSha256Lower())) {
             shouldCleanupWrittenFile.set(true);
