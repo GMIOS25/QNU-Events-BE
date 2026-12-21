@@ -1,0 +1,97 @@
+# Biên bản Diễn tập Khôi phục — RPO/RTO (`QE-48` / `QE-206`)
+
+> **Lần 1 — diễn tập cục bộ, `20/12/2026`.** Chạy lại trên VPS staging khi được cấp hạ tầng (`A-BKP-05`) và bổ sung "Lần 2" vào biên bản này.
+> Mục tiêu `NFR-QUAL-004`: **RPO ≤ 15 phút**, **RTO ≤ 4 giờ**. Quy trình theo [`backup-restore-runbook.md`](backup-restore-runbook.md).
+> Mọi mốc giờ là UTC, lấy từ log của chính các lệnh trong lần chạy (`R1`).
+
+---
+
+## 1. Kết quả
+
+| Chỉ số | Mục tiêu | Đo được (lần 1, cục bộ) | Đánh giá |
+|---|---|---|---|
+| **RTO** (từ lúc sự cố tới khi hệ thống phục vụ lại và qua kiểm tra) | ≤ 4 giờ | **3 phút 15 giây** (`14:23:42` → `14:26:57`) | ✅ Đạt |
+| **Dữ liệu mất thực tế** | ≤ 15 phút | **10 phút 24 giây** (10 bản ghi tạo từ `14:13:29` tới `14:22:33`) | ✅ Đạt |
+| **RPO xấu nhất theo lịch cron hiện tại** | ≤ 15 phút | ≈ **15 phút + thời gian một lần backup** (lần chạy này `75`–`91` giây) ≈ **16,5 phút** | ⚠️ Vượt nhẹ — đề xuất `A-BKP-07` (§5, F2) |
+| Toàn vẹn sau khôi phục | Không mất/hỏng dữ liệu ngoài khoảng RPO | `events`/`event_audience` thiếu đúng 10 dòng ứng với 10 bản ghi trong khoảng mất; `2.065/2.065` ảnh khớp SHA-256; kiểm tra chức năng đạt | ✅ Đạt |
+
+## 2. Môi trường
+
+| Thành phần | Giá trị |
+|---|---|
+| Máy | Windows 11, Docker Desktop (Docker `29.9.2`), Git Bash |
+| Mã nguồn | BE `develop @ ac7f97b` + bản sửa `restore.sh` trong cùng PR (§5, F1) |
+| CSDL | Compose project riêng `qe206drill`, `postgres:17-alpine`, cổng `127.0.0.1:55432` — **không** dùng DB dev |
+| Backend | `mvnw spring-boot:run`, profile `dev`, cổng `18080`, thư mục ảnh riêng |
+| Dữ liệu | Demo seed + `scripts/seed-qa-dataset.sql` (A2, áp trực tiếp bằng `psql`): `verify-qa-dataset.sql` **PASS** — `3.113` SV tổng hợp, `41.963` bản ghi nghiệp vụ, `5/5` vai trò, `0` vi phạm. Trước sự cố: `25` bảng, `51.829` dòng |
+| Ảnh minh chứng | `2.065` dòng `attendance_evidences`. Bộ seed chỉ dùng `4` `storage_key` chung nên trong **DB diễn tập** mỗi dòng được đổi sang khóa riêng `ev_<id>.jpg|png` và tạo `2.065` tệp riêng (ảnh mẫu JPEG/PNG của `load-qa-dataset.ps1` + phần đệm ngẫu nhiên, `51.914` byte/tệp, tổng `106 MB`) |
+| Lịch backup | `scripts/ops/backup.sh` mỗi `15` phút, `BACKUP_ROOT` riêng |
+| Tải ghi | Mỗi `60` giây: đăng nhập `owner01` + `POST /api/v1/events` tạo sự kiện nháp có tiêu đề `[DRILL-nnn] <giờ UTC>` (bản ghi đánh dấu để đo dữ liệu mất) — `40/40` lần trả `201` |
+
+## 3. Diễn biến
+
+### 3.1. Pha sao lưu và ghi
+
+| Giờ (UTC) | Sự kiện | Ghi chú |
+|---|---|---|
+| `13:43:18` | Bắt đầu ghi đánh dấu; backup #1 | Chép lần đầu `2.065` ảnh vào kho bản sao |
+| `13:44:49` | Backup #1 `BACKUP_OK` | `91` giây; `db.dump` `1.114.311` byte; riêng bước `sha256sum -c` kho ảnh ≈ `62` giây |
+| `13:58:21` → `13:59:37` | Backup #2 `BACKUP_OK` | `75` giây; ảnh mới `0` |
+| `14:13:18` → `14:14:43` | Backup #3 `BACKUP_OK` | `84` giây; `db.dump` `1.118.631` byte — **bộ dùng để khôi phục** |
+| `14:22:33` | Bản ghi đánh dấu cuối `[DRILL-040]` | |
+| `14:23:20` | Dừng ghi | |
+
+### 3.2. Sự cố và khôi phục
+
+Sự cố mô phỏng **mất máy chủ dữ liệu**: dừng backend, `docker compose down -v` (xóa hẳn volume PostgreSQL), xóa thư mục ảnh online.
+
+| Giờ (UTC) | Bước | Thời lượng |
+|---|---|---|
+| `14:23:42` | **T0** — sự cố xảy ra/được phát hiện | — |
+| `14:23:49` → `14:23:53` | B1. Dựng lại PostgreSQL trống (`docker compose up -d --wait`) | `4` giây (+`7` giây thao tác) |
+| `14:23:53` → `14:26:27` | B2. `restore.sh latest --replace-live --yes-i-understand --evidence-dir …` | `154` giây |
+| | — kiểm `SHA256SUMS` + checksum kho bản sao | `5` giây |
+| | — `pg_restore` vào DB tạm, kiểm bảng bắt buộc + Flyway `2` | `3` giây |
+| | — chép `2.065` ảnh + `sha256sum -c` ở đích | `143` giây |
+| | — hoán đổi DB (DB trống cũ đổi tên `…_pre_restore_…`) | `2` giây |
+| `14:26:44` → `14:26:56` | B3. Khởi động backend tới khi `/actuator/health` = `UP` | `12` giây (+`17` giây thao tác) |
+| `14:26:56` → `14:26:57` | B4. Kiểm tra chức năng | `1` giây |
+| `14:26:57` | **Hệ thống phục vụ lại** | **RTO = 3 phút 15 giây** |
+
+### 3.3. Kiểm tra sau khôi phục
+
+| Kiểm tra | Kết quả |
+|---|---|
+| `GET /actuator/health` | `200 UP` |
+| Đăng nhập `sv001` (STUDENT), `qa_owner04` (EVENT_OWNER) | `200`, `200` |
+| `GET /api/v1/me/history` (`sv001`) | `200` |
+| `GET /api/v1/review/evidences/{id}/file` (minh chứng thuộc sự kiện của `qa_owner04`) | `200`, `51.914` byte, **trùng từng byte** với tệp đã khôi phục |
+| Đối chiếu độc lập khóa ảnh trong DB với tệp ở đích (`comm`) | `2.065` khóa / `2.065` tệp, thiếu `0` |
+| Bản ghi đánh dấu còn lại | `[DRILL-001]` → `[DRILL-030]` (cuối: `14:12:29`, trước mốc dump `14:13:18`); mất `[DRILL-031]` → `[DRILL-040]` |
+| Số dòng so với trước sự cố | `events` `85 → 75`, `event_audience` `2.602 → 2.592` (đúng 10 sự kiện mất). `auth_session`, `audit_logs` lệch do mất 10 lần đăng nhập trong khoảng RPO và có thêm các lần đăng nhập của bước kiểm tra. Các bảng khác khớp |
+
+## 4. Đối chiếu RPO
+
+- Dữ liệu của một bộ backup là trạng thái lúc `pg_dump` chạy (đầu mỗi lần backup), nhưng bộ đó chỉ dùng được khi đã ghi `BACKUP_OK`, sau khi kiểm chứng xong.
+- Lần này sự cố xảy ra `10 phút 24 giây` sau mốc dump của bộ #3 nên mất 10 bản ghi trong khoảng đó.
+- **Trường hợp xấu nhất:** sự cố xảy ra ngay trước khi lần backup kế tiếp ghi `BACKUP_OK`. Khi đó bộ hợp lệ gần nhất là bộ trước, dữ liệu mất ≈ `15` phút (chu kỳ cron) + thời gian một lần backup. Với kho ảnh `106 MB` thời gian đó là `75`–`91` giây; nó tăng theo kích thước kho ảnh vì mỗi lần backup kiểm lại checksum toàn bộ ảnh online (F3).
+
+## 5. Phát hiện và xử lý
+
+| Mã | Phát hiện | Xử lý |
+|---|---|---|
+| **F1** | `restore.sh` báo **sai** "`1.990` minh chứng không có file" dù đủ `2.065/2.065` tệp. Nguyên nhân: vòng kiểm dùng `printf … \| grep -q` dưới `set -o pipefail`; `grep -q` thoát sớm làm `printf` nhận `SIGPIPE` nên pipeline bị coi là "không tìm thấy" khi danh sách vượt bộ đệm pipe (~64 KB). Lần thử `QE-205` chỉ có vài tệp nên không lộ. Tái hiện với cùng dữ liệu: logic cũ + `pipefail` báo thiếu `1.843` (số thay đổi mỗi lần chạy); cùng logic không `pipefail` báo `0` — xác nhận nguyên nhân. | **Đã sửa trong PR này:** thêm `count_missing` (`sort` + `comm`, đọc hết đầu vào) ở `scripts/ops/lib.sh`, dùng trong `restore.sh`; kiểm bảng bắt buộc dùng here-string. Kiểm lại: khôi phục vào DB khác báo thiếu `0`; hàm với `2.065` mục báo `0`, xóa 1 tệp báo `1`, danh sách rỗng báo `0`. |
+| **F2** | RPO xấu nhất ≈ `16,5` phút > `15` phút với cron `*/15` (`A-BKP-01`). | Đề xuất `A-BKP-07` (chưa duyệt): chạy backup mỗi `10` phút → xấu nhất ≈ `11,5` phút. Chưa đổi `backup.cron.example` khi chưa được duyệt. |
+| **F3** | Thời gian backup và khôi phục tăng theo kích thước kho ảnh: kiểm checksum `106 MB` mất ≈ `62` giây mỗi lần backup; chép + kiểm `2.065` tệp khi khôi phục mất `143` giây (Docker Desktop trên Windows, bind mount). | Đo lại trên VPS (Linux, volume Docker) ở lần 2. Nếu kho ảnh thật làm một lần backup vượt vài phút thì cần tách lịch kiểm chứng ảnh (vd. chỉ kiểm ảnh mới mỗi lần, kiểm toàn bộ hằng ngày) — ghi nhận, chưa làm. |
+| **F4** | `scripts/seed-qa-dataset.sql` dùng `4` `storage_key` chung cho `2.065` minh chứng, không phản ánh kho ảnh thật khi diễn tập/kiểm thử tải. | Ghi nhận cho A2 (`R8`); diễn tập này chỉ đổi khóa trong DB diễn tập. |
+
+## 6. Giới hạn của lần 1
+
+- Chạy trên máy cá nhân Windows + Docker Desktop, không phải VPS Linux; backend chạy bằng Maven thay vì container `compose.staging.yaml`; chưa có Caddy/TLS.
+- Ảnh minh chứng là tệp tổng hợp `~50 KB`; ảnh thật có thể tới `< 5 MB`/tệp nên thời gian chép/kiểm sẽ lớn hơn.
+- Chưa có bản sao ngoài máy chủ (`A-BKP-05`): nếu mất cả máy chứa `BACKUP_ROOT` thì không khôi phục được — lần 2 cần diễn tập khôi phục từ bản sao off-host.
+- RTO tính từ lúc phát hiện sự cố; chưa tính thời gian cấp máy chủ mới khi mất hẳn VPS.
+
+## 7. Lần 2 — VPS staging (chưa thực hiện)
+
+Khi có VPS: dùng `compose.staging.yaml` + `backup.cron.example`, dữ liệu như lần 1, ảnh kích thước thật hơn; đo lại RTO/RPO, thời gian một lần backup (F3) và diễn tập khôi phục từ bản sao off-host. Ghi kết quả vào mục này.

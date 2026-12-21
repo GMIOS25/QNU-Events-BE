@@ -317,7 +317,7 @@
 
 ---
 
-## Nhóm 20 · Sao lưu & Khôi phục CSDL + Kho Minh chứng — `QE-48` / `QE-205` (`A-BKP-01..06`)
+## Nhóm 20 · Sao lưu & Khôi phục CSDL + Kho Minh chứng — `QE-48` / `QE-205` / `QE-206` (`A-BKP-01..07`)
 
 > **Nguồn:** `NFR-QUAL-004` (RPO ≤ 15 phút, RTO ≤ 4 giờ), `ARCH-A03` (xác minh backup trước khi xóa evidence), `A-QE42-03`. Jira `QE-205` không có mô tả chi tiết; owner `QE-48` (A4) chốt các mục dưới đây, giữ nhãn **Assumption** theo `R11`. Runbook: [`docs/ops/backup-restore-runbook.md`](ops/backup-restore-runbook.md).
 
@@ -329,6 +329,7 @@
 | **A-BKP-04** | **Khôi phục mặc định vào DB mới; thay DB đang chạy cần `--replace-live --yes-i-understand`, backend phải dừng, DB cũ được đổi tên `<db>_pre_restore_<UTC>` thay vì xóa.** Script sao lưu/khôi phục không ghi vào bảng ứng dụng; `backup_verified_at` do job `QE-47` cập nhật. | Diễn tập không được đụng dữ liệu thật; sự cố thật vẫn có đường quay lui. Giữ ranh giới: script ops chỉ đọc, nghiệp vụ retention nằm ở BE. | `QE-205`, `QE-206`, `QE-47` | ✅ **APPROVED (`15/12/2026` — Tech Lead/PO)** |
 | **A-BKP-05** | **Bản sao ngoài máy chủ và mã hóa khi lưu trữ chưa triển khai** — chờ VPS staging/kho lưu trữ ngoài (`R12`). Tạm thời backup nằm trên cùng máy chủ, quyền `700`, ngoài repo. | Backup cùng máy chủ không bảo vệ khi mất máy chủ; cần hạ tầng do Tech Lead cấp. Backup chứa PII nên không đặt trong repo (`data/` không nằm trong `.gitignore`). | `QE-48`, `QE-49`, `R7`, `R12` | ✅ **APPROVED (`15/12/2026` — Tech Lead/PO; chờ hạ tầng off-host/mã hóa)** |
 | **A-BKP-06** | **Sửa ngoài phạm vi (`R8`):** thêm thư mục mới `scripts/ops/` (bảng phạm vi chưa liệt kê `scripts/`) và cập nhật §5 `docs/ops/clean-deployment-guide.md` (tài liệu `QE-84` của A0) để trỏ sang script mới. | `scripts/` đang chứa script của A0/A2; tách `scripts/ops/` riêng để không chạm file của họ. | `QE-205`, `QE-84`, `R8` | ✅ **APPROVED (`15/12/2026` — Tech Lead/PO)** |
+| **A-BKP-07** | **Rút chu kỳ backup từ `15` xuống `10` phút (`*/10` trong `backup.cron.example`).** Diễn tập `QE-206` lần 1 (`20/12/2026`) đo được mỗi lần backup mất `75`–`91` giây với kho ảnh `106 MB`; bộ backup chỉ hợp lệ khi đã ghi `BACKUP_OK` nên RPO xấu nhất ≈ chu kỳ + thời gian một lần chạy ≈ `16,5` phút với `*/15`, vượt `NFR-QUAL-004`. Với `*/10` xấu nhất ≈ `11,5` phút; khóa `.lock` vẫn chặn chạy chồng nếu một lần backup vượt `10` phút. | Bổ sung cho `A-BKP-01` (đã duyệt), không thay đổi công cụ. Dung lượng bộ backup giữ lại tăng ≈ `1,5` lần (`KEEP_DAYS × 144` bộ). Đo lại trên VPS ở lần 2 trước khi chốt. | `QE-206`, `A-BKP-01`, `NFR-QUAL-004` | ⏳ **Assumption (chưa duyệt)** |
 
 ---
 
