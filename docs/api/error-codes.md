@@ -37,6 +37,7 @@
 | `403` | `OAUTH_DOMAIN_NOT_ALLOWED` | Sprint 3 | `false` | Email Google không nằm trong allowlist biến môi trường `APP_GOOGLE_ALLOWED_DOMAINS` (`QE-74`) |
 | `403` | `OAUTH_ACCOUNT_NOT_PROVISIONED` | Sprint 3 | `false` | Email hợp lệ nhưng chưa được `SYSTEM_ADMIN` cấp phát trước trong `app_user` (`QE-74`) |
 | `403` | `OAUTH_IDENTITY_MISMATCH` | Sprint 3 | `false` | Xung đột `google_sub` với tài khoản `app_user` đã liên kết trước đó (`QE-74`) |
+| `403` | `PASSWORD_CHANGE_REQUIRED` | Sprint 3 | `false` | Tài khoản đang bật `must_change_password = true`; chặn API nghiệp vụ cho tới khi đổi mật khẩu (`BUG-BE-02` / `QE-73`) |
 | `404` | `NOT_FOUND` | Sprint 1+ | `false` | Tài nguyên không tồn tại hoặc không có quyền xem (`DRAFT`/`CANCELLED`, ngoài lớp/chủ sở hữu) |
 | `409` | `EVENT_NOT_PUBLISHED` | Sprint 1+ | `false` | Sự kiện chưa ở trạng thái `PUBLISHED` |
 | `409` | `REGISTRATION_CLOSED` | Sprint 1+ | `false` | Đã quá `registrationDeadline` hoặc Owner đóng đăng ký sớm |

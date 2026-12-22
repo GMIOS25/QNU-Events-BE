@@ -33,6 +33,7 @@ import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
@@ -42,6 +43,8 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import vn.edu.qnu.events.audit.AuditService;
+import vn.edu.qnu.events.auth.AppUserRepository;
+import vn.edu.qnu.events.auth.MustChangePasswordFilter;
 import vn.edu.qnu.events.auth.SessionJwtValidator;
 import vn.edu.qnu.events.common.ApiError;
 import vn.edu.qnu.events.common.ErrorCode;
@@ -73,7 +76,9 @@ public class SecurityConfiguration {
             @Value("${springdoc.api-docs.enabled:false}") boolean docsEnabled,
             AuthenticationEntryPoint authenticationEntryPoint,
             AccessDeniedHandler accessDeniedHandler,
-            JwtAuthenticationConverter jwtAuthenticationConverter
+            JwtAuthenticationConverter jwtAuthenticationConverter,
+            ObjectProvider<AppUserRepository> appUserRepositoryProvider,
+            ObjectProvider<ObjectMapper> objectMapperProvider
     ) throws Exception {
         http.cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
@@ -241,6 +246,15 @@ public class SecurityConfiguration {
                     // Deny all other requests
                     requests.anyRequest().denyAll();
                 });
+
+        AppUserRepository appUserRepository = appUserRepositoryProvider.getIfAvailable();
+        if (appUserRepository != null) {
+            ObjectMapper objectMapper = objectMapperProvider.getIfAvailable(SecurityConfiguration::createFallbackObjectMapper);
+            http.addFilterAfter(
+                    new MustChangePasswordFilter(appUserRepository, objectMapper),
+                    BearerTokenAuthenticationFilter.class
+            );
+        }
 
         return http.build();
     }

@@ -20,6 +20,7 @@ public enum ErrorCode {
     OAUTH_DOMAIN_NOT_ALLOWED(HttpStatus.FORBIDDEN, "Email Google không thuộc tên miền được phép truy cập."),
     OAUTH_ACCOUNT_NOT_PROVISIONED(HttpStatus.FORBIDDEN, "Tài khoản Google chưa được cấp phát trong hệ thống."),
     OAUTH_IDENTITY_MISMATCH(HttpStatus.FORBIDDEN, "Danh tính Google không khớp với tài khoản đã liên kết."),
+    PASSWORD_CHANGE_REQUIRED(HttpStatus.FORBIDDEN, "Bạn phải đổi mật khẩu trước khi tiếp tục sử dụng hệ thống."),
 
     // 404 Not Found
     NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy tài nguyên yêu cầu."),

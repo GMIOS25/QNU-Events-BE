@@ -26,6 +26,7 @@ class ErrorCodeTest {
                 Map.entry("OAUTH_DOMAIN_NOT_ALLOWED", HttpStatus.FORBIDDEN),
                 Map.entry("OAUTH_ACCOUNT_NOT_PROVISIONED", HttpStatus.FORBIDDEN),
                 Map.entry("OAUTH_IDENTITY_MISMATCH", HttpStatus.FORBIDDEN),
+                Map.entry("PASSWORD_CHANGE_REQUIRED", HttpStatus.FORBIDDEN),
                 Map.entry("NOT_FOUND", HttpStatus.NOT_FOUND),
                 Map.entry("EVENT_NOT_PUBLISHED", HttpStatus.CONFLICT),
                 Map.entry("REGISTRATION_CLOSED", HttpStatus.CONFLICT),
