@@ -30,7 +30,7 @@
 | `401` | `INVALID_CREDENTIALS` | Sprint 1+ | `false` | Sai `loginId` hoặc mật khẩu (bao gồm sai pass trên tài khoản `LOCKED` từ `QE-30` Sprint 2) |
 | `401` | `SESSION_REVOKED` | Sprint 1+ | `false` | Phiên đã bị thu hồi tức thì (`logout`, `LOCK`, đổi role, đổi/reset mật khẩu) |
 | `401` | `SESSION_EXPIRED` | Sprint 2+ | `false` | Phiên/Access Token đã hết hạn TTL (tách rõ khỏi `SESSION_REVOKED` để FE thông báo chính xác) |
-| `403` | `FORBIDDEN` | Sprint 1+ | `false` | Không có quyền theo vai trò/phạm vi hoặc tài khoản bị khóa quản trị `LOCKED` (sau khi khớp mật khẩu) |
+| `403` | `FORBIDDEN` | Sprint 1+ | `false` | Không có quyền theo vai trò/phạm vi hoặc tài khoản bị khóa quản trị `LOCKED` (sau khi khớp mật khẩu). Với `EVENT_OWNER`: gọi thao tác trên sự kiện của chủ sự kiện khác (`A-QE216-01`) |
 | `403` | `NOT_IN_AUDIENCE` | Sprint 1+ | `false` | Sinh viên đăng ký sự kiện ngoài phạm vi lớp cho phép (**thay thế `400 Bad Request`** trong `SRS UC010 4a.1`) |
 | `403` | `NOT_REGISTERED` | Sprint 1+ | `false` | Sinh viên điểm danh khi chưa có trạng thái `REGISTERED` (kể cả `WAITING_LIST` / `CANCELLED`) |
 | `403` | `STUDENT_PENALIZED` | Sprint 3 | `false` | Sinh viên đang trong thời gian bị khóa đăng ký 7 ngày do `NO_SHOW` (`QE-14`) |
@@ -38,7 +38,7 @@
 | `403` | `OAUTH_ACCOUNT_NOT_PROVISIONED` | Sprint 3 | `false` | Email hợp lệ nhưng chưa được `SYSTEM_ADMIN` cấp phát trước trong `app_user` (`QE-74`) |
 | `403` | `OAUTH_IDENTITY_MISMATCH` | Sprint 3 | `false` | Xung đột `google_sub` với tài khoản `app_user` đã liên kết trước đó (`QE-74`) |
 | `403` | `PASSWORD_CHANGE_REQUIRED` | Sprint 3 | `false` | Tài khoản đang bật `must_change_password = true`; chặn API nghiệp vụ cho tới khi đổi mật khẩu (`BUG-BE-02` / `QE-73`) |
-| `404` | `NOT_FOUND` | Sprint 1+ | `false` | Tài nguyên không tồn tại hoặc không có quyền xem (`DRAFT`/`CANCELLED`, ngoài lớp/chủ sở hữu) |
+| `404` | `NOT_FOUND` | Sprint 1+ | `false` | Tài nguyên không tồn tại hoặc không có quyền xem (`DRAFT`/`CANCELLED`, ngoài lớp/chủ sở hữu), kể cả đọc dữ liệu sự kiện của chủ sự kiện khác (không lộ sự tồn tại, `A-QE216-01`) |
 | `409` | `EVENT_NOT_PUBLISHED` | Sprint 1+ | `false` | Sự kiện chưa ở trạng thái `PUBLISHED` |
 | `409` | `REGISTRATION_CLOSED` | Sprint 1+ | `false` | Đã quá `registrationDeadline` hoặc Owner đóng đăng ký sớm |
 | `409` | `CAPACITY_FULL` | Sprint 1 | `false` | Sự kiện đã hết suất ở Sprint 1 (từ Sprint 2 chuyển sang `WAITING_LIST` theo `event_pools`) |
