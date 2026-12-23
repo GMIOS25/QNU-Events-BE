@@ -28,6 +28,7 @@ spring:
 
 server:
   port: ${PORT:8080}
+  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:native}
   shutdown: graceful
   error:
     include-message: never
@@ -58,6 +59,10 @@ app:
     jwt-access-token-validity-seconds: ${JWT_ACCESS_TOKEN_VALIDITY_SECONDS:28800}
     jwt-refresh-token-validity-seconds: ${JWT_REFRESH_TOKEN_VALIDITY_SECONDS:604800}
     cookie-secure: ${AUTH_COOKIE_SECURE:true}
+    auth-rate-limit:
+      enabled: ${APP_SECURITY_AUTH_RATE_LIMIT_ENABLED:true}
+      max-requests: ${APP_SECURITY_AUTH_RATE_LIMIT_MAX_REQUESTS:60}
+      window-seconds: ${APP_SECURITY_AUTH_RATE_LIMIT_WINDOW_SECONDS:60}
     google-client-id: ${GOOGLE_CLIENT_ID:}
     google-jwk-set-uri: ${GOOGLE_JWK_SET_URI:https://www.googleapis.com/oauth2/v3/certs}
     google-allowed-domains: ${APP_GOOGLE_ALLOWED_DOMAINS:st.qnu.edu.vn,qnu.edu.vn}

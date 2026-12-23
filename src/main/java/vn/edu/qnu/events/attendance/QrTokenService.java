@@ -6,6 +6,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Service;
 import vn.edu.qnu.events.common.ErrorCode;
+import vn.edu.qnu.events.config.SecurityConfiguration;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -246,7 +247,13 @@ public class QrTokenService {
         if (signingSecret == null || signingSecret.isBlank()) {
             return null;
         }
-        byte[] bytes = signingSecret.getBytes(StandardCharsets.UTF_8);
+        String trimmed = signingSecret.trim();
+        if (SecurityConfiguration.isPlaceholderSecret(trimmed)) {
+            throw new IllegalStateException(
+                    "QR_SIGNING_SECRET không được sử dụng giá trị giữ chỗ (placeholder). Hãy đặt khóa ngẫu nhiên >= 32 byte."
+            );
+        }
+        byte[] bytes = trimmed.getBytes(StandardCharsets.UTF_8);
         return bytes.length >= MIN_SECRET_BYTES ? bytes : null;
     }
 

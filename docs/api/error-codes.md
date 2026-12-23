@@ -61,6 +61,7 @@
 | `422` | `GPS_OUT_OF_RANGE` | Sprint 2 | `true` | Khoảng cách Haversine `> allowed_radius_meters` (**thay thế `OUT_OF_GPS_RADIUS`** trong tài liệu kiểm thử & **`400 Bad Request`** trong `SRS UC016 7a`) |
 | `422` | `INVALID_EVIDENCE_FILE` | Sprint 2 | `false` | Ảnh minh chứng sai magic bytes JPEG/PNG hoặc dung lượng `>= 5 MB` (**thay thế `INVALID_EVIDENCE`** trong tài liệu kiểm thử; không trừ lượt tự động) |
 | `422` | `OFFLINE_SYNC_WINDOW_EXPIRED` | Sprint 3 | `true` | Bản ghi offline đồng bộ sau `attendanceCloseAt + 24h` (`OFFLINE_SYNC_MAX_WINDOW`) |
+| `429` | `RATE_LIMIT_EXCEEDED` | Sprint 3 | `false` | Vượt giới hạn tần suất gọi API xác thực theo IP (`POST /auth/{login,google,refresh}`, `SEC3-04` / `QE-217`), kèm header `Retry-After` |
 | `500` | `INTERNAL_ERROR` | Sprint 1+ | `false` | Lỗi máy chủ không xác định (không lộ stack trace) |
 
 > **Mã lỗi chuyên biệt cho luồng Import CSV/Excel (`QE-62`, `QE-104`, `UC025–026`):** Danh mục lỗi cấp tệp (`FILE_*`: HTTP `400`/`413`/`415`/`422`) và lỗi cấp dòng (`ROW_*` trong `ImportReport` HTTP `200`) được quy chuẩn riêng tại `QNU-Events-BE/docs/import-contract/student-import-contract.md` §6.3.

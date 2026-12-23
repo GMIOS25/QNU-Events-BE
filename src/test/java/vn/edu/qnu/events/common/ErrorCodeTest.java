@@ -50,6 +50,7 @@ class ErrorCodeTest {
                 Map.entry("GPS_OUT_OF_RANGE", HttpStatus.UNPROCESSABLE_ENTITY),
                 Map.entry("INVALID_EVIDENCE_FILE", HttpStatus.UNPROCESSABLE_ENTITY),
                 Map.entry("OFFLINE_SYNC_WINDOW_EXPIRED", HttpStatus.UNPROCESSABLE_ENTITY),
+                Map.entry("RATE_LIMIT_EXCEEDED", HttpStatus.TOO_MANY_REQUESTS),
                 Map.entry("INTERNAL_ERROR", HttpStatus.INTERNAL_SERVER_ERROR)
         );
 

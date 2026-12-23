@@ -51,6 +51,9 @@ public enum ErrorCode {
     INVALID_EVIDENCE_FILE(HttpStatus.UNPROCESSABLE_ENTITY, "Tệp minh chứng không hợp lệ hoặc vượt quá dung lượng cho phép."),
     OFFLINE_SYNC_WINDOW_EXPIRED(HttpStatus.UNPROCESSABLE_ENTITY, "Đã quá thời hạn đồng bộ điểm danh ngoại tuyến."),
 
+    // 429 Too Many Requests
+    RATE_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau ít phút."),
+
     // 500 Internal Server Error
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Đã xảy ra lỗi hệ thống.");
 

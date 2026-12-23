@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.core.PropertyReferenceException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -63,7 +64,13 @@ public class GlobalExceptionHandler {
                 traceId,
                 Instant.now(clock)
         );
-        return ResponseEntity.status(ex.getErrorCode().getHttpStatus()).body(error);
+        ResponseEntity.BodyBuilder responseBuilder = ResponseEntity.status(ex.getErrorCode().getHttpStatus());
+        if (ex.getErrorCode() == ErrorCode.RATE_LIMIT_EXCEEDED
+                && ex.getDetails() != null
+                && ex.getDetails().get("retryAfterSeconds") instanceof Number retryAfter) {
+            responseBuilder.header(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1L, retryAfter.longValue())));
+        }
+        return responseBuilder.body(error);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
