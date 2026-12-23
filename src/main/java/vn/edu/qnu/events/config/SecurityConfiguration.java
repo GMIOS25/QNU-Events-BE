@@ -57,6 +57,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -279,6 +280,14 @@ public class SecurityConfiguration {
     public static final String DEV_FALLBACK_JWT_SECRET =
             "qnu-events-dev-secret-key-must-be-at-least-256-bits-long-for-hmac-sha256!";
     private static final int MIN_JWT_SECRET_BYTES = 32;
+    private static final List<String> PLACEHOLDER_SECRET_MARKERS = List.of(
+            "REPLACE_WITH",
+            "CHANGE_ME",
+            "CHANGEME",
+            "PLACEHOLDER",
+            "YOUR_SECRET",
+            "EXAMPLE_SECRET"
+    );
 
     @Bean
     JwtDecoder jwtDecoder(
@@ -299,10 +308,28 @@ public class SecurityConfiguration {
         return decoder;
     }
 
+    public static boolean isPlaceholderSecret(String secret) {
+        if (secret == null || secret.isBlank()) {
+            return false;
+        }
+        String upper = secret.toUpperCase(Locale.ROOT);
+        for (String marker : PLACEHOLDER_SECRET_MARKERS) {
+            if (upper.contains(marker)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static String resolveJwtSecret(String jwtSecret, Environment environment) {
-        if (jwtSecret != null && !jwtSecret.isBlank()
-                && jwtSecret.getBytes(StandardCharsets.UTF_8).length >= MIN_JWT_SECRET_BYTES) {
-            return jwtSecret;
+        String trimmed = jwtSecret != null ? jwtSecret.trim() : "";
+        if (isPlaceholderSecret(trimmed)) {
+            throw new IllegalStateException(
+                    "JWT_SECRET không được sử dụng giá trị giữ chỗ (placeholder). Hãy đặt khóa ngẫu nhiên >= 32 byte."
+            );
+        }
+        if (!trimmed.isEmpty() && trimmed.getBytes(StandardCharsets.UTF_8).length >= MIN_JWT_SECRET_BYTES) {
+            return trimmed;
         }
         if (environment != null && environment.acceptsProfiles(Profiles.of("dev", "demo", "test"))) {
             return DEV_FALLBACK_JWT_SECRET;

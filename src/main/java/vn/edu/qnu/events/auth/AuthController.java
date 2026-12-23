@@ -20,20 +20,28 @@ public class AuthController {
     private final AuthService authService;
     private final GoogleAuthService googleAuthService;
     private final AuthCookieHelper authCookieHelper;
+    private final AuthEndpointRateLimiter authEndpointRateLimiter;
 
     public AuthController(
             AuthService authService,
             GoogleAuthService googleAuthService,
-            AuthCookieHelper authCookieHelper
+            AuthCookieHelper authCookieHelper,
+            AuthEndpointRateLimiter authEndpointRateLimiter
     ) {
         this.authService = authService;
         this.googleAuthService = googleAuthService;
         this.authCookieHelper = authCookieHelper;
+        this.authEndpointRateLimiter = authEndpointRateLimiter;
     }
 
     @PostMapping("/login")
     @SecurityRequirements
-    public LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletResponse response) {
+    public LoginResponse login(
+            @Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest,
+            HttpServletResponse response
+    ) {
+        authEndpointRateLimiter.enforce(httpRequest, "LOGIN");
         AuthService.LoginOutcome outcome = authService.loginWithCookies(request);
         if (outcome.rawRefreshToken() != null) {
             authCookieHelper.addAuthCookies(response, outcome.rawRefreshToken());
@@ -43,7 +51,12 @@ public class AuthController {
 
     @PostMapping("/google")
     @SecurityRequirements
-    public LoginResponse loginWithGoogle(@Valid @RequestBody GoogleLoginRequest request, HttpServletResponse response) {
+    public LoginResponse loginWithGoogle(
+            @Valid @RequestBody GoogleLoginRequest request,
+            HttpServletRequest httpRequest,
+            HttpServletResponse response
+    ) {
+        authEndpointRateLimiter.enforce(httpRequest, "GOOGLE");
         AuthService.LoginOutcome outcome = googleAuthService.loginWithGoogle(request);
         if (outcome.rawRefreshToken() != null) {
             authCookieHelper.addAuthCookies(response, outcome.rawRefreshToken());
@@ -54,6 +67,7 @@ public class AuthController {
     @PostMapping("/refresh")
     @SecurityRequirements
     public LoginResponse refresh(HttpServletRequest request, HttpServletResponse response) {
+        authEndpointRateLimiter.enforce(request, "REFRESH");
         authCookieHelper.validateDoubleSubmitCsrf(request);
         String rawRefreshToken = authCookieHelper.extractCookie(request, AuthCookieHelper.REFRESH_COOKIE_NAME);
         try {

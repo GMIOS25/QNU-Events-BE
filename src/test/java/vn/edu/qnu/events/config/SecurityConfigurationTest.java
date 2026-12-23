@@ -528,6 +528,30 @@ class SecurityConfigurationTest {
     }
 
     @Test
+    void jwtSecretRejectsPlaceholderValuesInEveryProfileWithoutLeakingSecret() {
+        MockEnvironment prodEnv = new MockEnvironment();
+        prodEnv.setActiveProfiles("prod");
+        MockEnvironment devEnv = new MockEnvironment();
+        devEnv.setActiveProfiles("dev");
+
+        for (String placeholder : List.of(
+                "REPLACE_WITH_AT_LEAST_32_BYTE_RANDOM_SECRET",
+                "CHANGE_ME_123456789012345678901234567890",
+                "placeholder-secret-value-at-least-32-chars",
+                "example_secret_12345678901234567890123456"
+        )) {
+            assertThatThrownBy(() -> SecurityConfiguration.resolveJwtSecret(placeholder, prodEnv))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("placeholder")
+                    .hasMessageNotContaining(placeholder);
+            assertThatThrownBy(() -> SecurityConfiguration.resolveJwtSecret(placeholder, devEnv))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("placeholder")
+                    .hasMessageNotContaining(placeholder);
+        }
+    }
+
+    @Test
     void gpsAttendanceEndpointRejectsAnonymousWith401() throws Exception {
         mockMvc.perform(post("/api/v1/events/00000000-0000-0000-0000-000000000001/attendance/gps"))
                 .andExpect(status().isUnauthorized())

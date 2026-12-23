@@ -2,7 +2,7 @@ name: qnu-events-staging
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME:-qnu_events}
@@ -38,6 +38,10 @@ services:
       JWT_ACCESS_TOKEN_VALIDITY_SECONDS: ${JWT_ACCESS_TOKEN_VALIDITY_SECONDS:-28800}
       JWT_REFRESH_TOKEN_VALIDITY_SECONDS: ${JWT_REFRESH_TOKEN_VALIDITY_SECONDS:-604800}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
+      SERVER_FORWARD_HEADERS_STRATEGY: ${SERVER_FORWARD_HEADERS_STRATEGY:-native}
+      APP_SECURITY_AUTH_RATE_LIMIT_ENABLED: ${APP_SECURITY_AUTH_RATE_LIMIT_ENABLED:-true}
+      APP_SECURITY_AUTH_RATE_LIMIT_MAX_REQUESTS: ${APP_SECURITY_AUTH_RATE_LIMIT_MAX_REQUESTS:-20}
+      APP_SECURITY_AUTH_RATE_LIMIT_WINDOW_SECONDS: ${APP_SECURITY_AUTH_RATE_LIMIT_WINDOW_SECONDS:-60}
       QR_SIGNING_SECRET: ${QR_SIGNING_SECRET:?QR_SIGNING_SECRET (>=32 bytes) is required}
       QR_EPOCH_SECONDS: ${QR_EPOCH_SECONDS:-10}
       QR_GRACE_PERIOD_SECONDS: ${QR_GRACE_PERIOD_SECONDS:-3}
@@ -87,7 +91,7 @@ services:
       start_period: 10s
 
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     depends_on:
       frontend:

@@ -361,5 +361,27 @@ class QrTokenServiceTest {
                 negativeEpochToken, eventId, openAt, closeAt, serverNow, rotationSeconds, graceSeconds
         ).errorCode()).isEqualTo(ErrorCode.QR_MALFORMED);
     }
+
+    @Test
+    @DisplayName("22. Từ chối placeholder secret >= 32 byte ở cả prod và dev mà không lộ secret (SEC3-02 / QE-217)")
+    void rejectsPlaceholderSigningSecretWithoutLeakingValue() {
+        MockEnvironment prodEnv = new MockEnvironment();
+        prodEnv.setActiveProfiles("prod");
+        MockEnvironment devEnv = new MockEnvironment();
+        devEnv.setActiveProfiles("dev");
+
+        String placeholder = "REPLACE_WITH_AT_LEAST_32_BYTE_RANDOM_SECRET";
+        assertThatThrownBy(() -> new QrTokenService(placeholder))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("placeholder")
+                .hasMessageNotContaining(placeholder);
+        assertThatThrownBy(() -> new QrTokenService(placeholder, 10, 3, prodEnv))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("placeholder")
+                .hasMessageNotContaining(placeholder);
+        assertThatThrownBy(() -> new QrTokenService("CHANGE_ME_123456789012345678901234567890", 10, 3, devEnv))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("placeholder");
+    }
 }
 
