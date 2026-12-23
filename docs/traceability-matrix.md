@@ -109,19 +109,19 @@
 
 ---
 
-## 4. Cổng phát hành còn mở (Release Gates — `20/12/2026`)
+## 4. Cổng phát hành (Release Gates — cập nhật `23/12/2026`)
 
 > Các ô dưới đây ghi **đúng trạng thái hiện tại**; không đánh dấu đạt khi chưa có bằng chứng (`R1`). Người phụ trách theo Bảng phạm vi trong `AGENTS.md`.
 
 | # | Cổng | Nguồn | Trạng thái | Phụ trách |
 | :---: | :--- | :--- | :--- | :--- |
-| G1 | Vá `BUG-BE-01` (High) — tài khoản kép `STUDENT + CLASS_REPRESENTATIVE` tự duyệt minh chứng của chính mình (SoD) | bug report QE-51 | **Mở** | A3 (`evidence/`) |
-| G2 | Vá `BUG-BE-02` (High) — `must_change_password = true` chưa bị chặn ở BE | bug report QE-51 | **Mở** | A0 (`auth/`) |
-| G3 | Vá `SEC3-01` / `BUG-FE-05` (High) — nâng `vite` khỏi `8.3.6` | `sprint3-security-audit.md` | **Mở** — FE `develop` vẫn `vite 8.3.6` | A0 (FE scaffold) |
-| G4 | Vá `SEC3-08` (High) — thay image `nginx:1.27-alpine` (EOSL) | `sprint3-security-audit.md` | **Mở** | A0 (CI/CD, Docker) |
-| G5 | `SEC3-02..05`, `SEC3-09` (Medium/Low) — secret placeholder, CSP, rate limit đăng nhập theo IP, `add_header` nginx, cập nhật base image | `sprint3-security-audit.md` | **Mở** | A0 |
-| G6 | Hồ sơ tải `02` Registration Quota Burst vượt SLA p95 | báo cáo QE-46 | **Mở** — cần đo lại hoặc tối ưu | A2 (đo), A2/A0 (tối ưu) |
-| G7 | Diễn tập khôi phục lần 2 trên VPS (`QE-206`) | `restore-drill-record.md` | **Chưa chạy** — chưa có VPS; lần 1 local đạt | A4 (chạy), A0 (VPS) |
-| G8 | Duyệt `A-BKP-07` (cron backup 10 phút) | `docs/decisions.md` | **Assumption chưa duyệt** | Lead (A0) |
-| G9 | Bật `app.retention.enabled` trên môi trường thật | `A-RET-*`, runbook | **Chưa bật** — phụ thuộc G7 | A0 (cấu hình), A4 |
-| G10 | Lỗi Medium/Low còn lại (`BUG-BE-03..05`, `BUG-FE-01..04`, `BUG-FE-06`) | bug report QE-51 | **Mở** | theo module: A1 (`BUG-BE-03..05`, `BUG-FE-01`, `BUG-FE-04` — `event/`), A2 (`BUG-FE-03` — import), A0 (`BUG-FE-02`, `BUG-FE-06` — layout/toast dùng chung) |
+| G1 | Vá `BUG-BE-01` (High) — tài khoản kép `STUDENT + CLASS_REPRESENTATIVE` tự duyệt minh chứng của chính mình (SoD) | bug report QE-51 | **Đã đóng** — BE PR `#151` (`73a0375`), follow-up FE `#68` đóng qua FE PR `#74` (`b286557`, `QE-222`) | A3 (`evidence/`), A0 (FE `#74`) |
+| G2 | Vá `BUG-BE-02` (High) — `must_change_password = true` chưa bị chặn ở BE | bug report QE-51 | **Đã đóng** — BE PR `#153` (`9a831ea`, `A-QE73-10`) | A0 (`auth/`) |
+| G3 | Vá `SEC3-01` / `BUG-FE-05` (High) — nâng `vite` khỏi `8.3.6` | `sprint3-security-audit.md` | **Đã đóng** — FE PR `#69` (`e7c4da5`) | A0 (FE scaffold) |
+| G4 | Vá `SEC3-08` (High) — thay image `nginx:1.27-alpine` (EOSL) | `sprint3-security-audit.md` | **Đã đóng** — FE PR `#69` (`e7c4da5`, `nginx:1.28-alpine` + `apk upgrade --no-cache`) | A0 (CI/CD, Docker) |
+| G5 | `SEC3-02..05`, `SEC3-09` (Medium/Low) — secret placeholder, CSP, rate limit đăng nhập theo IP, `add_header` nginx, cập nhật base image + Trivy CI | `sprint3-security-audit.md` | **Đã đóng** — `SEC3-05`: FE PR `#69` (`e7c4da5`); `SEC3-02..04, 09` + nâng Spring Boot `4.1.4`: BE PR `#160` (`e2ee762`, `QE-217`, `Trivy CRITICAL/HIGH = 0 fixable`) | A0 |
+| G6 | Hồ sơ tải `02` Registration Quota Burst vượt SLA p95 (`2.002 ms` > `2.000 ms`, `+2 ms`) | báo cáo QE-46 | **Mở** — cần đo lại hoặc tối ưu (chỉ vượt `+2 ms`, không có GitHub issue mở) | A2 (đo), A2/A0 (tối ưu) |
+| G7 | Diễn tập khôi phục lần 2 trên VPS (`QE-206`) | `restore-drill-record.md` | **Chưa chạy** — chưa có VPS/hạ tầng staging; lần 1 local đạt (BE PR `#148`, `7327401`) | A4 (chạy), A0 (VPS) |
+| G8 | Duyệt `A-BKP-07` (cron backup 10 phút) | `docs/decisions.md` | **Đã đóng** — đã duyệt `APPROVED (21/12/2026)` qua BE PR `#150` (`a4c5f9b`) | Lead (A0) |
+| G9 | Bật `app.retention.enabled` trên môi trường thật | `A-RET-*`, runbook | **Chưa bật** — phụ thuộc G7 (VPS/volume lưu trữ thật) | A0 (cấu hình), A4 |
+| G10 | Lỗi Medium/Low còn lại (`BUG-BE-03..05`, `BUG-FE-01..04`, `BUG-FE-06`) | bug report QE-51 | **Đã đóng** — BE PR `#156` (`3bc3d0e`, `QE-214`), `#157` (`dfa2660`, `QE-215`), `#158` (`c0577ba`, `QE-216`); FE PR `#69` (`e7c4da5`, `BUG-FE-06`), `#70` (`9ffbe9e`, `QE-218`), `#71` (`fbaeac2`, `QE-221`), `#72` (`4135e21`, `QE-219`), `#73` (`64f96ec`, `QE-220`) | A1, A2, A0 |
