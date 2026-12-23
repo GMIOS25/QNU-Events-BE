@@ -151,7 +151,7 @@ Quản trị tài khoản cho các endpoint `/api/v1/admin/users/**` (`QE-35`, `
     | `CVHT` | `PUBLISHED` và `CANCELLED` của các lớp đang được phân công (`advisor_class_assignment` còn hiệu lực). CVHT chưa được phân công nhận `[]`. |
 
   - `as` cho người có nhiều vai trò: `OWNER` \| `STUDENT` \| `CVHT`. Bỏ qua `as` thì theo thứ tự `EVENT_OWNER` → `CVHT` → `STUDENT`. Gọi `as` với vai trò mà tài khoản không có trả `403 FORBIDDEN`; giá trị khác trả `400 VALIDATION_FAILED`.
-  - Ở góc nhìn `CVHT`, mục lịch không mở được trang chi tiết: `GET /api/v1/events/{id}` hiện chỉ phục vụ chủ sự kiện và `STUDENT`, trả `404 NOT_FOUND` cho `CVHT`. Giao diện vì vậy không gắn liên kết chi tiết cho mục lịch ở góc nhìn này (`A-QE105-06`).
+  - Ở góc nhìn `CVHT`, mục lịch không mở được trang chi tiết: `GET /api/v1/events` và `GET /api/v1/events/{id}` chỉ phục vụ `STUDENT` và `EVENT_OWNER`; tài khoản chỉ có `CVHT` hoặc `CLASS_REPRESENTATIVE` (không kiêm hai vai trò đó) nhận `403 FORBIDDEN`, `CVHT` xem sự kiện của lớp được phân công qua lịch (`A-QE105-06`, `A-QE214-01`). Giao diện vì vậy không gắn liên kết chi tiết cho mục lịch ở góc nhìn này.
   - `CalendarEventItem`: không phân trang, không có mô tả dài hay tọa độ GPS; chi tiết lấy qua `GET /api/v1/events/{id}`.
     ```typescript
     interface CalendarEventItem {

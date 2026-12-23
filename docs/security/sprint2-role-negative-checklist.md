@@ -46,9 +46,9 @@ Lệnh chạy:
 | `PATCH /me/notifications/{id}/read` | 401 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `PATCH /me/notifications/read-all` | 401 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `GET /activity-categories` | 401 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `GET /events` | 401 | ✅ | ✅ | ✅ | ✅ | 403 |
+| `GET /events` | 401 | ✅ | 403 | ✅ | 403 | 403 |
 | `GET /events/calendar` | 401 | ✅ | 403 | ✅ | ✅ | 403 |
-| `GET /events/{id}` | 401 | ✅ | ✅ | ✅ | ✅ | 403 |
+| `GET /events/{id}` | 401 | ✅ | 403 | ✅ | 403 | 403 |
 | `POST /events` | 401 | 403 | 403 | ✅ | 403 | 403 |
 | `PUT /events/{id}` | 401 | 403 | 403 | ✅ | 403 | 403 |
 | `GET /events/{id}/preview` | 401 | 403 | 403 | ✅ | 403 | 403 |
