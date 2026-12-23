@@ -146,9 +146,10 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/exports/departments")
                             .hasAnyRole("EVENT_OWNER", "SYSTEM_ADMIN");
 
-                    // Event listing & viewing: STUDENT, CLASS_REPRESENTATIVE, CVHT or EVENT_OWNER
+                    // Event listing & viewing: STUDENT or EVENT_OWNER only. CVHT reads assigned-class events through
+                    // the calendar; EventService has no data scope for CVHT or CLASS_REPRESENTATIVE.
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events", "/api/v1/events/{id}")
-                            .hasAnyRole("STUDENT", "CLASS_REPRESENTATIVE", "CVHT", "EVENT_OWNER");
+                            .hasAnyRole("STUDENT", "EVENT_OWNER");
 
                     // Event management: EVENT_OWNER
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events").hasRole("EVENT_OWNER");

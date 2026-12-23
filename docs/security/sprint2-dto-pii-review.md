@@ -33,7 +33,7 @@ Cột "Trường cần lưu ý" chỉ liệt kê trường có thể gây thắc
 | `GET /auth/me` | Đã đăng nhập | `UserInfo` | `loginId`, `studentCode`, `classId` của chính mình | Đạt |
 | `GET /me/notifications`, `PATCH …/read`, `…/read-all` | Đã đăng nhập | `NotificationPageResponse`, `NotificationResponse` | `payload` là Map tự do (§4.2) | Đạt, có khuyến nghị |
 | `GET /activity-categories` | Đã đăng nhập | `ActivityCategoryItem` | – | Đạt |
-| `GET /events`, `/events/{id}` | SV, BCS, CVHT, Owner | `EventSummary`, `EventDetail` | `gpsLat/gpsLng` là **tâm sự kiện** (SV cần để điểm danh GPS), không phải vị trí SV; `ownerId` là UUID nội bộ | Đạt |
+| `GET /events`, `/events/{id}` | SV, Owner (`QE-214`: BCS thuần, CVHT nhận `403`) | `EventSummary`, `EventDetail` | `gpsLat/gpsLng` là **tâm sự kiện** (SV cần để điểm danh GPS), không phải vị trí SV; `ownerId` là UUID nội bộ | Đạt |
 | `POST/PUT /events`, `preview`, `publish`, `state`, `cancel` | Owner | `EventDetail`, `PreviewResponse` | Như trên | Đạt |
 | `DELETE /events/{id}` (QE-102, chỉ bản nháp) | Owner | Không có body | – | Đạt |
 | `GET /events/{id}/qr` | Owner | `EventQrResponse` | `token` QR (thiết kế, chỉ Owner); không có log in token | Đạt |

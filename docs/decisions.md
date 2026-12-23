@@ -467,6 +467,16 @@
 
 ---
 
+## Nhóm 29 · Phạm vi truy cập danh sách và chi tiết sự kiện của `CVHT` và `CLASS_REPRESENTATIVE` thuần — `QE-214` (`A-QE214-01`)
+
+> **Nguồn:** Xử lý `BUG-BE-03` (GitHub Issue BE #143, cổng phát hành `G10`) do QA phát hiện trong `QE-51`; hợp đồng Sprint 1 (dòng `GET /api/v1/events` và `GET /api/v1/events/{id}` dành cho `STUDENT` / `EVENT_OWNER`), `A-QE105-01` và `A-QE105-06`.
+
+| ID | Nội dung giả định | Lý do & Tác động | Liên quan | Trạng thái |
+|---|---|---|---|---|
+| **A-QE214-01** | **`GET /api/v1/events` và `GET /api/v1/events/{id}` chỉ dành cho `STUDENT` và `EVENT_OWNER`.** Tài khoản chỉ có `CVHT` hoặc `CLASS_REPRESENTATIVE` (không kiêm `STUDENT`, `EVENT_OWNER`) nhận `403 FORBIDDEN` ở tầng bảo mật, thay cho `200` với danh sách rỗng và `404` như trước. `CVHT` xem sự kiện `PUBLISHED`, `CANCELLED` của lớp được phân công qua `GET /api/v1/events/calendar`; người kiêm `STUDENT` vẫn dùng danh sách và chi tiết theo góc nhìn sinh viên như cũ. Chi tiết "`404` cho `CVHT`" ở `A-QE105-06` được thay bằng `403` này. | `SecurityConfiguration` mở hai endpoint cho bốn vai trò từ QE-30, nhưng `EventService` chỉ có nhánh chủ sự kiện và sinh viên nên `CVHT` và BCS thuần nhận phản hồi gây hiểu nhầm. Chọn thu hẹp quyền thay vì mở rộng `EventService` vì: hợp đồng Sprint 1 và Sprint 2 đã ghi hai endpoint chỉ dành cho `STUDENT`/`EVENT_OWNER`; `A-QE105-06` đã chốt `CVHT` xem qua lịch; mở rộng sẽ thêm truy vấn, đổi hợp đồng và sửa ba trang frontend. Tác động: một rule trong `config/SecurityConfiguration.java` (A0, `@GMIOS25`); `RoleMatrixTest` và checklist §2; ba đoạn trong `e2e/RbacFiveRoleNegativeIT` (A2, `@YangKlee`) đang assert hành vi cũ; một dòng ở hợp đồng. Frontend cần ẩn mục "Sự kiện" với `CVHT` và BCS thuần (`BUG-FE-02`, FE #62). | `QE-214`, `BUG-BE-03`, `QE-105`, `A-QE105-06`, `R8` | ⏳ **Assumption (chưa duyệt)** |
+
+---
+
 ## Nhóm 30 · Hạn đăng ký trong `EventSummary` của danh sách sự kiện — `QE-215` (`A-QE215-01`)
 
 > **Nguồn:** Vá bug `BUG-BE-04` (GitHub issue BE `#144`) do QA (A2) phát hiện trong `QE-51`; `EventSummary` ở [`api/sprint1-contract.md`](api/sprint1-contract.md) và các dòng bổ sung của `QE-32`, `QE-102` trong [`api/sprint2-contract.md`](api/sprint2-contract.md). Owner `QE-215` (A1) chốt hướng sửa ngày `23/12/2026`; theo `R11` giữ nhãn **Assumption** cho tới khi Tech Lead/PO duyệt qua PR. Số nhóm 29 dành cho `QE-214` (PR `#156`).

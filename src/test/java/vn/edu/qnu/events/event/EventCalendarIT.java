@@ -386,6 +386,49 @@ class EventCalendarIT {
         assertThat(asStudent.get(0)).containsEntry("myRegistrationStatus", "REGISTERED");
     }
 
+    @Test
+    @DisplayName("QE-214: CVHT chỉ xem sự kiện của lớp được phân công qua lịch; danh sách và chi tiết sự kiện trả 403")
+    void advisorReadsAssignedClassEventsOnlyThroughCalendar() throws Exception {
+        UUID advisorId = newUser("qe214_cvht_", null, "CVHT");
+        assign(advisorId, K49CNTT1);
+        String token = tokenFor(advisorId, null, "CVHT");
+        Event published = event(ownerId, "QE-214 sự kiện của lớp được cố vấn", EventStatus.PUBLISHED, at(1, 9), K49CNTT1);
+
+        assertThat(titles(items(week(token)))).containsExactly("QE-214 sự kiện của lớp được cố vấn");
+
+        assertForbidden(get("/api/v1/events").header("Authorization", "Bearer " + token));
+        assertForbidden(get("/api/v1/events/{id}", published.getId()).header("Authorization", "Bearer " + token));
+    }
+
+    @Test
+    @DisplayName("QE-214: Ban cán sự lớp không kiêm sinh viên nhận 403 ở danh sách và chi tiết sự kiện")
+    void classRepresentativeWithoutStudentRoleCannotListOrReadEvents() throws Exception {
+        String token = tokenFor(newUser("qe214_bcs_", K49CNTT1, "CLASS_REPRESENTATIVE"), K49CNTT1, "CLASS_REPRESENTATIVE");
+        Event published = event(ownerId, "QE-214 sự kiện để kiểm tra BCS thuần", EventStatus.PUBLISHED, at(1, 9), K49CNTT1);
+
+        assertForbidden(get("/api/v1/events").header("Authorization", "Bearer " + token));
+        assertForbidden(get("/api/v1/events/{id}", published.getId()).header("Authorization", "Bearer " + token));
+    }
+
+    @Test
+    @DisplayName("QE-214: CVHT kiêm sinh viên vẫn xem được danh sách và chi tiết sự kiện theo góc nhìn sinh viên")
+    void advisorWhoIsAlsoStudentKeepsStudentAccessToListAndDetail() throws Exception {
+        // Danh sách sinh viên phân trang 20 dòng và không có thứ tự nghiệp vụ: lọc theo một tiền tố duy nhất.
+        String marker = "QE214S" + System.nanoTime();
+        UUID advisorStudentId = newUser("qe214_cvhtsv_", K49CNTT1, "CVHT", "STUDENT");
+        String token = tokenFor(advisorStudentId, K49CNTT1, "CVHT", "STUDENT");
+        Event published = event(ownerId, marker + " sự kiện cho CVHT kiêm sinh viên", EventStatus.PUBLISHED, at(1, 9), K49CNTT1);
+
+        String body = mockMvc.perform(get("/api/v1/events").param("q", marker)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(JsonPath.<List<String>>read(body, "$.content[*].id")).containsExactly(published.getId().toString());
+        mockMvc.perform(get("/api/v1/events/{id}", published.getId()).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PUBLISHED"));
+    }
+
     // E. Người có nhiều vai trò
 
     @Test
