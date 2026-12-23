@@ -30,14 +30,15 @@
 | `401` | `INVALID_CREDENTIALS` | Sprint 1+ | `false` | Sai `loginId` hoặc mật khẩu (bao gồm sai pass trên tài khoản `LOCKED` từ `QE-30` Sprint 2) |
 | `401` | `SESSION_REVOKED` | Sprint 1+ | `false` | Phiên đã bị thu hồi tức thì (`logout`, `LOCK`, đổi role, đổi/reset mật khẩu) |
 | `401` | `SESSION_EXPIRED` | Sprint 2+ | `false` | Phiên/Access Token đã hết hạn TTL (tách rõ khỏi `SESSION_REVOKED` để FE thông báo chính xác) |
-| `403` | `FORBIDDEN` | Sprint 1+ | `false` | Không có quyền theo vai trò/phạm vi hoặc tài khoản bị khóa quản trị `LOCKED` (sau khi khớp mật khẩu) |
+| `403` | `FORBIDDEN` | Sprint 1+ | `false` | Không có quyền theo vai trò/phạm vi hoặc tài khoản bị khóa quản trị `LOCKED` (sau khi khớp mật khẩu). Với `EVENT_OWNER`: gọi thao tác trên sự kiện của chủ sự kiện khác (`A-QE216-01`) |
 | `403` | `NOT_IN_AUDIENCE` | Sprint 1+ | `false` | Sinh viên đăng ký sự kiện ngoài phạm vi lớp cho phép (**thay thế `400 Bad Request`** trong `SRS UC010 4a.1`) |
 | `403` | `NOT_REGISTERED` | Sprint 1+ | `false` | Sinh viên điểm danh khi chưa có trạng thái `REGISTERED` (kể cả `WAITING_LIST` / `CANCELLED`) |
 | `403` | `STUDENT_PENALIZED` | Sprint 3 | `false` | Sinh viên đang trong thời gian bị khóa đăng ký 7 ngày do `NO_SHOW` (`QE-14`) |
 | `403` | `OAUTH_DOMAIN_NOT_ALLOWED` | Sprint 3 | `false` | Email Google không nằm trong allowlist biến môi trường `APP_GOOGLE_ALLOWED_DOMAINS` (`QE-74`) |
 | `403` | `OAUTH_ACCOUNT_NOT_PROVISIONED` | Sprint 3 | `false` | Email hợp lệ nhưng chưa được `SYSTEM_ADMIN` cấp phát trước trong `app_user` (`QE-74`) |
 | `403` | `OAUTH_IDENTITY_MISMATCH` | Sprint 3 | `false` | Xung đột `google_sub` với tài khoản `app_user` đã liên kết trước đó (`QE-74`) |
-| `404` | `NOT_FOUND` | Sprint 1+ | `false` | Tài nguyên không tồn tại hoặc không có quyền xem (`DRAFT`/`CANCELLED`, ngoài lớp/chủ sở hữu) |
+| `403` | `PASSWORD_CHANGE_REQUIRED` | Sprint 3 | `false` | Tài khoản đang bật `must_change_password = true`; chặn API nghiệp vụ cho tới khi đổi mật khẩu (`BUG-BE-02` / `QE-73`) |
+| `404` | `NOT_FOUND` | Sprint 1+ | `false` | Tài nguyên không tồn tại hoặc không có quyền xem (`DRAFT`/`CANCELLED`, ngoài lớp/chủ sở hữu), kể cả đọc dữ liệu sự kiện của chủ sự kiện khác (không lộ sự tồn tại, `A-QE216-01`) |
 | `409` | `EVENT_NOT_PUBLISHED` | Sprint 1+ | `false` | Sự kiện chưa ở trạng thái `PUBLISHED` |
 | `409` | `REGISTRATION_CLOSED` | Sprint 1+ | `false` | Đã quá `registrationDeadline` hoặc Owner đóng đăng ký sớm |
 | `409` | `CAPACITY_FULL` | Sprint 1 | `false` | Sự kiện đã hết suất ở Sprint 1 (từ Sprint 2 chuyển sang `WAITING_LIST` theo `event_pools`) |
@@ -60,6 +61,7 @@
 | `422` | `GPS_OUT_OF_RANGE` | Sprint 2 | `true` | Khoảng cách Haversine `> allowed_radius_meters` (**thay thế `OUT_OF_GPS_RADIUS`** trong tài liệu kiểm thử & **`400 Bad Request`** trong `SRS UC016 7a`) |
 | `422` | `INVALID_EVIDENCE_FILE` | Sprint 2 | `false` | Ảnh minh chứng sai magic bytes JPEG/PNG hoặc dung lượng `>= 5 MB` (**thay thế `INVALID_EVIDENCE`** trong tài liệu kiểm thử; không trừ lượt tự động) |
 | `422` | `OFFLINE_SYNC_WINDOW_EXPIRED` | Sprint 3 | `true` | Bản ghi offline đồng bộ sau `attendanceCloseAt + 24h` (`OFFLINE_SYNC_MAX_WINDOW`) |
+| `429` | `RATE_LIMIT_EXCEEDED` | Sprint 3 | `false` | Vượt giới hạn tần suất gọi API xác thực theo IP (`POST /auth/{login,google,refresh}`, `SEC3-04` / `QE-217`), kèm header `Retry-After` |
 | `500` | `INTERNAL_ERROR` | Sprint 1+ | `false` | Lỗi máy chủ không xác định (không lộ stack trace) |
 
 > **Mã lỗi chuyên biệt cho luồng Import CSV/Excel (`QE-62`, `QE-104`, `UC025–026`):** Danh mục lỗi cấp tệp (`FILE_*`: HTTP `400`/`413`/`415`/`422`) và lỗi cấp dòng (`ROW_*` trong `ImportReport` HTTP `200`) được quy chuẩn riêng tại `QNU-Events-BE/docs/import-contract/student-import-contract.md` §6.3.

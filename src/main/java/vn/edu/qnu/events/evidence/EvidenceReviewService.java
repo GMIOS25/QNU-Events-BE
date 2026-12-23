@@ -102,12 +102,9 @@ public class EvidenceReviewService {
         EvidenceReviewItem initial = reviewRepository.findItemById(evidenceId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "Không tìm thấy hồ sơ minh chứng."));
 
-        if (!reviewRepository.hasActiveBcsAssignment(bcs.userId(), initial.classId())) {
-            recordDeniedAudit(bcs.userId(), auditAction, initial);
-            throw new ApiException(
-                    ErrorCode.FORBIDDEN,
-                    "Bạn không có quyền duyệt minh chứng của sinh viên ngoài lớp được phân công."
-            );
+        ReviewDenial denial = findReviewDenial(bcs.userId(), initial);
+        if (denial != null) {
+            throw deniedDecision(bcs.userId(), auditAction, initial, denial);
         }
 
         DecisionOutcome outcome = executeDecisionTransaction(
@@ -117,12 +114,8 @@ public class EvidenceReviewService {
                 rejectionReason
         );
 
-        if (outcome.scopeDeniedUnderLock()) {
-            recordDeniedAudit(bcs.userId(), auditAction, initial);
-            throw new ApiException(
-                    ErrorCode.FORBIDDEN,
-                    "Bạn không có quyền duyệt minh chứng của sinh viên ngoài lớp được phân công."
-            );
+        if (outcome.denial() != null) {
+            throw deniedDecision(bcs.userId(), auditAction, outcome.before(), outcome.denial());
         }
 
         recordDecisionAudit(bcs.userId(), auditAction, outcome.before(), outcome.after(), approveNote);
@@ -142,8 +135,9 @@ public class EvidenceReviewService {
                 EvidenceReviewItem current = reviewRepository.findItemById(initial.id())
                         .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "Không tìm thấy hồ sơ minh chứng."));
 
-                if (!reviewRepository.hasActiveBcsAssignment(bcsUserId, current.classId())) {
-                    return DecisionOutcome.denied();
+                ReviewDenial denial = findReviewDenial(bcsUserId, current);
+                if (denial != null) {
+                    return DecisionOutcome.denied(current, denial);
                 }
 
                 if (!STATUS_PENDING.equals(current.status()) || current.reviewedAt() != null) {
@@ -248,12 +242,29 @@ public class EvidenceReviewService {
         }
     }
 
-    private void recordDeniedAudit(UUID bcsUserId, String action, EvidenceReviewItem target) {
+    private ReviewDenial findReviewDenial(UUID bcsUserId, EvidenceReviewItem target) {
+        if (bcsUserId.equals(target.studentId())) {
+            return ReviewDenial.SELF_REVIEW_NOT_ALLOWED;
+        }
+        return reviewRepository.hasActiveBcsAssignment(bcsUserId, target.classId())
+                ? null
+                : ReviewDenial.OUTSIDE_CLASS_SCOPE;
+    }
+
+    private ApiException deniedDecision(
+            UUID bcsUserId, String action, EvidenceReviewItem target, ReviewDenial denial
+    ) {
+        recordDeniedAudit(bcsUserId, action, target, denial);
+        return new ApiException(ErrorCode.FORBIDDEN, denial.message);
+    }
+
+    private void recordDeniedAudit(UUID bcsUserId, String action, EvidenceReviewItem target, ReviewDenial denial) {
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("eventId", target.eventId().toString());
         details.put("attendanceId", target.attendanceId().toString());
         details.put("studentId", target.studentId().toString());
         details.put("studentClassId", target.classId() != null ? target.classId().toString() : null);
+        details.put("denialReason", denial.name());
 
         try {
             auditService.record(
@@ -375,17 +386,28 @@ public class EvidenceReviewService {
         return false;
     }
 
+    private enum ReviewDenial {
+        SELF_REVIEW_NOT_ALLOWED("Bạn không thể duyệt hoặc từ chối minh chứng điểm danh của chính mình."),
+        OUTSIDE_CLASS_SCOPE("Bạn không có quyền duyệt minh chứng của sinh viên ngoài lớp được phân công.");
+
+        private final String message;
+
+        ReviewDenial(String message) {
+            this.message = message;
+        }
+    }
+
     private record DecisionOutcome(
-            boolean scopeDeniedUnderLock,
+            ReviewDenial denial,
             EvidenceReviewItem before,
             EvidenceReviewItem after
     ) {
-        static DecisionOutcome denied() {
-            return new DecisionOutcome(true, null, null);
+        static DecisionOutcome denied(EvidenceReviewItem current, ReviewDenial denial) {
+            return new DecisionOutcome(denial, current, null);
         }
 
         static DecisionOutcome decided(EvidenceReviewItem before, EvidenceReviewItem after) {
-            return new DecisionOutcome(false, before, after);
+            return new DecisionOutcome(null, before, after);
         }
     }
 }

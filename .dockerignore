@@ -1,0 +1,14 @@
+.git
+.github
+.mvn/wrapper/*.jar
+target
+data
+deploy
+docs/*
+!docs/import-contract/
+docs/import-contract/*
+!docs/import-contract/samples/
+*.log
+.env
+.env.*
+!.env.example

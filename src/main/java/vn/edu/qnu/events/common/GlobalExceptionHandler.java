@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.core.PropertyReferenceException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -63,7 +64,13 @@ public class GlobalExceptionHandler {
                 traceId,
                 Instant.now(clock)
         );
-        return ResponseEntity.status(ex.getErrorCode().getHttpStatus()).body(error);
+        ResponseEntity.BodyBuilder responseBuilder = ResponseEntity.status(ex.getErrorCode().getHttpStatus());
+        if (ex.getErrorCode() == ErrorCode.RATE_LIMIT_EXCEEDED
+                && ex.getDetails() != null
+                && ex.getDetails().get("retryAfterSeconds") instanceof Number retryAfter) {
+            responseBuilder.header(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1L, retryAfter.longValue())));
+        }
+        return responseBuilder.body(error);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -193,8 +200,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiError> handleDataIntegrityViolation(DataIntegrityViolationException ex, HttpServletRequest request) {
         String traceId = resolveTraceId(request);
-        Throwable mostSpecific = ex.getMostSpecificCause();
-        log.warn("Data integrity violation (traceId: {}): {}", traceId, mostSpecific != null ? mostSpecific.getMessage() : ex.getMessage());
+        log.warn("Data integrity violation (traceId: {}): {}", traceId, describeDataIntegrityViolation(ex));
         ApiError error = new ApiError(
                 ErrorCode.VERSION_CONFLICT.name(),
                 "Xung đột dữ liệu hoặc vi phạm ràng buộc toàn vẹn.",
@@ -203,6 +209,37 @@ public class GlobalExceptionHandler {
                 Instant.now(clock)
         );
         return ResponseEntity.status(ErrorCode.VERSION_CONFLICT.getHttpStatus()).body(error);
+    }
+
+    /**
+     * Trích xuất tên constraint và SQLState ở mức tối thiểu để ghi log chẩn đoán, tuyệt đối không
+     * ghi {@code SQLException.getMessage()} gốc vì PostgreSQL thường nhúng PII (email, MSSV) trong Detail.
+     */
+    static String describeDataIntegrityViolation(Throwable ex) {
+        String constraintName = null;
+        String sqlState = null;
+        Throwable current = ex;
+        Throwable mostSpecific = ex;
+        int depth = 0;
+        while (current != null && depth++ < 16) {
+            mostSpecific = current;
+            if (current instanceof org.hibernate.exception.ConstraintViolationException cve) {
+                if (constraintName == null && cve.getConstraintName() != null) {
+                    constraintName = cve.getConstraintName();
+                }
+                if (sqlState == null && cve.getSQLState() != null) {
+                    sqlState = cve.getSQLState();
+                }
+            }
+            if (current instanceof java.sql.SQLException sqlEx && sqlState == null && sqlEx.getSQLState() != null) {
+                sqlState = sqlEx.getSQLState();
+            }
+            current = current.getCause() == current ? null : current.getCause();
+        }
+        String causeType = mostSpecific != null ? mostSpecific.getClass().getSimpleName() : "Unknown";
+        return "sqlState=" + (sqlState != null ? sqlState : "unknown")
+                + ", constraint=" + (constraintName != null ? constraintName : "unknown")
+                + ", cause=" + causeType;
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)

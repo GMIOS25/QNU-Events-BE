@@ -195,32 +195,7 @@ public class AuthService {
                 appUserRepository.save(user);
             }
 
-            evictOldestSessionsIfNeeded(user.getId(), now);
-
-            UUID sessionId = UUID.randomUUID();
-            Instant accessExpiresAt = now.plusSeconds(accessTokenValiditySeconds);
-            boolean rememberMe = request.isRememberMe();
-            Instant sessionExpiresAt = rememberMe ? now.plusSeconds(refreshTokenValiditySeconds) : accessExpiresAt;
-
-            AuthSession session = new AuthSession(sessionId, user.getId(), now, sessionExpiresAt);
-            session.setRememberMe(rememberMe);
-            String rawRefreshToken = null;
-            if (rememberMe) {
-                rawRefreshToken = generateRefreshToken(sessionId);
-                session.setRefreshTokenHash(sha256Hex(rawRefreshToken));
-            }
-            authSessionRepository.save(session);
-
-            String token = jwtService.createToken(
-                    user.getId(),
-                    session.getId(),
-                    user.getRoles().stream().toList(),
-                    user.getClassId(),
-                    accessExpiresAt,
-                    user.getAuthVersion()
-            );
-
-            return TxLoginResult.success(new LoginOutcome(new LoginResponse(token, accessExpiresAt, UserInfo.from(user)), rawRefreshToken));
+            return TxLoginResult.success(issueSessionForAuthenticatedUser(user, request.isRememberMe(), now));
         });
 
         if (txResult == null) {
@@ -391,6 +366,34 @@ public class AuthService {
         AppUser user = appUserRepository.findById(currentUser.userId())
                 .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHENTICATED));
         return UserInfo.from(user);
+    }
+
+    LoginOutcome issueSessionForAuthenticatedUser(AppUser user, boolean rememberMe, Instant now) {
+        evictOldestSessionsIfNeeded(user.getId(), now);
+
+        UUID sessionId = UUID.randomUUID();
+        Instant accessExpiresAt = now.plusSeconds(accessTokenValiditySeconds);
+        Instant sessionExpiresAt = rememberMe ? now.plusSeconds(refreshTokenValiditySeconds) : accessExpiresAt;
+
+        AuthSession session = new AuthSession(sessionId, user.getId(), now, sessionExpiresAt);
+        session.setRememberMe(rememberMe);
+        String rawRefreshToken = null;
+        if (rememberMe) {
+            rawRefreshToken = generateRefreshToken(sessionId);
+            session.setRefreshTokenHash(sha256Hex(rawRefreshToken));
+        }
+        authSessionRepository.save(session);
+
+        String token = jwtService.createToken(
+                user.getId(),
+                session.getId(),
+                user.getRoles().stream().toList(),
+                user.getClassId(),
+                accessExpiresAt,
+                user.getAuthVersion()
+        );
+
+        return new LoginOutcome(new LoginResponse(token, accessExpiresAt, UserInfo.from(user)), rawRefreshToken);
     }
 
     private void evictOldestSessionsIfNeeded(UUID userId, Instant now) {

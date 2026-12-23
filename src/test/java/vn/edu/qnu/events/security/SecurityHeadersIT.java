@@ -22,8 +22,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * QE-164 (QE-49, NFR-SEC): header bảo mật chuẩn có mặt trên response API JSON, kể cả 401/403/404,
  * và body lỗi không lộ stack trace hay tên lớp nội bộ.
  *
- * <p>Kiểm mức mặc định hiện có của Spring Security. Header bổ sung (Referrer-Policy, Permissions-Policy)
- * là đề xuất cho A0 trong docs/security/sprint2-dto-pii-review.md, chưa kiểm ở đây.
+ * <p>Kiểm tra bộ header đầy đủ theo {@code docs/security/sprint2-dto-pii-review.md} §4.4 gồm
+ * {@code X-Content-Type-Options}, {@code X-Frame-Options}, {@code Cache-Control}, {@code Pragma},
+ * {@code Referrer-Policy}, {@code Permissions-Policy}, {@code Content-Security-Policy} và HSTS trên HTTPS.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -52,6 +53,9 @@ class SecurityHeadersIT {
         assertThat(response.getHeader("X-Frame-Options")).isEqualTo("DENY");
         assertThat(response.getHeader("Cache-Control")).contains("no-store");
         assertThat(response.getHeader("Pragma")).isEqualTo("no-cache");
+        assertThat(response.getHeader("Referrer-Policy")).isEqualTo("no-referrer");
+        assertThat(response.getHeader("Permissions-Policy")).isEqualTo("camera=(), microphone=(), geolocation=()");
+        assertThat(response.getHeader("Content-Security-Policy")).isEqualTo("default-src 'none'; frame-ancestors 'none'");
     }
 
     private void assertNoInternalDetails(MockHttpServletResponse response) throws Exception {

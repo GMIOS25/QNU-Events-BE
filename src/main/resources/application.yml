@@ -28,6 +28,7 @@ spring:
 
 server:
   port: ${PORT:8080}
+  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:native}
   shutdown: graceful
   error:
     include-message: never
@@ -58,11 +59,33 @@ app:
     jwt-access-token-validity-seconds: ${JWT_ACCESS_TOKEN_VALIDITY_SECONDS:28800}
     jwt-refresh-token-validity-seconds: ${JWT_REFRESH_TOKEN_VALIDITY_SECONDS:604800}
     cookie-secure: ${AUTH_COOKIE_SECURE:true}
+    auth-rate-limit:
+      enabled: ${APP_SECURITY_AUTH_RATE_LIMIT_ENABLED:true}
+      max-requests: ${APP_SECURITY_AUTH_RATE_LIMIT_MAX_REQUESTS:60}
+      window-seconds: ${APP_SECURITY_AUTH_RATE_LIMIT_WINDOW_SECONDS:60}
+    google-client-id: ${GOOGLE_CLIENT_ID:}
+    google-jwk-set-uri: ${GOOGLE_JWK_SET_URI:https://www.googleapis.com/oauth2/v3/certs}
     google-allowed-domains: ${APP_GOOGLE_ALLOWED_DOMAINS:st.qnu.edu.vn,qnu.edu.vn}
+  auth:
+    client-base-url: ${APP_AUTH_CLIENT_BASE_URL:http://localhost:5173}
+    activation-token-validity-seconds: ${APP_AUTH_ACTIVATION_TOKEN_VALIDITY_SECONDS:259200}
+    password-reset-token-validity-seconds: ${APP_AUTH_PASSWORD_RESET_TOKEN_VALIDITY_SECONDS:1800}
+  mail:
+    outbox-dir: ${APP_MAIL_OUTBOX_DIR:${java.io.tmpdir}/qnu-events/mail-outbox}
   storage:
     evidence-dir: ${APP_STORAGE_EVIDENCE_DIR:./data/evidence}
+  retention:
+    enabled: ${APP_RETENTION_ENABLED:false}
+    cron: ${APP_RETENTION_CRON:0 30 2 * * *}
+    archive-dir: ${APP_RETENTION_ARCHIVE_DIR:./data/evidence-archive}
+    batch-size: ${APP_RETENTION_BATCH_SIZE:500}
+    orphan-grace-hours: ${APP_RETENTION_ORPHAN_GRACE_HOURS:24}
   attendance:
     offline-sync-max-window-hours: ${OFFLINE_SYNC_MAX_WINDOW_HOURS:24}
+  noshow:
+    enabled: ${APP_NOSHOW_ENABLED:true}
+    cron: ${APP_NOSHOW_CRON:0 */15 * * * *}
+    batch-size: ${APP_NOSHOW_BATCH_SIZE:50}
   qr:
     signing-secret: ${QR_SIGNING_SECRET:}
     epoch-seconds: ${QR_EPOCH_SECONDS:10}

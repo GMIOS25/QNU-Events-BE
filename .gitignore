@@ -27,6 +27,7 @@ replay_pid*
 .env
 .env.*
 !.env.example
+!deploy/staging/.env.staging.example
 *.pem
 *.key
 *.p12

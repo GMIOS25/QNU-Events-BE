@@ -5,6 +5,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -37,10 +39,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -334,6 +338,51 @@ class EvidenceReviewServiceTest {
         );
     }
 
+    @ParameterizedTest(name = "blocks self-approval for proxy evidence = {0}")
+    @ValueSource(booleans = {false, true})
+    void deniesApprovalOfOwnEvidenceBeforeStartingTransaction(boolean proxy) {
+        when(reviewRepository.findItemById(evidenceId)).thenReturn(Optional.of(pendingItem(bcsUserId, proxy)));
+
+        assertThatThrownBy(() -> service.approve(evidenceId, null))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN));
+
+        verify(transactionTemplate, never()).execute(any());
+        verifySelfReviewDenied("EVIDENCE_APPROVE");
+    }
+
+    @Test
+    void deniesRejectionOfOwnEvidenceBeforeStartingTransaction() {
+        when(reviewRepository.findItemById(evidenceId)).thenReturn(Optional.of(pendingItem(bcsUserId, false)));
+
+        assertThatThrownBy(() -> service.reject(evidenceId, new RejectEvidenceRequest("Ảnh không rõ")))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN));
+
+        verify(transactionTemplate, never()).execute(any());
+        verifySelfReviewDenied("EVIDENCE_REJECT");
+    }
+
+    @Test
+    void rechecksEvidenceOwnerUnderLockAndAuditsAfterTheTransaction() {
+        when(reviewRepository.findItemById(evidenceId))
+                .thenReturn(Optional.of(pendingItem(false)), Optional.of(pendingItem(bcsUserId, false)));
+        when(reviewRepository.hasActiveBcsAssignment(bcsUserId, class1Id)).thenReturn(true);
+        doAnswer(invocation -> {
+            TransactionCallback<?> callback = invocation.getArgument(0);
+            Object result = callback.doInTransaction(mock(TransactionStatus.class));
+            verifyNoInteractions(auditService);
+            return result;
+        }).when(transactionTemplate).execute(any());
+
+        assertThatThrownBy(() -> service.approve(evidenceId, null))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN));
+
+        verify(reviewRepository).acquireStudentEventLock(eventId, studentId);
+        verifySelfReviewDenied("EVIDENCE_APPROVE");
+    }
+
     @Test
     @DisplayName("approve/reject trả 409 VERSION_CONFLICT khi hồ sơ đã được duyệt/từ chối trước đó")
     void decideReturns409VersionConflictWhenAlreadyDecided() {
@@ -422,8 +471,33 @@ class EvidenceReviewServiceTest {
         assertThat(result.status()).isEqualTo("ACCEPTED");
     }
 
+    private void verifySelfReviewDenied(String action) {
+        verify(reviewRepository, never()).transitionPendingAttendance(any(), any());
+        verify(reviewRepository, never()).markEvidenceReviewed(any(), any(), any(), any());
+
+        ArgumentCaptor<Map<String, Object>> details = ArgumentCaptor.forClass(Map.class);
+        verify(auditService).record(
+                eq(bcsUserId),
+                eq("CLASS_REPRESENTATIVE"),
+                eq(action),
+                eq("ATTENDANCE_EVIDENCE"),
+                eq(evidenceId.toString()),
+                eq("DENIED"),
+                eq("FORBIDDEN"),
+                details.capture()
+        );
+        assertThat(details.getValue())
+                .containsEntry("studentId", bcsUserId.toString())
+                .containsEntry("denialReason", "SELF_REVIEW_NOT_ALLOWED")
+                .doesNotContainKey("storageKey");
+    }
+
     private EvidenceReviewItem pendingItem(boolean proxy) {
-        return decidedItem("PENDING", null, null, null, null, proxy);
+        return pendingItem(studentId, proxy);
+    }
+
+    private EvidenceReviewItem pendingItem(UUID evidenceStudentId, boolean proxy) {
+        return evidenceItem("PENDING", null, null, null, null, proxy, evidenceStudentId);
     }
 
     private EvidenceReviewItem decidedItem(
@@ -434,13 +508,25 @@ class EvidenceReviewServiceTest {
             String rejectionReason,
             boolean proxy
     ) {
-        UUID submitterId = proxy ? UUID.randomUUID() : studentId;
+        return evidenceItem(status, reviewedById, reviewedByFullName, reviewedAt, rejectionReason, proxy, studentId);
+    }
+
+    private EvidenceReviewItem evidenceItem(
+            String status,
+            UUID reviewedById,
+            String reviewedByFullName,
+            Instant reviewedAt,
+            String rejectionReason,
+            boolean proxy,
+            UUID evidenceStudentId
+    ) {
+        UUID submitterId = proxy ? UUID.randomUUID() : evidenceStudentId;
         return new EvidenceReviewItem(
                 evidenceId,
                 attendanceId,
                 eventId,
                 "Hội thảo Khoa học 2026",
-                studentId,
+                evidenceStudentId,
                 "4901040001",
                 "Trần Sinh Viên 1",
                 class1Id,

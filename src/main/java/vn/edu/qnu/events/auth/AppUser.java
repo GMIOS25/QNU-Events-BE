@@ -35,6 +35,12 @@ public class AppUser {
     @Column(name = "student_code", unique = true, length = 30)
     private String studentCode;
 
+    @Column(name = "email", length = 255)
+    private String email;
+
+    @Column(name = "google_sub", unique = true, length = 128)
+    private String googleSub;
+
     @Column(name = "class_id")
     private UUID classId;
 
@@ -95,6 +101,10 @@ public class AppUser {
     public void setFullName(String fullName) { this.fullName = fullName; }
     public String getStudentCode() { return studentCode; }
     public void setStudentCode(String studentCode) { this.studentCode = studentCode; }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
+    public String getGoogleSub() { return googleSub; }
+    public void setGoogleSub(String googleSub) { this.googleSub = googleSub; }
     public UUID getClassId() { return classId; }
     public void setClassId(UUID classId) { this.classId = classId; }
     public UserStatus getStatus() { return status; }

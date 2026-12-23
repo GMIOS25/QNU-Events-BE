@@ -1,0 +1,280 @@
+[INFO] --- surefire:3.5.6:test (default-test) @ qnu-events ---
+[INFO] Running vn.edu.qnu.events.admin.AdminCredentialServiceTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.270 s -- in vn.edu.qnu.events.admin.AdminCredentialServiceTest
+[INFO] Running vn.edu.qnu.events.appeal.AppealDeadlinesTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.120 s -- in vn.edu.qnu.events.appeal.AppealDeadlinesTest
+[INFO] Running vn.edu.qnu.events.attendance.AttendanceControllerTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.624 s -- in vn.edu.qnu.events.attendance.AttendanceControllerTest
+[INFO] Running vn.edu.qnu.events.attendance.AttendanceServiceTest
+[INFO] Tests run: 17, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.453 s -- in vn.edu.qnu.events.attendance.AttendanceServiceTest
+[INFO] Running vn.edu.qnu.events.attendance.EvidenceAttendanceServiceTest
+[INFO] Tests run: 18, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.007 s -- in vn.edu.qnu.events.attendance.EvidenceAttendanceServiceTest
+[INFO] Running vn.edu.qnu.events.attendance.GpsVerificationServiceTest
+[INFO] Tests run: 35, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.382 s -- in vn.edu.qnu.events.attendance.GpsVerificationServiceTest
+[INFO] Running vn.edu.qnu.events.attendance.OfflineEvidenceSyncServiceTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.001 s -- in vn.edu.qnu.events.attendance.OfflineEvidenceSyncServiceTest
+[INFO] Running vn.edu.qnu.events.attendance.OfflineGpsSyncServiceTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.293 s -- in vn.edu.qnu.events.attendance.OfflineGpsSyncServiceTest
+[INFO] Running vn.edu.qnu.events.attendance.OfflinePayloadContractTest
+[INFO] Tests run: 23, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.465 s -- in vn.edu.qnu.events.attendance.OfflinePayloadContractTest
+[INFO] Running vn.edu.qnu.events.attendance.OfflineQrEpochBoundaryTest
+[INFO] Tests run: 22, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.325 s -- in vn.edu.qnu.events.attendance.OfflineQrEpochBoundaryTest
+[INFO] Running vn.edu.qnu.events.attendance.OfflineQrSyncServiceTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.476 s -- in vn.edu.qnu.events.attendance.OfflineQrSyncServiceTest
+[INFO] Running vn.edu.qnu.events.attendance.OfflineSyncBatchValidationTest
+[INFO] Tests run: 27, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.947 s -- in vn.edu.qnu.events.attendance.OfflineSyncBatchValidationTest
+[INFO] Running vn.edu.qnu.events.attendance.OfflineSyncServiceTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.507 s -- in vn.edu.qnu.events.attendance.OfflineSyncServiceTest
+[INFO] Running vn.edu.qnu.events.attendance.ProxyAttendanceServiceTest
+[INFO] Tests run: 17, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.955 s -- in vn.edu.qnu.events.attendance.ProxyAttendanceServiceTest
+[INFO] Running vn.edu.qnu.events.attendance.QrTokenServiceTest
+[INFO] Tests run: 21, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.098 s -- in vn.edu.qnu.events.attendance.QrTokenServiceTest
+[INFO] Running vn.edu.qnu.events.audit.AuditLogQueryServiceTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.995 s -- in vn.edu.qnu.events.audit.AuditLogQueryServiceTest
+[INFO] Running vn.edu.qnu.events.auth.AuthServiceTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.549 s -- in vn.edu.qnu.events.auth.AuthServiceTest
+[INFO] Running vn.edu.qnu.events.auth.ForgotPasswordRateLimiterTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.096 s -- in vn.edu.qnu.events.auth.ForgotPasswordRateLimiterTest
+[INFO] Running vn.edu.qnu.events.auth.GoogleAuthServiceTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.150 s -- in vn.edu.qnu.events.auth.GoogleAuthServiceTest
+[INFO] Running vn.edu.qnu.events.auth.GoogleDomainPolicyTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.006 s -- in vn.edu.qnu.events.auth.GoogleDomainPolicyTest
+[INFO] Running vn.edu.qnu.events.auth.NimbusGoogleIdTokenVerifierTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.115 s -- in vn.edu.qnu.events.auth.NimbusGoogleIdTokenVerifierTest
+[INFO] Running vn.edu.qnu.events.auth.PasswordServiceTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.256 s -- in vn.edu.qnu.events.auth.PasswordServiceTest
+[INFO] Running vn.edu.qnu.events.auth.SessionJwtValidatorTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.030 s -- in vn.edu.qnu.events.auth.SessionJwtValidatorTest
+[INFO] Running vn.edu.qnu.events.common.ErrorCodeTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.006 s -- in vn.edu.qnu.events.common.ErrorCodeTest
+[INFO] Running vn.edu.qnu.events.common.GlobalExceptionHandlerTest
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.012 s -- in vn.edu.qnu.events.common.GlobalExceptionHandlerTest
+[INFO] Running vn.edu.qnu.events.config.OpenApiConfigurationTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.013 s -- in vn.edu.qnu.events.config.OpenApiConfigurationTest
+[INFO] Running vn.edu.qnu.events.config.SecurityConfigurationTest
+[INFO] Tests run: 110, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 18.11 s -- in vn.edu.qnu.events.config.SecurityConfigurationTest
+[INFO] Running vn.edu.qnu.events.event.EventLifecycleServiceTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.190 s -- in vn.edu.qnu.events.event.EventLifecycleServiceTest
+[INFO] Running vn.edu.qnu.events.event.EventPoolValidatorTest
+[INFO] Tests run: 19, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.302 s -- in vn.edu.qnu.events.event.EventPoolValidatorTest
+[INFO] Running vn.edu.qnu.events.event.EventServiceAndValidatorTest
+[INFO] Tests run: 25, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.694 s -- in vn.edu.qnu.events.event.EventServiceAndValidatorTest
+[INFO] Running vn.edu.qnu.events.event.EventStateTransitionTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.034 s -- in vn.edu.qnu.events.event.EventStateTransitionTest
+[INFO] Running vn.edu.qnu.events.event.PublishedEditPolicyTest
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.116 s -- in vn.edu.qnu.events.event.PublishedEditPolicyTest
+[INFO] Running vn.edu.qnu.events.evidence.EvidenceFileValidatorTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.155 s -- in vn.edu.qnu.events.evidence.EvidenceFileValidatorTest
+[INFO] Running vn.edu.qnu.events.evidence.EvidenceReviewControllerTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 12.19 s -- in vn.edu.qnu.events.evidence.EvidenceReviewControllerTest
+[INFO] Running vn.edu.qnu.events.evidence.EvidenceReviewServiceTest
+[INFO] Tests run: 16, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.505 s -- in vn.edu.qnu.events.evidence.EvidenceReviewServiceTest
+[INFO] Running vn.edu.qnu.events.evidence.LocalPrivateFsEvidenceStorageTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.177 s -- in vn.edu.qnu.events.evidence.LocalPrivateFsEvidenceStorageTest
+[INFO] Running vn.edu.qnu.events.importer.AcademicCatalogImportControllerTest
+[INFO] Tests run: 16, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.914 s -- in vn.edu.qnu.events.importer.AcademicCatalogImportControllerTest
+[INFO] Running vn.edu.qnu.events.importer.AcademicCatalogImportServiceTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.107 s -- in vn.edu.qnu.events.importer.AcademicCatalogImportServiceTest
+[INFO] Running vn.edu.qnu.events.importer.ClassImportValidatorTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.057 s -- in vn.edu.qnu.events.importer.ClassImportValidatorTest
+[INFO] Running vn.edu.qnu.events.importer.DepartmentImportValidatorTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.041 s -- in vn.edu.qnu.events.importer.DepartmentImportValidatorTest
+[INFO] Running vn.edu.qnu.events.importer.DeterministicUuidV5Test
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.014 s -- in vn.edu.qnu.events.importer.DeterministicUuidV5Test
+[INFO] Running vn.edu.qnu.events.importer.export.AdminAttendanceExportControllerTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.557 s -- in vn.edu.qnu.events.importer.export.AdminAttendanceExportControllerTest
+[INFO] Running vn.edu.qnu.events.importer.export.EventAttendanceExportControllerTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.717 s -- in vn.edu.qnu.events.importer.export.EventAttendanceExportControllerTest
+[INFO] Running vn.edu.qnu.events.importer.export.EventAttendanceExportFilterTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.020 s -- in vn.edu.qnu.events.importer.export.EventAttendanceExportFilterTest
+[INFO] Running vn.edu.qnu.events.importer.export.EventAttendanceExportServiceTest
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.884 s -- in vn.edu.qnu.events.importer.export.EventAttendanceExportServiceTest
+[INFO] Running vn.edu.qnu.events.importer.export.EventAttendanceExportWriterTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.685 s -- in vn.edu.qnu.events.importer.export.EventAttendanceExportWriterTest
+[INFO] Running vn.edu.qnu.events.importer.export.FormulaInjectionSanitizerTest
+[INFO] Tests run: 38, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.096 s -- in vn.edu.qnu.events.importer.export.FormulaInjectionSanitizerTest
+[INFO] Running vn.edu.qnu.events.importer.IntakeProgramImportValidatorTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.047 s -- in vn.edu.qnu.events.importer.IntakeProgramImportValidatorTest
+[INFO] Running vn.edu.qnu.events.importer.QnuEmailGeneratorTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.015 s -- in vn.edu.qnu.events.importer.QnuEmailGeneratorTest
+[INFO] Running vn.edu.qnu.events.importer.SpecializationImportValidatorTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.152 s -- in vn.edu.qnu.events.importer.SpecializationImportValidatorTest
+[INFO] Running vn.edu.qnu.events.importer.StudentFileParserTest
+[INFO] Tests run: 18, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.084 s -- in vn.edu.qnu.events.importer.StudentFileParserTest
+[INFO] Running vn.edu.qnu.events.importer.StudentImportControllerTest
+[INFO] Tests run: 25, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.376 s -- in vn.edu.qnu.events.importer.StudentImportControllerTest
+[INFO] Running vn.edu.qnu.events.importer.StudentImportServiceTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.364 s -- in vn.edu.qnu.events.importer.StudentImportServiceTest
+[INFO] Running vn.edu.qnu.events.importer.StudentRowValidatorTest
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.120 s -- in vn.edu.qnu.events.importer.StudentRowValidatorTest
+[INFO] Running vn.edu.qnu.events.importer.UnmatchablePasswordHashGeneratorTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.365 s -- in vn.edu.qnu.events.importer.UnmatchablePasswordHashGeneratorTest
+[INFO] Running vn.edu.qnu.events.mail.FileEmailSenderTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.108 s -- in vn.edu.qnu.events.mail.FileEmailSenderTest
+[INFO] Running vn.edu.qnu.events.notification.NotificationOutboxHandlerTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.271 s -- in vn.edu.qnu.events.notification.NotificationOutboxHandlerTest
+[INFO] Running vn.edu.qnu.events.registration.NoShowRestrictionServiceTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.454 s -- in vn.edu.qnu.events.registration.NoShowRestrictionServiceTest
+[INFO] Running vn.edu.qnu.events.registration.RegistrationAllocationStoreTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.847 s -- in vn.edu.qnu.events.registration.RegistrationAllocationStoreTest
+[INFO] Running vn.edu.qnu.events.registration.RegistrationIdempotencyCacheTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.127 s -- in vn.edu.qnu.events.registration.RegistrationIdempotencyCacheTest
+[INFO] Running vn.edu.qnu.events.registration.RegistrationServiceTest
+[INFO] Tests run: 35, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.638 s -- in vn.edu.qnu.events.registration.RegistrationServiceTest
+[INFO] Running vn.edu.qnu.events.registration.StudentRestrictionServiceTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.085 s -- in vn.edu.qnu.events.registration.StudentRestrictionServiceTest
+[INFO] Running vn.edu.qnu.events.registration.StudentRestrictionStoreTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.053 s -- in vn.edu.qnu.events.registration.StudentRestrictionStoreTest
+[INFO] Running vn.edu.qnu.events.security.RoleMatrixTest
+[INFO] Tests run: 476, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 13.00 s -- in vn.edu.qnu.events.security.RoleMatrixTest
+[INFO] Running vn.edu.qnu.events.security.SensitiveDataExposureTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.345 s -- in vn.edu.qnu.events.security.SensitiveDataExposureTest
+[INFO] Running vn.edu.qnu.events.student.HistoryServiceTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.005 s -- in vn.edu.qnu.events.student.HistoryServiceTest
+[INFO] Results:
+[INFO] Tests run: 1201, Failures: 0, Errors: 0, Skipped: 0
+[INFO] --- failsafe:3.5.6:integration-test (default) @ qnu-events ---
+[INFO] Running vn.edu.qnu.events.admin.AdminDepartmentIT
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 32.31 s -- in vn.edu.qnu.events.admin.AdminDepartmentIT
+[INFO] Running vn.edu.qnu.events.admin.AdminUserConcurrentRevocationIT
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.612 s -- in vn.edu.qnu.events.admin.AdminUserConcurrentRevocationIT
+[INFO] Running vn.edu.qnu.events.admin.AdminUserIT
+[INFO] Tests run: 28, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 38.97 s -- in vn.edu.qnu.events.admin.AdminUserIT
+[INFO] Running vn.edu.qnu.events.admin.AdminUserQueryIT
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.073 s -- in vn.edu.qnu.events.admin.AdminUserQueryIT
+[INFO] Running vn.edu.qnu.events.admin.ClassAssignmentAuditTransactionIT
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.613 s -- in vn.edu.qnu.events.admin.ClassAssignmentAuditTransactionIT
+[INFO] Running vn.edu.qnu.events.admin.ClassAssignmentIT
+[INFO] Tests run: 28, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 34.49 s -- in vn.edu.qnu.events.admin.ClassAssignmentIT
+[INFO] Running vn.edu.qnu.events.appeal.AppealIT
+[INFO] Tests run: 16, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 15.42 s -- in vn.edu.qnu.events.appeal.AppealIT
+[INFO] Running vn.edu.qnu.events.appeal.AppealReviewIT
+[INFO] Tests run: 21, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 20.41 s -- in vn.edu.qnu.events.appeal.AppealReviewIT
+[INFO] Running vn.edu.qnu.events.appeal.AppealReviewRollbackIT
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.898 s -- in vn.edu.qnu.events.appeal.AppealReviewRollbackIT
+[INFO] Running vn.edu.qnu.events.ApplicationIT
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.578 s -- in vn.edu.qnu.events.ApplicationIT
+[INFO] Running vn.edu.qnu.events.attendance.AttendanceIT
+[INFO] Tests run: 25, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 24.16 s -- in vn.edu.qnu.events.attendance.AttendanceIT
+[INFO] Running vn.edu.qnu.events.attendance.AttendanceServicePoolIT
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.430 s -- in vn.edu.qnu.events.attendance.AttendanceServicePoolIT
+[INFO] Running vn.edu.qnu.events.attendance.EvidenceAttendanceIT
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.624 s -- in vn.edu.qnu.events.attendance.EvidenceAttendanceIT
+[INFO] Running vn.edu.qnu.events.attendance.GpsAttendanceIT
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 9.824 s -- in vn.edu.qnu.events.attendance.GpsAttendanceIT
+[INFO] Running vn.edu.qnu.events.attendance.OfflineSyncIT
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.988 s -- in vn.edu.qnu.events.attendance.OfflineSyncIT
+[INFO] Running vn.edu.qnu.events.attendance.ProxyAttendanceIT
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.960 s -- in vn.edu.qnu.events.attendance.ProxyAttendanceIT
+[INFO] Running vn.edu.qnu.events.audit.AuditIT
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.133 s -- in vn.edu.qnu.events.audit.AuditIT
+[INFO] Running vn.edu.qnu.events.audit.AuditLogSearchIT
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.195 s -- in vn.edu.qnu.events.audit.AuditLogSearchIT
+[INFO] Running vn.edu.qnu.events.auth.AuthIT
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.353 s -- in vn.edu.qnu.events.auth.AuthIT
+[INFO] Running vn.edu.qnu.events.auth.DemoDataSeederConditionIT
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.786 s -- in vn.edu.qnu.events.auth.DemoDataSeederConditionIT
+[INFO] Running vn.edu.qnu.events.auth.GoogleAuthIT
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.781 s -- in vn.edu.qnu.events.auth.GoogleAuthIT
+[INFO] Running vn.edu.qnu.events.auth.PasswordCredentialIT
+[INFO] Tests run: 27, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 35.91 s -- in vn.edu.qnu.events.auth.PasswordCredentialIT
+[INFO] Running vn.edu.qnu.events.common.SharedKernelSecurityIT
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.528 s -- in vn.edu.qnu.events.common.SharedKernelSecurityIT
+[INFO] Running vn.edu.qnu.events.config.OpenApiSpecIT
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.446 s -- in vn.edu.qnu.events.config.OpenApiSpecIT
+[INFO] Running vn.edu.qnu.events.db.MigrationIT
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.236 s -- in vn.edu.qnu.events.db.MigrationIT
+[INFO] Running vn.edu.qnu.events.db.V2SchemaValidationIT
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.590 s -- in vn.edu.qnu.events.db.V2SchemaValidationIT
+[INFO] Running vn.edu.qnu.events.e2e.RbacFiveRoleNegativeIT
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 36.86 s -- in vn.edu.qnu.events.e2e.RbacFiveRoleNegativeIT
+[INFO] Running vn.edu.qnu.events.e2e.Sprint1To3FullLifecycleE2EIT
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 18.31 s -- in vn.edu.qnu.events.e2e.Sprint1To3FullLifecycleE2EIT
+[INFO] Running vn.edu.qnu.events.event.ActivityCategoryIT
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.665 s -- in vn.edu.qnu.events.event.ActivityCategoryIT
+[INFO] Running vn.edu.qnu.events.event.EventCalendarIT
+[INFO] Tests run: 19, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 17.37 s -- in vn.edu.qnu.events.event.EventCalendarIT
+[INFO] Running vn.edu.qnu.events.event.EventCalendarQueryIT
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.535 s -- in vn.edu.qnu.events.event.EventCalendarQueryIT
+[INFO] Running vn.edu.qnu.events.event.EventCancelIT
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 10.84 s -- in vn.edu.qnu.events.event.EventCancelIT
+[INFO] Running vn.edu.qnu.events.event.EventDeleteIT
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.166 s -- in vn.edu.qnu.events.event.EventDeleteIT
+[INFO] Running vn.edu.qnu.events.event.EventEditIT
+[INFO] Tests run: 23, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 22.07 s -- in vn.edu.qnu.events.event.EventEditIT
+[INFO] Running vn.edu.qnu.events.event.EventIT
+[INFO] Tests run: 21, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 32.01 s -- in vn.edu.qnu.events.event.EventIT
+[INFO] Running vn.edu.qnu.events.event.EventMetadataIT
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.651 s -- in vn.edu.qnu.events.event.EventMetadataIT
+[INFO] Running vn.edu.qnu.events.event.EventParticipantsIT
+[INFO] Tests run: 18, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.767 s -- in vn.edu.qnu.events.event.EventParticipantsIT
+[INFO] Running vn.edu.qnu.events.event.EventParticipantsQueryIT
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.624 s -- in vn.edu.qnu.events.event.EventParticipantsQueryIT
+[INFO] Running vn.edu.qnu.events.event.EventPerspectiveIT
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.797 s -- in vn.edu.qnu.events.event.EventPerspectiveIT
+[INFO] Running vn.edu.qnu.events.event.EventPoolIT
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.933 s -- in vn.edu.qnu.events.event.EventPoolIT
+[INFO] Running vn.edu.qnu.events.event.EventPoolPersistenceIT
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.738 s -- in vn.edu.qnu.events.event.EventPoolPersistenceIT
+[INFO] Running vn.edu.qnu.events.event.EventStateIT
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 21.96 s -- in vn.edu.qnu.events.event.EventStateIT
+[INFO] Running vn.edu.qnu.events.evidence.EvidenceFileIT
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.329 s -- in vn.edu.qnu.events.evidence.EvidenceFileIT
+[INFO] Running vn.edu.qnu.events.evidence.EvidenceRetentionIT
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.624 s -- in vn.edu.qnu.events.evidence.EvidenceRetentionIT
+[INFO] Running vn.edu.qnu.events.evidence.EvidenceReviewIT
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 19.73 s -- in vn.edu.qnu.events.evidence.EvidenceReviewIT
+[INFO] Running vn.edu.qnu.events.importer.AcademicCatalogImportHierarchyAndSecurityIT
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.590 s -- in vn.edu.qnu.events.importer.AcademicCatalogImportHierarchyAndSecurityIT
+[INFO] Running vn.edu.qnu.events.importer.AcademicCatalogImportSamplesIT
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.119 s -- in vn.edu.qnu.events.importer.AcademicCatalogImportSamplesIT
+[INFO] Running vn.edu.qnu.events.importer.export.EventAttendanceExportIT
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.767 s -- in vn.edu.qnu.events.importer.export.EventAttendanceExportIT
+[INFO] Running vn.edu.qnu.events.importer.export.EventAttendanceExportMaxRowsBoundaryIT
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.172 s -- in vn.edu.qnu.events.importer.export.EventAttendanceExportMaxRowsBoundaryIT
+[INFO] Running vn.edu.qnu.events.importer.export.EventAttendanceExportQaSecurityAndDataIT
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 14.22 s -- in vn.edu.qnu.events.importer.export.EventAttendanceExportQaSecurityAndDataIT
+[INFO] Running vn.edu.qnu.events.importer.StudentImportContractEdgeCasesIT
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.909 s -- in vn.edu.qnu.events.importer.StudentImportContractEdgeCasesIT
+[INFO] Running vn.edu.qnu.events.importer.StudentImportIT
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 11.61 s -- in vn.edu.qnu.events.importer.StudentImportIT
+[INFO] Running vn.edu.qnu.events.importer.StudentImportMultipartLimitIT
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.660 s -- in vn.edu.qnu.events.importer.StudentImportMultipartLimitIT
+[INFO] Running vn.edu.qnu.events.importer.StudentImportSamplesOrderIT
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.613 s -- in vn.edu.qnu.events.importer.StudentImportSamplesOrderIT
+[INFO] Running vn.edu.qnu.events.notification.NotificationIT
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.253 s -- in vn.edu.qnu.events.notification.NotificationIT
+[INFO] Running vn.edu.qnu.events.outbox.OutboxServiceIT
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.291 s -- in vn.edu.qnu.events.outbox.OutboxServiceIT
+[INFO] Running vn.edu.qnu.events.registration.NoShowBoundaryAndExpiryIT
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.963 s -- in vn.edu.qnu.events.registration.NoShowBoundaryAndExpiryIT
+[INFO] Running vn.edu.qnu.events.registration.NoShowIdempotencyAndRollbackIT
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 9.446 s -- in vn.edu.qnu.events.registration.NoShowIdempotencyAndRollbackIT
+[INFO] Running vn.edu.qnu.events.registration.NoShowNfrSafe002IT
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 18.42 s -- in vn.edu.qnu.events.registration.NoShowNfrSafe002IT
+[INFO] Running vn.edu.qnu.events.registration.NoShowRestrictionIT
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 18.79 s -- in vn.edu.qnu.events.registration.NoShowRestrictionIT
+[INFO] Running vn.edu.qnu.events.registration.RegistrationCancelRollbackIT
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.803 s -- in vn.edu.qnu.events.registration.RegistrationCancelRollbackIT
+[INFO] Running vn.edu.qnu.events.registration.RegistrationConcurrencyIT
+[INFO] Tests run: 18, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 10.52 s -- in vn.edu.qnu.events.registration.RegistrationConcurrencyIT
+[INFO] Running vn.edu.qnu.events.registration.RegistrationCutoffBoundaryIT
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.326 s -- in vn.edu.qnu.events.registration.RegistrationCutoffBoundaryIT
+[INFO] Running vn.edu.qnu.events.registration.RegistrationIT
+[INFO] Tests run: 29, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 56.42 s -- in vn.edu.qnu.events.registration.RegistrationIT
+[INFO] Running vn.edu.qnu.events.registration.StudentMyRestrictionsIT
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.929 s -- in vn.edu.qnu.events.registration.StudentMyRestrictionsIT
+[INFO] Running vn.edu.qnu.events.security.DataScopeNegativeIT
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.478 s -- in vn.edu.qnu.events.security.DataScopeNegativeIT
+[INFO] Running vn.edu.qnu.events.security.SecurityHeadersIT
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.819 s -- in vn.edu.qnu.events.security.SecurityHeadersIT
+[INFO] Running QE-25: Business Status & State Transition Integration Test
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.443 s -- in QE-25: Business Status & State Transition Integration Test
+[INFO] Running vn.edu.qnu.events.student.HistoryIT
+[INFO] Tests run: 28, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 26.74 s -- in vn.edu.qnu.events.student.HistoryIT
+[INFO] Results:
+[INFO] Tests run: 615, Failures: 0, Errors: 0, Skipped: 0
+[INFO] --- failsafe:3.5.6:verify (default) @ qnu-events ---
+[INFO] BUILD SUCCESS
+[INFO] Total time:  14:36 min
+[INFO] Finished at: 2026-12-20T18:40:19+07:00

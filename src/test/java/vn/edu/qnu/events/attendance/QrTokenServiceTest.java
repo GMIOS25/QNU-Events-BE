@@ -256,5 +256,132 @@ class QrTokenServiceTest {
         assertThat(service.verify(token, eventId, Instant.ofEpochSecond(1013)).errorCode())
                 .isEqualTo(ErrorCode.QR_EXPIRED);
     }
+
+    @Test
+    @DisplayName("18. verifyForOfflineSync chấp nhận token ký trong khung điểm danh kể cả khi đồng bộ muộn trong 24h (QE-33)")
+    void verifyForOfflineSyncAcceptsTokenIssuedWithinAttendanceWindow() {
+        Instant openAt = Instant.parse("2026-12-10T08:00:00Z");
+        Instant closeAt = Instant.parse("2026-12-10T10:00:00Z");
+        Instant issuedAt = Instant.parse("2026-12-10T09:15:05Z");
+        String token = qrTokenService.issue(eventId, issuedAt, rotationSeconds);
+
+        // Đồng bộ ngay trong khung điểm danh
+        var inWindow = qrTokenService.verifyForOfflineSync(
+                token, eventId, openAt, closeAt, Instant.parse("2026-12-10T09:40:00Z"), rotationSeconds, graceSeconds
+        );
+        assertThat(inWindow.isValid()).isTrue();
+        assertThat(inWindow.epoch()).isEqualTo(issuedAt.getEpochSecond() / rotationSeconds);
+
+        // Đồng bộ muộn 10 giờ sau khi đóng điểm danh (trong cửa sổ 24h)
+        var lateSync = qrTokenService.verifyForOfflineSync(
+                token, eventId, openAt, closeAt, Instant.parse("2026-12-10T20:00:00Z"), rotationSeconds, graceSeconds
+        );
+        assertThat(lateSync.isValid()).isTrue();
+    }
+
+    @Test
+    @DisplayName("19. verifyForOfflineSync chặn token tương lai, trước giờ mở, sau giờ đóng, sai chữ ký và sai sự kiện (QE-33)")
+    void verifyForOfflineSyncRejectsFutureOutOfWindowTamperedAndWrongEventTokens() {
+        Instant openAt = Instant.parse("2026-12-10T08:00:00Z");
+        Instant closeAt = Instant.parse("2026-12-10T10:00:00Z");
+        Instant serverNow = Instant.parse("2026-12-10T09:00:00Z");
+
+        String futureToken = qrTokenService.issue(eventId, Instant.parse("2026-12-10T09:30:00Z"), rotationSeconds);
+        assertThat(qrTokenService.verifyForOfflineSync(
+                futureToken, eventId, openAt, closeAt, serverNow, rotationSeconds, graceSeconds
+        ).errorCode()).isEqualTo(ErrorCode.QR_FROM_FUTURE);
+
+        String beforeOpenToken = qrTokenService.issue(eventId, Instant.parse("2026-12-10T07:50:00Z"), rotationSeconds);
+        assertThat(qrTokenService.verifyForOfflineSync(
+                beforeOpenToken, eventId, openAt, closeAt, serverNow, rotationSeconds, graceSeconds
+        ).errorCode()).isEqualTo(ErrorCode.QR_EXPIRED);
+
+        String afterCloseToken = qrTokenService.issue(eventId, Instant.parse("2026-12-10T10:05:00Z"), rotationSeconds);
+        assertThat(qrTokenService.verifyForOfflineSync(
+                afterCloseToken, eventId, openAt, closeAt, Instant.parse("2026-12-10T11:00:00Z"), rotationSeconds, graceSeconds
+        ).errorCode()).isEqualTo(ErrorCode.QR_EXPIRED);
+
+        String validToken = qrTokenService.issue(eventId, Instant.parse("2026-12-10T08:30:00Z"), rotationSeconds);
+        String tampered = validToken.substring(0, validToken.length() - 2) + "zz";
+        assertThat(qrTokenService.verifyForOfflineSync(
+                tampered, eventId, openAt, closeAt, serverNow, rotationSeconds, graceSeconds
+        ).errorCode()).isEqualTo(ErrorCode.QR_BAD_SIGNATURE);
+
+        assertThat(qrTokenService.verifyForOfflineSync(
+                validToken, UUID.randomUUID(), openAt, closeAt, serverNow, rotationSeconds, graceSeconds
+        ).errorCode()).isEqualTo(ErrorCode.QR_WRONG_EVENT);
+    }
+
+    @Test
+    @DisplayName("20. verifyForOfflineSync chặn token epoch ngay trước giờ mở dù grace 3s tràn qua attendanceOpenAt (QE-76 / A-QE76-01)")
+    void verifyForOfflineSyncRejectsPreOpenEpochEvenWhenGraceOverlapsOpenAt() {
+        Instant openAt = Instant.parse("2026-12-10T08:00:00Z");
+        Instant closeAt = Instant.parse("2026-12-10T10:00:00Z");
+        Instant serverNow = Instant.parse("2026-12-10T09:00:00Z");
+
+        // Epoch ngay trước openAt (07:59:50..07:59:59); grace 3s kéo dài tới 08:00:03 nhưng máy chiếu không bao giờ phát trước 08:00:00
+        String preOpenToken = qrTokenService.issue(eventId, Instant.parse("2026-12-10T07:59:59Z"), rotationSeconds);
+        assertThat(qrTokenService.verifyForOfflineSync(
+                preOpenToken, eventId, openAt, closeAt, serverNow, rotationSeconds, graceSeconds
+        ).errorCode()).isEqualTo(ErrorCode.QR_EXPIRED);
+
+        // Đúng biên openAt và đúng biên closeAt phải hợp lệ
+        String atOpenToken = qrTokenService.issue(eventId, openAt, rotationSeconds);
+        assertThat(qrTokenService.verifyForOfflineSync(
+                atOpenToken, eventId, openAt, closeAt, serverNow, rotationSeconds, graceSeconds
+        ).isValid()).isTrue();
+
+        String atCloseToken = qrTokenService.issue(eventId, closeAt, rotationSeconds);
+        assertThat(qrTokenService.verifyForOfflineSync(
+                atCloseToken, eventId, openAt, closeAt, Instant.parse("2026-12-10T10:30:00Z"), rotationSeconds, graceSeconds
+        ).isValid()).isTrue();
+
+        // Epoch ngay sau closeAt (10:00:10) phải bị từ chối QR_EXPIRED
+        String postCloseToken = qrTokenService.issue(eventId, closeAt.plusSeconds(rotationSeconds), rotationSeconds);
+        assertThat(qrTokenService.verifyForOfflineSync(
+                postCloseToken, eventId, openAt, closeAt, Instant.parse("2026-12-10T10:30:00Z"), rotationSeconds, graceSeconds
+        ).errorCode()).isEqualTo(ErrorCode.QR_EXPIRED);
+    }
+
+    @Test
+    @DisplayName("21. verifyForOfflineSync chặn epoch âm và chặn token tương lai +1 epoch chống Prefetch (QE-76)")
+    void verifyForOfflineSyncRejectsNegativeEpochAndNextEpochPrefetch() {
+        Instant openAt = Instant.parse("2026-12-10T08:00:00Z");
+        Instant closeAt = Instant.parse("2026-12-10T10:00:00Z");
+        Instant serverNow = Instant.parse("2026-12-10T08:30:05Z");
+
+        String nextEpochToken = qrTokenService.issue(eventId, Instant.parse("2026-12-10T08:30:10Z"), rotationSeconds);
+        assertThat(qrTokenService.verifyForOfflineSync(
+                nextEpochToken, eventId, openAt, closeAt, serverNow, rotationSeconds, graceSeconds
+        ).errorCode()).isEqualTo(ErrorCode.QR_FROM_FUTURE);
+
+        // issue với Instant âm để sinh chữ ký hợp lệ cho epoch âm -> phải bị chặn QR_MALFORMED
+        String negativeEpochToken = qrTokenService.issue(eventId, Instant.ofEpochSecond(-10), rotationSeconds);
+        assertThat(qrTokenService.verifyForOfflineSync(
+                negativeEpochToken, eventId, openAt, closeAt, serverNow, rotationSeconds, graceSeconds
+        ).errorCode()).isEqualTo(ErrorCode.QR_MALFORMED);
+    }
+
+    @Test
+    @DisplayName("22. Từ chối placeholder secret >= 32 byte ở cả prod và dev mà không lộ secret (SEC3-02 / QE-217)")
+    void rejectsPlaceholderSigningSecretWithoutLeakingValue() {
+        MockEnvironment prodEnv = new MockEnvironment();
+        prodEnv.setActiveProfiles("prod");
+        MockEnvironment devEnv = new MockEnvironment();
+        devEnv.setActiveProfiles("dev");
+
+        String placeholder = "REPLACE_WITH_AT_LEAST_32_BYTE_RANDOM_SECRET";
+        assertThatThrownBy(() -> new QrTokenService(placeholder))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("placeholder")
+                .hasMessageNotContaining(placeholder);
+        assertThatThrownBy(() -> new QrTokenService(placeholder, 10, 3, prodEnv))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("placeholder")
+                .hasMessageNotContaining(placeholder);
+        assertThatThrownBy(() -> new QrTokenService("CHANGE_ME_123456789012345678901234567890", 10, 3, devEnv))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("placeholder");
+    }
 }
 

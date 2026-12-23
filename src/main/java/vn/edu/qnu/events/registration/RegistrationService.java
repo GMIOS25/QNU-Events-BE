@@ -16,6 +16,7 @@ import vn.edu.qnu.events.common.CurrentUserProvider;
 import vn.edu.qnu.events.common.ErrorCode;
 import vn.edu.qnu.events.event.EventStatus;
 import vn.edu.qnu.events.outbox.OutboxPublisher;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.ActiveRestrictionSummary;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPoolRow;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPreconditionSnapshot;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.LockedEventForCancelSnapshot;
@@ -187,8 +188,14 @@ public class RegistrationService {
             return RegisterOutcome.replay(toReplayResponse(active.get()));
         }
 
-        if (allocationStore.hasActiveRestriction(studentId, now)) {
-            return rejected(eventId, ErrorCode.STUDENT_PENALIZED, normalizedKey);
+        Optional<ActiveRestrictionSummary> activeRestriction = allocationStore.findActiveRestriction(studentId, now);
+        if (activeRestriction.isPresent()) {
+            ActiveRestrictionSummary restriction = activeRestriction.get();
+            Map<String, Object> restrictionDetails = new LinkedHashMap<>();
+            restrictionDetails.put("restrictionId", restriction.restrictionId().toString());
+            restrictionDetails.put("sourceEventId", restriction.sourceEventId().toString());
+            restrictionDetails.put("bannedUntil", restriction.bannedUntil().toString());
+            return rejected(eventId, ErrorCode.STUDENT_PENALIZED, normalizedKey, restrictionDetails);
         }
 
         if (student.getClassId() == null || !allocationStore.isClassInEventAudience(eventId, student.getClassId())) {
@@ -908,13 +915,28 @@ public class RegistrationService {
     }
 
     private static RegisterOutcome rejected(UUID eventId, ErrorCode errorCode, String normalizedKey) {
+        return rejected(eventId, errorCode, normalizedKey, Map.of());
+    }
+
+    private static RegisterOutcome rejected(
+            UUID eventId,
+            ErrorCode errorCode,
+            String normalizedKey,
+            Map<String, Object> errorDetails
+    ) {
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("eventId", eventId.toString());
         if (normalizedKey != null) {
             details.put("idempotencyKey", normalizedKey);
         }
+        if (errorDetails != null && !errorDetails.isEmpty()) {
+            details.putAll(errorDetails);
+        }
+        ApiException exception = (errorDetails == null || errorDetails.isEmpty())
+                ? new ApiException(errorCode)
+                : new ApiException(errorCode, errorCode.getDefaultMessage(), Map.copyOf(errorDetails));
         return RegisterOutcome.rejected(
-                new ApiException(errorCode),
+                exception,
                 new AuditPayload(
                         "REGISTRATION_REJECTED",
                         "EVENT",

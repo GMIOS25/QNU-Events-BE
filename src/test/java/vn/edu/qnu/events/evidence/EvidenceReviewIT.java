@@ -236,6 +236,41 @@ class EvidenceReviewIT {
     }
 
     @Test
+    void classRepresentativeCannotApproveOwnEvidenceButAnotherReviewerCan() throws Exception {
+        UUID reviewerId = bcsClass1A.getId();
+        Event event = createPublishedEvent("Self-review policy");
+        AttendanceEvidence evidence = createEvidence(
+                event.getId(), reviewerId, reviewerId, false, "EVIDENCE", "PENDING");
+
+        mockMvc.perform(post("/api/v1/review/evidences/{id}/approve", evidence.getId())
+                        .header("Authorization", "Bearer " + bcs1AToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        assertThat(attendanceRepository.findById(evidence.getAttendanceId()).orElseThrow().getStatus())
+                .isEqualTo("PENDING");
+        AttendanceEvidence pendingEvidence = evidenceRepository.findById(evidence.getId()).orElseThrow();
+        assertThat(pendingEvidence.getReviewedBy()).isNull();
+        assertThat(pendingEvidence.getReviewedAt()).isNull();
+        assertThat(auditLogRepository.findByTargetTypeAndTargetIdOrderByOccurredAtAsc(
+                "ATTENDANCE_EVIDENCE", evidence.getId().toString()))
+                .singleElement()
+                .satisfies(log -> {
+                    assertThat(log.getActorId()).isEqualTo(reviewerId);
+                    assertThat(log.getAction()).isEqualTo("EVIDENCE_APPROVE");
+                    assertThat(log.getOutcome()).isEqualTo("DENIED");
+                    assertThat(log.getDetails()).containsEntry("denialReason", "SELF_REVIEW_NOT_ALLOWED")
+                            .doesNotContainKey("storageKey");
+                });
+
+        mockMvc.perform(post("/api/v1/review/evidences/{id}/approve", evidence.getId())
+                        .header("Authorization", "Bearer " + bcs1BToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACCEPTED"))
+                .andExpect(jsonPath("$.reviewedById").value(bcsClass1B.getId().toString()));
+    }
+
+    @Test
     @DisplayName("POST reject bắt buộc lý do 1-255 ký tự, lưu rejection_reason & reviewed_at (T0), ghi audit before/after")
     void rejectValidatesReasonAndPersistsRejectionWithAudit() throws Exception {
         Event event = createPublishedEvent("Sự kiện Reject IT");

@@ -22,7 +22,12 @@ import java.util.UUID;
 @Component
 public class NotificationOutboxHandler implements OutboxEventHandler {
 
-    private static final Set<String> RESERVED_KEYS = Set.of("userId", "userIds", "title", "body");
+    private static final Map<String, Set<String>> ALLOWED_METADATA_KEYS = Map.of(
+            "NOTIFY_EVENT_CANCELLED", Set.of("eventId", "eventTitle", "reason"),
+            "NOTIFY_WAITLIST_PROMOTED", Set.of("eventId", "eventTitle", "registrationId", "poolId", "previousWaitOrder"),
+            "NOTIFY_APPEAL_DECIDED", Set.of("appealId", "eventId", "eventTitle", "round", "decision", "category"),
+            "NOTIFY_NO_SHOW_RESTRICTED", Set.of("eventId", "eventTitle", "restrictionId", "restrictionDays", "bannedUntil")
+    );
 
     private static final Map<String, String> DEFAULT_TITLES = Map.of(
             "NOTIFY_EVENT_CANCELLED", "Sự kiện đã bị hủy",
@@ -58,7 +63,7 @@ public class NotificationOutboxHandler implements OutboxEventHandler {
         String eventType = event.getEventType();
         String title = nonBlankString(payload.get("title"), DEFAULT_TITLES.getOrDefault(eventType, "Thông báo hệ thống"));
         String body = nonBlankString(payload.get("body"), DEFAULT_BODIES.getOrDefault(eventType, ""));
-        Map<String, Object> metadata = extractMetadata(payload);
+        Map<String, Object> metadata = extractMetadata(eventType, payload);
         Instant now = Instant.now(clock);
 
         List<Notification> batch = new ArrayList<>(recipientIds.size());
@@ -107,10 +112,11 @@ public class NotificationOutboxHandler implements OutboxEventHandler {
         return text.isEmpty() ? fallback : text;
     }
 
-    private Map<String, Object> extractMetadata(Map<String, Object> payload) {
+    private Map<String, Object> extractMetadata(String eventType, Map<String, Object> payload) {
+        Set<String> allowedKeys = ALLOWED_METADATA_KEYS.getOrDefault(eventType, Set.of());
         Map<String, Object> metadata = new LinkedHashMap<>();
         for (Map.Entry<String, Object> entry : payload.entrySet()) {
-            if (!RESERVED_KEYS.contains(entry.getKey()) && entry.getValue() != null) {
+            if (allowedKeys.contains(entry.getKey()) && entry.getValue() != null) {
                 metadata.put(entry.getKey(), entry.getValue());
             }
         }

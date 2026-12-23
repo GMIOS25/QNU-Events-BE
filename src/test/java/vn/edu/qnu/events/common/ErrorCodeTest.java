@@ -26,6 +26,7 @@ class ErrorCodeTest {
                 Map.entry("OAUTH_DOMAIN_NOT_ALLOWED", HttpStatus.FORBIDDEN),
                 Map.entry("OAUTH_ACCOUNT_NOT_PROVISIONED", HttpStatus.FORBIDDEN),
                 Map.entry("OAUTH_IDENTITY_MISMATCH", HttpStatus.FORBIDDEN),
+                Map.entry("PASSWORD_CHANGE_REQUIRED", HttpStatus.FORBIDDEN),
                 Map.entry("NOT_FOUND", HttpStatus.NOT_FOUND),
                 Map.entry("EVENT_NOT_PUBLISHED", HttpStatus.CONFLICT),
                 Map.entry("REGISTRATION_CLOSED", HttpStatus.CONFLICT),
@@ -49,6 +50,7 @@ class ErrorCodeTest {
                 Map.entry("GPS_OUT_OF_RANGE", HttpStatus.UNPROCESSABLE_ENTITY),
                 Map.entry("INVALID_EVIDENCE_FILE", HttpStatus.UNPROCESSABLE_ENTITY),
                 Map.entry("OFFLINE_SYNC_WINDOW_EXPIRED", HttpStatus.UNPROCESSABLE_ENTITY),
+                Map.entry("RATE_LIMIT_EXCEEDED", HttpStatus.TOO_MANY_REQUESTS),
                 Map.entry("INTERNAL_ERROR", HttpStatus.INTERNAL_SERVER_ERROR)
         );
 

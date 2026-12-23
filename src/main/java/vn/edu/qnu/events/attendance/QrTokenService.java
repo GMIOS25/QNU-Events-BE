@@ -6,6 +6,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Service;
 import vn.edu.qnu.events.common.ErrorCode;
+import vn.edu.qnu.events.config.SecurityConfiguration;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -108,6 +109,83 @@ public class QrTokenService {
     public VerificationResult verify(String token, UUID expectedEventId, Instant now, int rotationSeconds, int graceSeconds) {
         int effectiveRotation = resolveEpochSeconds(rotationSeconds);
         int effectiveGrace = resolveGraceSeconds(graceSeconds);
+        VerificationResult cryptoResult = parseAndVerifySignature(token, expectedEventId);
+        if (!cryptoResult.isValid()) {
+            return cryptoResult;
+        }
+
+        long epoch = cryptoResult.epoch();
+        long currentEpoch = now.getEpochSecond() / effectiveRotation;
+        if (epoch > currentEpoch) {
+            return VerificationResult.invalid(ErrorCode.QR_FROM_FUTURE);
+        }
+
+        if (epoch == currentEpoch) {
+            return VerificationResult.valid(epoch);
+        }
+
+        if (epoch == currentEpoch - 1) {
+            long secondsIntoCurrentEpoch = now.getEpochSecond() - (currentEpoch * effectiveRotation);
+            if (effectiveGrace > 0 && secondsIntoCurrentEpoch <= effectiveGrace) {
+                return VerificationResult.valid(epoch);
+            }
+            return VerificationResult.invalid(ErrorCode.QR_EXPIRED);
+        }
+
+        return VerificationResult.invalid(ErrorCode.QR_EXPIRED);
+    }
+
+    /**
+     * Xác thực mã QR động cho luồng đồng bộ ngoại tuyến (UC019 / QE-33 / QE-76 / D-6).
+     *
+     * <p>Không tin tưởng đồng hồ client (R9): máy chủ xác minh chữ ký HMAC-SHA256, khớp {@code eventId},
+     * chặn epoch âm ({@code QR_MALFORMED}), chặn epoch tương lai ({@code QR_FROM_FUTURE} — chống Offline Prefetch
+     * và chỉnh đồng hồ), và xác minh {@code epoch} đã ký nằm chặt trong tập epoch mà màn chiếu Ban tổ chức
+     * có thể phát hành trong cửa sổ {@code [attendanceOpenAt, attendanceCloseAt]} (không cho phép token trước giờ mở
+     * lọt qua nhờ grace period).
+     */
+    public VerificationResult verifyForOfflineSync(
+            String token,
+            UUID expectedEventId,
+            Instant attendanceOpenAt,
+            Instant attendanceCloseAt,
+            Instant serverNow,
+            int rotationSeconds,
+            int graceSeconds
+    ) {
+        int effectiveRotation = resolveEpochSeconds(rotationSeconds);
+        // Giữ tham số graceSeconds tương thích chữ ký cũ và chuẩn hóa biên; cửa sổ epoch ngoại tuyến
+        // đối chiếu trực tiếp với tập epoch phát hành hợp lệ [openEpoch, closeEpoch] để chặn rò rỉ trước giờ mở.
+        resolveGraceSeconds(graceSeconds);
+        VerificationResult cryptoResult = parseAndVerifySignature(token, expectedEventId);
+        if (!cryptoResult.isValid()) {
+            return cryptoResult;
+        }
+
+        long epoch = cryptoResult.epoch();
+        if (epoch < 0) {
+            return VerificationResult.invalid(ErrorCode.QR_MALFORMED);
+        }
+
+        long currentEpoch = Math.floorDiv(serverNow.getEpochSecond(), effectiveRotation);
+        if (epoch > currentEpoch) {
+            return VerificationResult.invalid(ErrorCode.QR_FROM_FUTURE);
+        }
+
+        if (attendanceOpenAt == null || attendanceCloseAt == null || attendanceCloseAt.isBefore(attendanceOpenAt)) {
+            return VerificationResult.invalid(ErrorCode.QR_EXPIRED);
+        }
+
+        long openEpoch = Math.floorDiv(attendanceOpenAt.getEpochSecond(), effectiveRotation);
+        long closeEpoch = Math.floorDiv(attendanceCloseAt.getEpochSecond(), effectiveRotation);
+        if (epoch < openEpoch || epoch > closeEpoch) {
+            return VerificationResult.invalid(ErrorCode.QR_EXPIRED);
+        }
+
+        return VerificationResult.valid(epoch);
+    }
+
+    private VerificationResult parseAndVerifySignature(String token, UUID expectedEventId) {
         if (token == null || token.isBlank()) {
             return VerificationResult.invalid(ErrorCode.QR_MALFORMED);
         }
@@ -141,24 +219,7 @@ public class QrTokenService {
             return VerificationResult.invalid(ErrorCode.QR_WRONG_EVENT);
         }
 
-        long currentEpoch = now.getEpochSecond() / effectiveRotation;
-        if (epoch > currentEpoch) {
-            return VerificationResult.invalid(ErrorCode.QR_FROM_FUTURE);
-        }
-
-        if (epoch == currentEpoch) {
-            return VerificationResult.valid(epoch);
-        }
-
-        if (epoch == currentEpoch - 1) {
-            long secondsIntoCurrentEpoch = now.getEpochSecond() - (currentEpoch * effectiveRotation);
-            if (effectiveGrace > 0 && secondsIntoCurrentEpoch <= effectiveGrace) {
-                return VerificationResult.valid(epoch);
-            }
-            return VerificationResult.invalid(ErrorCode.QR_EXPIRED);
-        }
-
-        return VerificationResult.invalid(ErrorCode.QR_EXPIRED);
+        return VerificationResult.valid(epoch);
     }
 
     public String fingerprint(String token) {
@@ -186,7 +247,13 @@ public class QrTokenService {
         if (signingSecret == null || signingSecret.isBlank()) {
             return null;
         }
-        byte[] bytes = signingSecret.getBytes(StandardCharsets.UTF_8);
+        String trimmed = signingSecret.trim();
+        if (SecurityConfiguration.isPlaceholderSecret(trimmed)) {
+            throw new IllegalStateException(
+                    "QR_SIGNING_SECRET không được sử dụng giá trị giữ chỗ (placeholder). Hãy đặt khóa ngẫu nhiên >= 32 byte."
+            );
+        }
+        byte[] bytes = trimmed.getBytes(StandardCharsets.UTF_8);
         return bytes.length >= MIN_SECRET_BYTES ? bytes : null;
     }
 

@@ -13,6 +13,13 @@ final class RegistrationItCleanup {
     private RegistrationItCleanup() {
     }
 
+    static void isolatePreExistingEvents(NamedParameterJdbcTemplate jdbcTemplate) {
+        // Cô lập No-show IT dùng chung DB Failsafe khỏi sự kiện quá hạn sót lại của các lớp IT chạy trước.
+        jdbcTemplate.getJdbcOperations().update(
+                "UPDATE events SET noshow_processed = TRUE WHERE noshow_processed = FALSE"
+        );
+    }
+
     static void cleanup(
             NamedParameterJdbcTemplate jdbcTemplate,
             Collection<UUID> eventIds,
@@ -38,6 +45,11 @@ final class RegistrationItCleanup {
                     userParams
             );
         }
+
+        // runOnce() quét toàn bộ sự kiện quá hạn trong DB dùng chung của Failsafe nên có thể gắn phạt tạm lên tài khoản
+        // demo (sv001...) từ sự kiện sót của lớp IT chạy trước; dọn sạch bảng giống AppealIT/AppealReviewIT để tránh
+        // lỗi 403 STUDENT_PENALIZED phụ thuộc thứ tự chạy IT.
+        jdbcTemplate.getJdbcOperations().update("DELETE FROM student_restrictions");
 
         if (!distinctEventIds.isEmpty()) {
             MapSqlParameterSource eventParams = new MapSqlParameterSource("eventIds", distinctEventIds);

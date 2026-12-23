@@ -100,18 +100,24 @@ class RoleMatrixTest {
     static final List<Endpoint> MATRIX = List.of(
             // auth
             Endpoint.publicEndpoint(POST, "/api/v1/auth/login"),
+            Endpoint.publicEndpoint(POST, "/api/v1/auth/google"),
             Endpoint.publicEndpoint(POST, "/api/v1/auth/refresh"),
             Endpoint.authenticated(POST, "/api/v1/auth/logout"),
             Endpoint.authenticated(POST, "/api/v1/auth/logout-all"),
             Endpoint.authenticated(GET, "/api/v1/auth/me"),
+            Endpoint.authenticated(POST, "/api/v1/auth/change-password"),
+            Endpoint.publicEndpoint(POST, "/api/v1/auth/forgot-password"),
+            Endpoint.publicEndpoint(POST, "/api/v1/auth/reset-password"),
+            Endpoint.publicEndpoint(POST, "/api/v1/auth/activate"),
             // notification, danh mục
             Endpoint.authenticated(GET, "/api/v1/me/notifications"),
             Endpoint.authenticated(PATCH, "/api/v1/me/notifications/{id}/read"),
             Endpoint.authenticated(PATCH, "/api/v1/me/notifications/read-all"),
             Endpoint.authenticated(GET, "/api/v1/activity-categories"),
             // event
-            Endpoint.roles(GET, "/api/v1/events", STUDENT, CLASS_REPRESENTATIVE, CVHT, EVENT_OWNER),
-            Endpoint.roles(GET, "/api/v1/events/{id}", STUDENT, CLASS_REPRESENTATIVE, CVHT, EVENT_OWNER),
+            Endpoint.roles(GET, "/api/v1/events", STUDENT, EVENT_OWNER),
+            Endpoint.roles(GET, "/api/v1/events/calendar", STUDENT, CVHT, EVENT_OWNER),
+            Endpoint.roles(GET, "/api/v1/events/{id}", STUDENT, EVENT_OWNER),
             Endpoint.roles(POST, "/api/v1/events", EVENT_OWNER),
             Endpoint.roles(PUT, "/api/v1/events/{id}", EVENT_OWNER),
             Endpoint.roles(GET, "/api/v1/events/{id}/preview", EVENT_OWNER),
@@ -120,6 +126,10 @@ class RoleMatrixTest {
             Endpoint.roles(POST, "/api/v1/events/{id}/cancel", EVENT_OWNER),
             Endpoint.roles(DELETE, "/api/v1/events/{id}", EVENT_OWNER),
             Endpoint.roles(GET, "/api/v1/events/{id}/qr", EVENT_OWNER),
+            Endpoint.roles(GET, "/api/v1/events/{id}/participants", EVENT_OWNER),
+            Endpoint.roles(GET, "/api/v1/events/{id}/export", EVENT_OWNER, SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/admin/exports/events", SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/exports/departments", EVENT_OWNER, SYSTEM_ADMIN),
             Endpoint.roles(GET, "/api/v1/classes", EVENT_OWNER, SYSTEM_ADMIN),
             // admin
             Endpoint.roles(GET, "/api/v1/admin/class-assignments", SYSTEM_ADMIN),
@@ -127,6 +137,15 @@ class RoleMatrixTest {
             Endpoint.roles(POST, "/api/v1/admin/class-assignments/advisor", SYSTEM_ADMIN),
             Endpoint.roles(DELETE, "/api/v1/admin/class-assignments/bcs/{id}", SYSTEM_ADMIN),
             Endpoint.roles(DELETE, "/api/v1/admin/class-assignments/advisor/{id}", SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/admin/users", SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/admin/users/{id}", SYSTEM_ADMIN),
+            Endpoint.roles(POST, "/api/v1/admin/users/{id}/grant-role", SYSTEM_ADMIN),
+            Endpoint.roles(POST, "/api/v1/admin/users/{id}/revoke-role", SYSTEM_ADMIN),
+            Endpoint.roles(POST, "/api/v1/admin/users/{id}/lock", SYSTEM_ADMIN),
+            Endpoint.roles(POST, "/api/v1/admin/users/{id}/unlock", SYSTEM_ADMIN),
+            Endpoint.roles(POST, "/api/v1/admin/users/{id}/activation-link", SYSTEM_ADMIN),
+            Endpoint.roles(POST, "/api/v1/admin/users/{id}/reset-link", SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/admin/departments", SYSTEM_ADMIN),
             Endpoint.roles(POST, "/api/v1/admin/imports/students", SYSTEM_ADMIN),
             Endpoint.roles(GET, "/api/v1/admin/imports/students/template", SYSTEM_ADMIN),
             Endpoint.roles(POST, "/api/v1/admin/imports/departments", SYSTEM_ADMIN),
@@ -137,6 +156,8 @@ class RoleMatrixTest {
             Endpoint.roles(GET, "/api/v1/admin/imports/intake-programs/template", SYSTEM_ADMIN),
             Endpoint.roles(POST, "/api/v1/admin/imports/classes", SYSTEM_ADMIN),
             Endpoint.roles(GET, "/api/v1/admin/imports/classes/template", SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/admin/audit-logs", SYSTEM_ADMIN),
+            Endpoint.roles(GET, "/api/v1/admin/audit-logs/actions", SYSTEM_ADMIN),
             // registration, attendance, history (sinh viên)
             Endpoint.roles(POST, "/api/v1/events/{id}/registrations", STUDENT),
             Endpoint.roles(GET, "/api/v1/events/{id}/registrations/me", STUDENT),
@@ -145,6 +166,7 @@ class RoleMatrixTest {
             Endpoint.roles(POST, "/api/v1/events/{id}/attendance/gps", STUDENT),
             Endpoint.roles(POST, "/api/v1/events/{id}/attendance/evidence", STUDENT),
             Endpoint.roles(POST, "/api/v1/events/{id}/attendance/proxy", STUDENT),
+            Endpoint.roles(POST, "/api/v1/events/{id}/attendance/offline-sync", STUDENT),
             Endpoint.roles(GET, "/api/v1/events/{id}/attendance/me", STUDENT),
             Endpoint.roles(GET, "/api/v1/me/history", STUDENT),
             // evidence
@@ -159,7 +181,10 @@ class RoleMatrixTest {
             Endpoint.roles(GET, "/api/v1/advisor/appeals", CVHT),
             Endpoint.roles(POST, "/api/v1/advisor/appeals/{id}/decide", CVHT),
             Endpoint.roles(GET, "/api/v1/owner/appeals", EVENT_OWNER),
-            Endpoint.roles(POST, "/api/v1/owner/appeals/{id}/decide", EVENT_OWNER)
+            Endpoint.roles(POST, "/api/v1/owner/appeals/{id}/decide", EVENT_OWNER),
+            // restriction (QE-14)
+            Endpoint.roles(GET, "/api/v1/me/restrictions", STUDENT),
+            Endpoint.roles(POST, "/api/v1/restrictions/{id}/lift", EVENT_OWNER)
     );
 
     private static final String SAMPLE_ID = "00000000-0000-0000-0000-0000000000aa";
@@ -210,7 +235,8 @@ class RoleMatrixTest {
                 request(PUT, "/api/v1/review/evidences/" + SAMPLE_ID + "/file"),
                 request(PATCH, "/api/v1/events/" + SAMPLE_ID),
                 request(DELETE, "/api/v1/admin/imports/departments/unknown"),
-                request(GET, "/api/v1/admin/users"));
+                request(GET, "/api/v1/admin/roles"),
+                request(PATCH, "/api/v1/admin/users/" + SAMPLE_ID));
         for (MockHttpServletRequestBuilder builder : undeclared) {
             mockMvc.perform(builder).andExpect(status().isUnauthorized());
         }

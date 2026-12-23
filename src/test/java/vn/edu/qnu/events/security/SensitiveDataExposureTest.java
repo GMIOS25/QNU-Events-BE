@@ -53,7 +53,9 @@ class SensitiveDataExposureTest {
      */
     private static final Set<String> REVIEWED_OPAQUE_MAP_FIELDS = Set.of(
             "ApiError.details",
-            "NotificationResponse.payload");
+            "NotificationResponse.payload",
+            // QE-207: che khóa nhạy cảm trong AuditLogQueryService.redact (A-AUD-04)
+            "AuditLogItem.details");
 
     /**
      * Endpoint điểm danh trả {@code ResponseEntity<String>} (body JSON lưu sẵn để replay idempotency), nên không suy

@@ -113,7 +113,10 @@ WHERE user_id IN (
     SELECT id FROM app_user
     WHERE login_id LIKE 'perf_sv_%'
        OR student_code LIKE '5999%'
-       OR LOWER(COALESCE(email, '')) LIKE 'p3_sv_%@st.qnu.edu.vn'
+       OR student_code LIKE '0599%'
+       OR student_code LIKE '5998%'
+       OR student_code LIKE '0598%'
+       OR LOWER(COALESCE(email, '')) LIKE 'p3_%@st.qnu.edu.vn'
 );
 
 DELETE FROM outbox_events
@@ -124,7 +127,10 @@ WHERE user_id IN (
     SELECT id FROM app_user
     WHERE login_id LIKE 'perf_sv_%'
        OR student_code LIKE '5999%'
-       OR LOWER(COALESCE(email, '')) LIKE 'p3_sv_%@st.qnu.edu.vn'
+       OR student_code LIKE '0599%'
+       OR student_code LIKE '5998%'
+       OR student_code LIKE '0598%'
+       OR LOWER(COALESCE(email, '')) LIKE 'p3_%@st.qnu.edu.vn'
 );
 
 DELETE FROM advisor_class_assignment
@@ -132,7 +138,10 @@ WHERE user_id IN (
     SELECT id FROM app_user
     WHERE login_id LIKE 'perf_sv_%'
        OR student_code LIKE '5999%'
-       OR LOWER(COALESCE(email, '')) LIKE 'p3_sv_%@st.qnu.edu.vn'
+       OR student_code LIKE '0599%'
+       OR student_code LIKE '5998%'
+       OR student_code LIKE '0598%'
+       OR LOWER(COALESCE(email, '')) LIKE 'p3_%@st.qnu.edu.vn'
 );
 
 DELETE FROM credential_tokens
@@ -140,7 +149,10 @@ WHERE user_id IN (
     SELECT id FROM app_user
     WHERE login_id LIKE 'perf_sv_%'
        OR student_code LIKE '5999%'
-       OR LOWER(COALESCE(email, '')) LIKE 'p3_sv_%@st.qnu.edu.vn'
+       OR student_code LIKE '0599%'
+       OR student_code LIKE '5998%'
+       OR student_code LIKE '0598%'
+       OR LOWER(COALESCE(email, '')) LIKE 'p3_%@st.qnu.edu.vn'
 );
 
 DELETE FROM student_profile
@@ -148,7 +160,10 @@ WHERE user_id IN (
     SELECT id FROM app_user
     WHERE login_id LIKE 'perf_sv_%'
        OR student_code LIKE '5999%'
-       OR LOWER(COALESCE(email, '')) LIKE 'p3_sv_%@st.qnu.edu.vn'
+       OR student_code LIKE '0599%'
+       OR student_code LIKE '5998%'
+       OR student_code LIKE '0598%'
+       OR LOWER(COALESCE(email, '')) LIKE 'p3_%@st.qnu.edu.vn'
 );
 
 DELETE FROM auth_session
@@ -156,7 +171,10 @@ WHERE user_id IN (
     SELECT id FROM app_user
     WHERE login_id LIKE 'perf_sv_%'
        OR student_code LIKE '5999%'
-       OR LOWER(COALESCE(email, '')) LIKE 'p3_sv_%@st.qnu.edu.vn'
+       OR student_code LIKE '0599%'
+       OR student_code LIKE '5998%'
+       OR student_code LIKE '0598%'
+       OR LOWER(COALESCE(email, '')) LIKE 'p3_%@st.qnu.edu.vn'
 );
 
 DELETE FROM user_role
@@ -164,7 +182,10 @@ WHERE user_id IN (
     SELECT id FROM app_user
     WHERE login_id LIKE 'perf_sv_%'
        OR student_code LIKE '5999%'
-       OR LOWER(COALESCE(email, '')) LIKE 'p3_sv_%@st.qnu.edu.vn'
+       OR student_code LIKE '0599%'
+       OR student_code LIKE '5998%'
+       OR student_code LIKE '0598%'
+       OR LOWER(COALESCE(email, '')) LIKE 'p3_%@st.qnu.edu.vn'
 );
 
 -- Bảo vệ ràng buộc FK audit_logs.actor_id (bảng audit_logs bất biến theo trigger)
@@ -172,7 +193,10 @@ DELETE FROM app_user
 WHERE (
     login_id LIKE 'perf_sv_%'
     OR student_code LIKE '5999%'
-    OR LOWER(COALESCE(email, '')) LIKE 'p3_sv_%@st.qnu.edu.vn'
+    OR student_code LIKE '0599%'
+    OR student_code LIKE '5998%'
+    OR student_code LIKE '0598%'
+    OR LOWER(COALESCE(email, '')) LIKE 'p3_%@st.qnu.edu.vn'
 )
 AND id NOT IN (
     SELECT actor_id FROM audit_logs WHERE actor_id IS NOT NULL

@@ -1,0 +1,61 @@
+=== QE-51 LIVE BUG REPRODUCTION PROBE LOG ===
+Timestamp: 2026-12-20T11:56:51.059Z
+BE: http://127.0.0.1:8080 | FE: http://localhost:5173
+
+--- [BUG-BE-01] SoD Violation: Dual-role STUDENT+CLASS_REPRESENTATIVE self-approves own evidence ---
+Register status=201 | Submit evidence status=201 evidenceId=2b6b1821-4a34-4e74-a133-660c2cae92c5 attStatus=PENDING
+Self-approve POST /api/v1/review/evidences/2b6b1821-4a34-4e74-a133-660c2cae92c5/approve -> HTTP 200
+Response: {"status":"ACCEPTED","studentId":"648e5c5c-4833-4a83-b26b-acf7b67c8cdd"}
+VERDICT: REPRODUCED (BUG CONFIRMED)
+
+--- [BUG-BE-02] R9 Hardening: must_change_password=true allowed on /auth/me & /events ---
+Login mustChangePassword=true | status=200
+GET /api/v1/auth/me -> HTTP 200 (mustChangePassword=true)
+GET /api/v1/events -> HTTP 200 (totalElements=1)
+VERDICT: REPRODUCED (BUG CONFIRMED)
+
+--- [BUG-BE-03] CVHT sees events on /events/calendar but empty on /events and 404 on /events/{id} ---
+Today(VN)=2026-12-20 | GET /api/v1/events/calendar -> HTTP 200, count=2, containsProbeEvent=true
+GET /api/v1/events -> HTTP 200, totalElements=0
+GET /api/v1/events/e5648e83-d11d-47ac-bfc0-6eb5c22affc8 -> HTTP 404 body={"code":"NOT_FOUND","message":"Không tìm thấy tài nguyên yêu cầu.","details":{},"traceId":"5a65dc89-f343-4b56-93ee-9c8698b67bf5","timestamp":"2026-12-20T11:56:55.283815600Z"}
+VERDICT: REPRODUCED (BUG CONFIRMED)
+
+--- [BUG-BE-04] EventSummary omits registrationDeadline on full-quota active event ---
+Summary has registrationDeadline=false | registrationOpen=false | remainingQuota=0
+Detail has registrationDeadline=2026-12-20T12:56:55Z | registrationOpen=false | remainingQuota=0
+
+--- [BUG-BE-05] Cross-owner error status inconsistency (403 vs 404) ---
+PUT /api/v1/events/{id} -> HTTP 403 (FORBIDDEN)
+GET /api/v1/events/{id} -> HTTP 404 (NOT_FOUND)
+GET /api/v1/events/{id}/participants -> HTTP 404 (NOT_FOUND)
+GET /api/v1/events/{id}/export?format=csv -> HTTP 404 (NOT_FOUND)
+VERDICT: REPRODUCED (BUG CONFIRMED)
+
+[BUG-BE-04 UI] /events card shows 'Đã đóng đăng ký'=true | /events/{id} shows 'Đăng ký danh sách chờ'=true
+VERDICT [BUG-BE-04]: REPRODUCED (BUG CONFIRMED)
+
+--- [BUG-FE-01] GPS event owner has no UI entry to EventParticipantsMonitor ---
+BE GET /api/v1/events/6208871f-f912-4327-81d0-92cb85bb3f3e/participants -> HTTP 200
+FE /events/6208871f-f912-4327-81d0-92cb85bb3f3e: hasQrScreenButton=false | hasMonitorButton=false
+VERDICT: REPRODUCED (BUG CONFIRMED)
+
+--- [BUG-FE-02] CVHT sees /events sidebar link with misleading empty text ---
+CVHT sidebar has /events=false | heading 'Khám phá sự kiện'=true | empty 'Chưa có sự kiện dành cho lớp bạn'=true
+VERDICT: NOT REPRODUCED
+
+--- [BUG-FE-03] OrganizationCatalogImportTab stale preview remains committable after importMode change ---
+importMode changed UPSERT -> CREATE_ONLY | commitButtonStillEnabled=true | hasStaleWarning=false
+VERDICT: REPRODUCED (BUG CONFIRMED)
+
+--- [BUG-FE-04] EventParticipantsMonitor render-phase setState (EventParticipantsMonitor.tsx:573-575) ---
+Console warnings/errors captured over 6s poll window: 1
+  [error] Failed to load resource: the server responded with a status of 409 (Conflict)
+Note: Dev-mode React strict warning is visible in source at EventParticipantsMonitor.tsx:573-575 (if (loadedNow && ...) setLastLoaded(...)).
+
+--- [BUG-FE-05] Vite 8.3.6 Critical Dev-Server RCE (GHSA-p4f5-76q4-ffq7) ---
+Confirmed via npm audit --package-lock-only (see 03_fe_readonly_gates_and_playwright_e2e.txt): vite 8.3.0-8.3.6 Critical.
+vite.config.ts:12 sets server.host: true and line 13 sets allowedHosts: [".trycloudflare.com", ".loca.lt"].
+Production runtime (--omit=dev) has 0 vulnerabilities.
+
+--- Cleanup temporary probe fixtures (preserving audit_logs) ---
+Cleaned events=4, bcsAssign=1, advisorAssign=1, tempUsers=3, files=1

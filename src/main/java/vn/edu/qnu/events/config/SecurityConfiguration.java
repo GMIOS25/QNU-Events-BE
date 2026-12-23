@@ -33,13 +33,18 @@ import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import vn.edu.qnu.events.audit.AuditService;
+import vn.edu.qnu.events.auth.AppUserRepository;
+import vn.edu.qnu.events.auth.MustChangePasswordFilter;
 import vn.edu.qnu.events.auth.SessionJwtValidator;
 import vn.edu.qnu.events.common.ApiError;
 import vn.edu.qnu.events.common.ErrorCode;
@@ -52,6 +57,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -71,7 +77,9 @@ public class SecurityConfiguration {
             @Value("${springdoc.api-docs.enabled:false}") boolean docsEnabled,
             AuthenticationEntryPoint authenticationEntryPoint,
             AccessDeniedHandler accessDeniedHandler,
-            JwtAuthenticationConverter jwtAuthenticationConverter
+            JwtAuthenticationConverter jwtAuthenticationConverter,
+            ObjectProvider<AppUserRepository> appUserRepositoryProvider,
+            ObjectProvider<ObjectMapper> objectMapperProvider
     ) throws Exception {
         http.cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
@@ -79,6 +87,18 @@ public class SecurityConfiguration {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .headers(headers -> headers
+                        .referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
+                        .addHeaderWriter(new StaticHeadersWriter(
+                                "Permissions-Policy", "camera=(), microphone=(), geolocation=()"))
+                        .addHeaderWriter((request, response) -> {
+                            String uri = request.getRequestURI();
+                            if (uri != null && (uri.startsWith("/api/") || uri.startsWith("/actuator/"))) {
+                                response.setHeader("Content-Security-Policy",
+                                        "default-src 'none'; frame-ancestors 'none'");
+                            }
+                        })
+                )
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler)
@@ -91,7 +111,8 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(requests -> {
                     // Public endpoints
                     requests.requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll();
-                    requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh").permitAll();
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/google", "/api/v1/auth/refresh",
+                            "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password", "/api/v1/auth/activate").permitAll();
 
                     if (docsEnabled) {
                         requests.requestMatchers(
@@ -103,14 +124,33 @@ public class SecurityConfiguration {
                     // Authenticated general endpoints
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/logout", "/api/v1/auth/logout-all").authenticated();
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/auth/me").authenticated();
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/auth/change-password").authenticated();
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/me/notifications").authenticated();
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/activity-categories").authenticated();
                     requests.requestMatchers(HttpMethod.PATCH, "/api/v1/me/notifications/{id}/read", "/api/v1/me/notifications/read-all")
                             .authenticated();
 
-                    // Event listing & viewing: STUDENT, CLASS_REPRESENTATIVE, CVHT or EVENT_OWNER
+                    // Event calendar by role scope: STUDENT, CVHT or EVENT_OWNER; must precede the {id} rule (UC007 / QE-105; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/events/calendar")
+                            .hasAnyRole("STUDENT", "CVHT", "EVENT_OWNER");
+
+                    // Event participants roster for the event owner (UC008/UC021 / QE-75; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/participants")
+                            .hasRole("EVENT_OWNER");
+
+                    // Event attendance CSV/XLSX export: EVENT_OWNER (own events) or SYSTEM_ADMIN (UC027 / QE-63; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/export")
+                            .hasAnyRole("EVENT_OWNER", "SYSTEM_ADMIN");
+                    // Read-only export lookups: admin event picker (SYSTEM_ADMIN) & department dropdown (EVENT_OWNER/SYSTEM_ADMIN) (UC027 / QE-63; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/exports/events")
+                            .hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/exports/departments")
+                            .hasAnyRole("EVENT_OWNER", "SYSTEM_ADMIN");
+
+                    // Event listing & viewing: STUDENT or EVENT_OWNER only. CVHT reads assigned-class events through
+                    // the calendar; EventService has no data scope for CVHT or CLASS_REPRESENTATIVE.
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events", "/api/v1/events/{id}")
-                            .hasAnyRole("STUDENT", "CLASS_REPRESENTATIVE", "CVHT", "EVENT_OWNER");
+                            .hasAnyRole("STUDENT", "EVENT_OWNER");
 
                     // Event management: EVENT_OWNER
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events").hasRole("EVENT_OWNER");
@@ -131,6 +171,23 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.DELETE, "/api/v1/admin/class-assignments/bcs/{id}", "/api/v1/admin/class-assignments/advisor/{id}")
                             .hasRole("SYSTEM_ADMIN");
 
+                    // Account management (roles, lock): SYSTEM_ADMIN (UC002 / QE-35; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/users", "/api/v1/admin/users/{id}")
+                            .hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.POST,
+                            "/api/v1/admin/users/{id}/grant-role",
+                            "/api/v1/admin/users/{id}/revoke-role",
+                            "/api/v1/admin/users/{id}/lock",
+                            "/api/v1/admin/users/{id}/unlock"
+                    ).hasRole("SYSTEM_ADMIN");
+
+                    // Activation / reset links and the department list for account management (UC002 / QE-73; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.POST,
+                            "/api/v1/admin/users/{id}/activation-link",
+                            "/api/v1/admin/users/{id}/reset-link"
+                    ).hasRole("SYSTEM_ADMIN");
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/departments").hasRole("SYSTEM_ADMIN");
+
                     // Student CSV/XLSX import & template download: SYSTEM_ADMIN (UC025 / QE-62)
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/admin/imports/students").hasRole("SYSTEM_ADMIN");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/imports/students/template").hasRole("SYSTEM_ADMIN");
@@ -149,6 +206,10 @@ public class SecurityConfiguration {
                             "/api/v1/admin/imports/classes/template"
                     ).hasRole("SYSTEM_ADMIN");
 
+                    // Audit log search: SYSTEM_ADMIN, read-only (UC028 / QE-23, QE-207; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/audit-logs", "/api/v1/admin/audit-logs/actions")
+                            .hasRole("SYSTEM_ADMIN");
+
                     // Student registration & attendance: STUDENT
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/registrations").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/registrations/me").hasRole("STUDENT");
@@ -157,6 +218,7 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/attendance/gps").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/attendance/evidence").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/attendance/proxy").hasRole("STUDENT");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/events/{id}/attendance/offline-sync").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/events/{id}/attendance/me").hasRole("STUDENT");
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/me/history").hasRole("STUDENT");
 
@@ -179,9 +241,22 @@ public class SecurityConfiguration {
                     requests.requestMatchers(HttpMethod.GET, "/api/v1/owner/appeals").hasRole("EVENT_OWNER");
                     requests.requestMatchers(HttpMethod.POST, "/api/v1/owner/appeals/{id}/decide").hasRole("EVENT_OWNER");
 
+                    // No-show restriction student lookup & manual lift (QE-14 / UC014; R8: review by @GMIOS25)
+                    requests.requestMatchers(HttpMethod.GET, "/api/v1/me/restrictions").hasRole("STUDENT");
+                    requests.requestMatchers(HttpMethod.POST, "/api/v1/restrictions/{id}/lift").hasRole("EVENT_OWNER");
+
                     // Deny all other requests
                     requests.anyRequest().denyAll();
                 });
+
+        AppUserRepository appUserRepository = appUserRepositoryProvider.getIfAvailable();
+        if (appUserRepository != null) {
+            ObjectMapper objectMapper = objectMapperProvider.getIfAvailable(SecurityConfiguration::createFallbackObjectMapper);
+            http.addFilterAfter(
+                    new MustChangePasswordFilter(appUserRepository, objectMapper),
+                    BearerTokenAuthenticationFilter.class
+            );
+        }
 
         return http.build();
     }
@@ -205,6 +280,14 @@ public class SecurityConfiguration {
     public static final String DEV_FALLBACK_JWT_SECRET =
             "qnu-events-dev-secret-key-must-be-at-least-256-bits-long-for-hmac-sha256!";
     private static final int MIN_JWT_SECRET_BYTES = 32;
+    private static final List<String> PLACEHOLDER_SECRET_MARKERS = List.of(
+            "REPLACE_WITH",
+            "CHANGE_ME",
+            "CHANGEME",
+            "PLACEHOLDER",
+            "YOUR_SECRET",
+            "EXAMPLE_SECRET"
+    );
 
     @Bean
     JwtDecoder jwtDecoder(
@@ -225,10 +308,28 @@ public class SecurityConfiguration {
         return decoder;
     }
 
+    public static boolean isPlaceholderSecret(String secret) {
+        if (secret == null || secret.isBlank()) {
+            return false;
+        }
+        String upper = secret.toUpperCase(Locale.ROOT);
+        for (String marker : PLACEHOLDER_SECRET_MARKERS) {
+            if (upper.contains(marker)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static String resolveJwtSecret(String jwtSecret, Environment environment) {
-        if (jwtSecret != null && !jwtSecret.isBlank()
-                && jwtSecret.getBytes(StandardCharsets.UTF_8).length >= MIN_JWT_SECRET_BYTES) {
-            return jwtSecret;
+        String trimmed = jwtSecret != null ? jwtSecret.trim() : "";
+        if (isPlaceholderSecret(trimmed)) {
+            throw new IllegalStateException(
+                    "JWT_SECRET không được sử dụng giá trị giữ chỗ (placeholder). Hãy đặt khóa ngẫu nhiên >= 32 byte."
+            );
+        }
+        if (!trimmed.isEmpty() && trimmed.getBytes(StandardCharsets.UTF_8).length >= MIN_JWT_SECRET_BYTES) {
+            return trimmed;
         }
         if (environment != null && environment.acceptsProfiles(Profiles.of("dev", "demo", "test"))) {
             return DEV_FALLBACK_JWT_SECRET;
@@ -370,7 +471,7 @@ public class SecurityConfiguration {
                 "Authorization", "Content-Type", "Idempotency-Key",
                 "X-Request-Id", "X-Trace-Id", "X-XSRF-TOKEN"
         ));
-        configuration.setExposedHeaders(List.of("X-Request-Id", "X-Trace-Id"));
+        configuration.setExposedHeaders(List.of("X-Request-Id", "X-Trace-Id", "Content-Disposition", "X-Export-Row-Count"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

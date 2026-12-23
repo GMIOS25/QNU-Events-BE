@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,7 +17,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import vn.edu.qnu.events.registration.RegistrationStatus;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -26,15 +30,21 @@ public class EventController {
     private final EventService eventService;
     private final EventLifecycleService eventLifecycleService;
     private final EventEditService eventEditService;
+    private final EventCalendarService eventCalendarService;
+    private final EventParticipantsService eventParticipantsService;
 
     public EventController(
             EventService eventService,
             EventLifecycleService eventLifecycleService,
-            EventEditService eventEditService
+            EventEditService eventEditService,
+            EventCalendarService eventCalendarService,
+            EventParticipantsService eventParticipantsService
     ) {
         this.eventService = eventService;
         this.eventLifecycleService = eventLifecycleService;
         this.eventEditService = eventEditService;
+        this.eventCalendarService = eventCalendarService;
+        this.eventParticipantsService = eventParticipantsService;
     }
 
     @PostMapping
@@ -82,6 +92,27 @@ public class EventController {
             @PageableDefault(size = 20) Pageable pageable
     ) {
         return eventService.listEvents(q, activityType, perspective, pageable);
+    }
+
+    @GetMapping("/calendar")
+    public List<CalendarEventItem> calendar(
+            @RequestParam CalendarView view,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
+            @RequestParam(name = "as", required = false) CalendarPerspective perspective
+    ) {
+        return eventCalendarService.calendar(view, from, to, perspective);
+    }
+
+    @GetMapping("/{id}/participants")
+    public EventParticipantsPage participants(
+            @PathVariable UUID id,
+            @RequestParam(required = false) RegistrationStatus status,
+            @RequestParam(required = false) ParticipantAttendance attendance,
+            @RequestParam(required = false) String q,
+            @PageableDefault(size = 20) Pageable pageable
+    ) {
+        return eventParticipantsService.participants(id, status, attendance, q, pageable);
     }
 
     @GetMapping("/{id}")

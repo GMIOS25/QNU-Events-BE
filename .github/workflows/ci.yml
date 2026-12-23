@@ -49,3 +49,19 @@ jobs:
           path: |
             target/surefire-reports/
             target/failsafe-reports/
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build production container image
+        run: docker build -t qnu-events-be:ci .
+      - name: Scan Backend Docker image with Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: qnu-events-be:ci
+          scan-type: image
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
