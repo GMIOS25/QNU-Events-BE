@@ -610,6 +610,7 @@ public class EventService {
                 e.getLocation(),
                 e.getStartAt(),
                 e.getEndAt(),
+                e.getRegistrationDeadline(),
                 e.getQuotaTotal(),
                 e.getRegisteredCount(),
                 remainingQuota,

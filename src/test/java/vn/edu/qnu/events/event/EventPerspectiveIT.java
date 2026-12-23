@@ -246,6 +246,38 @@ class EventPerspectiveIT {
                 .andExpect(jsonPath("$.hasRegistrations").value(true));
     }
 
+    @Test
+    @DisplayName("QE-215: sự kiện đã hết suất nhưng còn hạn đăng ký có registrationDeadline trong danh sách, đồng nhất với trang chi tiết")
+    void listItemCarriesRegistrationDeadlineWhenFullAndWaitlistOpen() throws Exception {
+        // Đã bắt đầu, đủ suất nên cổng đăng ký đóng, nhưng hàng chờ còn mở tới hạn đăng ký.
+        String marker = "QE215S" + System.nanoTime();
+        Instant deadline = Instant.now().plus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+        Event fullEvent = EventLifecycleTestSupport.newEvent(ownerId, marker + " đã hết suất, còn hạn đăng ký",
+                EventStatus.PUBLISHED, deadline, attendanceOpenAt(), attendanceCloseAt(), Set.of(K49CNTT1));
+        fullEvent.setStartAt(Instant.now().minus(30, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.SECONDS));
+        fullEvent.setQuotaTotal(1);
+        fullEvent.setRegisteredCount(1);
+        fullEvent = save(fullEvent);
+        register(fullEvent.getId(), userId("sv001"), RegistrationStatus.REGISTERED);
+        String waitingStudentToken = login("sv002");
+
+        String detailBody = detail(fullEvent.getId(), "STUDENT", waitingStudentToken)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        String detailDeadline = JsonPath.read(detailBody, "$.registrationDeadline");
+
+        for (String token : List.of(waitingStudentToken, ownerToken)) {
+            List<Map<String, Object>> items = listItems(null, marker, token);
+
+            assertThat(items).hasSize(1);
+            assertThat(items.getFirst())
+                    .containsKey("registrationDeadline")
+                    .containsEntry("registrationDeadline", detailDeadline)
+                    .containsEntry("registrationOpen", false)
+                    .containsEntry("remainingQuota", 0);
+        }
+    }
+
     // Tạo phiên và token trực tiếp (không đăng ký nhập) để không sinh audit_logs tham chiếu tài khoản, sau test xóa được.
     private UUID createDualRoleUser() {
         String passwordHash = jdbcClient.sql("SELECT password_hash FROM app_user WHERE login_id = 'owner01'")

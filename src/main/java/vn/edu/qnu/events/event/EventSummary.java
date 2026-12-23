@@ -9,6 +9,7 @@ public record EventSummary(
         String location,
         Instant startAt,
         Instant endAt,
+        Instant registrationDeadline,
         int quotaTotal,
         int registeredCount,
         int remainingQuota,
