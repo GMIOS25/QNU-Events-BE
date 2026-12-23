@@ -282,8 +282,8 @@ class RbacFiveRoleNegativeIT {
                 Probe.json(HttpMethod.POST, "/api/v1/restrictions/" + sampleId + "/lift",
                         "{\"reason\":\"test\"}", OWNER),
                 // Core Sprint 1-2 endpoints representing every role boundary
-                Probe.of(HttpMethod.GET, "/api/v1/events", STUDENT, BCS, CVHT, OWNER),
-                Probe.of(HttpMethod.GET, "/api/v1/events/" + sampleId, STUDENT, BCS, CVHT, OWNER),
+                Probe.of(HttpMethod.GET, "/api/v1/events", STUDENT, OWNER),
+                Probe.of(HttpMethod.GET, "/api/v1/events/" + sampleId, STUDENT, OWNER),
                 Probe.json(HttpMethod.POST, "/api/v1/events", "{}", OWNER),
                 Probe.of(HttpMethod.GET, "/api/v1/events/" + sampleId + "/qr", OWNER),
                 Probe.of(HttpMethod.GET, "/api/v1/classes", OWNER, ADMIN),
@@ -622,12 +622,13 @@ class RbacFiveRoleNegativeIT {
         Attendance att2 = saveAttendance(event.getId(), sv003Id, "EVIDENCE", "PENDING");
         AttendanceEvidence ev2 = saveEvidenceWithFile(event.getId(), att2.getId(), sv003Id, sv003Id, false, null);
 
-        // 1. Pure BCS gets empty list on /events and 404 on /events/{id}
+        // 1. Pure BCS is forbidden on /events and /events/{id} (QE-214: only STUDENT and EVENT_OWNER use these endpoints)
         mockMvc.perform(get("/api/v1/events").header("Authorization", "Bearer " + pureBcsToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(0));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
         mockMvc.perform(get("/api/v1/events/" + event.getId()).header("Authorization", "Bearer " + pureBcsToken))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
         // 2. Assign pure BCS to K49CNTT1 -> sees sv001 (class1) only, blocked from sv003 (class2)
         UUID assignmentId = insertBcsAssignment(pureBcsUserId, k49Class1Id);
@@ -763,11 +764,13 @@ class RbacFiveRoleNegativeIT {
                         .param("as", "STUDENT")
                         .header("Authorization", "Bearer " + tempCvhtToken))
                 .andExpect(status().isForbidden());
+        // QE-214: CVHT reads assigned-class events through the calendar only; list and detail are forbidden
         mockMvc.perform(get("/api/v1/events").header("Authorization", "Bearer " + tempCvhtToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(0));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
         mockMvc.perform(get("/api/v1/events/" + class1Pub.getId()).header("Authorization", "Bearer " + tempCvhtToken))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
         // Immediate revocation (A-QE103-02)
         mockMvc.perform(delete("/api/v1/admin/class-assignments/advisor/" + advAssignId)
