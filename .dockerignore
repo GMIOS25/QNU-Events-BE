@@ -3,7 +3,10 @@
 .mvn/wrapper/*.jar
 target
 data
-deploy
+deploy/*
+!deploy/staging/
+deploy/staging/*
+!deploy/staging/compose.staging.yaml
 docs/*
 !docs/import-contract/
 docs/import-contract/*
@@ -12,3 +15,4 @@ docs/import-contract/*
 .env
 .env.*
 !.env.example
+!deploy/staging/.env.staging.example
