@@ -8,6 +8,8 @@ RUN mvn -B -ntp dependency:go-offline
 
 COPY src src
 COPY docs/import-contract/samples docs/import-contract/samples
+COPY deploy/staging/compose.staging.yaml deploy/staging/compose.staging.yaml
+COPY deploy/staging/.env.staging.example deploy/staging/.env.staging.example
 RUN mvn -B -ntp package
 
 FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70 AS runtime
