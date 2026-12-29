@@ -39,6 +39,7 @@
    - `STAGING_DOMAIN`: tên miền đã trỏ bản ghi DNS `A/AAAA` về IP máy chủ Staging (vd: `staging-events.qnu.edu.vn`).
    - `TLS_EMAIL`: email nhận cảnh báo chứng chỉ Let's Encrypt.
    - `CORS_ALLOWED_ORIGINS=https://<STAGING_DOMAIN>` (cấm `*` — `SecurityConfiguration` chặn khởi động nếu chứa `*`).
+   - `APP_AUTH_CLIENT_BASE_URL=https://<STAGING_DOMAIN>`: địa chỉ frontend gốc để sinh liên kết kích hoạt tài khoản và đặt lại mật khẩu trên staging (bắt buộc khai báo, tránh rơi về `http://localhost:5173`).
    - `GOOGLE_CLIENT_ID`: OAuth2 Web Client ID cấu hình trên Google Cloud Console (`Q-AUTH-03`) với Authorized JavaScript Origin = `https://<STAGING_DOMAIN>`.
    - Kiểm tra cờ bảo mật Production/Staging:
      - `SEED_DEMO_DATA=false` *(bắt buộc tắt seed mật khẩu mẫu)*
