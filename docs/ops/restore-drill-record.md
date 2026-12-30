@@ -1,6 +1,6 @@
 # Biên bản Diễn tập Khôi phục — RPO/RTO (`QE-48` / `QE-206`)
 
-> **Lần 1 — diễn tập cục bộ, `20/12/2026`.** Chạy lại trên VPS staging khi được cấp hạ tầng (`A-BKP-05`) và bổ sung "Lần 2" vào biên bản này.
+> **Lần 1 — diễn tập cục bộ, `20/12/2026`** (§1–§6). **Lần 2 — VPS staging, `30/12/2026`** (§7).
 > Mục tiêu `NFR-QUAL-004`: **RPO ≤ 15 phút**, **RTO ≤ 4 giờ**. Quy trình theo [`backup-restore-runbook.md`](backup-restore-runbook.md).
 > Mọi mốc giờ là UTC, lấy từ log của chính các lệnh trong lần chạy (`R1`).
 
@@ -92,6 +92,61 @@ Sự cố mô phỏng **mất máy chủ dữ liệu**: dừng backend, `docker 
 - Chưa có bản sao ngoài máy chủ (`A-BKP-05`): nếu mất cả máy chứa `BACKUP_ROOT` thì không khôi phục được — lần 2 cần diễn tập khôi phục từ bản sao off-host.
 - RTO tính từ lúc phát hiện sự cố; chưa tính thời gian cấp máy chủ mới khi mất hẳn VPS.
 
-## 7. Lần 2 — VPS staging (chưa thực hiện)
+## 7. Lần 2 — VPS staging (`30/12/2026`)
 
-Khi có VPS: dùng `compose.staging.yaml` + `backup.cron.example`, dữ liệu như lần 1, ảnh kích thước thật hơn; đo lại RTO/RPO, thời gian một lần backup (F3) và diễn tập khôi phục từ bản sao off-host. Ghi kết quả vào mục này.
+### 7.1. Kết quả
+
+| Chỉ số | Mục tiêu | Đo được (lần 2, VPS) | Lần 1 (cục bộ) | Đánh giá |
+|---|---|---|---|---|
+| **RTO** (dừng backend → backend `readiness` `UP`) | ≤ 4 giờ | **39,6 giây** (`14:37:26.0` → `14:38:05.7`) | 3 phút 15 giây | ✅ Đạt |
+| **Dữ liệu mất thực tế** | ≤ 15 phút | **8 phút 01 giây** — mất đúng 7 bản ghi đánh dấu `[DRILL-024..030]` (`14:30:25` → `14:36:29`); `[DRILL-023]` (`14:29:25`) còn | 10 phút 24 giây | ✅ Đạt |
+| **RPO xấu nhất** với cron `*/10` (`A-BKP-07`) | ≤ 15 phút | 10 phút + một lần backup (`12`–`17` giây) ≈ **10 phút 17 giây** | ≈ 16,5 phút (`*/15`) | ✅ Đạt |
+| Toàn vẹn sau khôi phục | Không mất/hỏng ngoài khoảng RPO | `2.065/2.065` ảnh khớp SHA-256 với manifest; `0` khóa ảnh trong DB thiếu file; số dòng `app_user`/`registrations`/`attendances`/`attendance_evidences` không đổi | — | ✅ Đạt |
+
+### 7.2. Môi trường
+
+| Thành phần | Giá trị |
+|---|---|
+| Máy chủ | VPS Ubuntu 24.04.1, `2` vCPU, `3,8 GB` RAM, ổ `22 GB` (dùng chung với một dự án khác; không đụng tới container của dự án đó) |
+| Docker | Engine `29.1.3`, Compose `2.40.3` |
+| Ứng dụng | `main` `5e2a7df`, `deploy/staging/compose.staging.yaml` + overlay VPS (Caddy edge sau reverse proxy chung), Flyway `2` |
+| Dữ liệu | 7 tài khoản nền như `DemoDataSeeder` + `scripts/seed-qa-dataset.sql` (A2): `verify-qa-dataset.sql` **PASS** — `3.113` SV tổng hợp, `41.963` bản ghi nghiệp vụ, `0` vi phạm; `0` PII thật |
+| Mật khẩu tài khoản diễn tập | Mọi tài khoản QA/nền mang hash không dùng được (seed A2 sao chép hash `Demo@12345` của `sv001`, tránh mở ~3.000 tài khoản mật khẩu công khai trên staging); riêng `owner01` có mật khẩu ngẫu nhiên chỉ lưu trên VPS trong lúc diễn tập |
+| Ảnh minh chứng | `2.065` dòng, mỗi dòng đổi sang khóa riêng `ev_<id>.jpg\|png` (F4) với tệp tổng hợp `51.914` byte; tổng `106 MB` trong volume `evidence_staging_data` |
+| Sao lưu | Cron `*/10` tạm thời (`/etc/cron.d`), `BACKUP_ROOT` riêng cho diễn tập, `KEEP_DAYS=7` |
+| Tải ghi | Mỗi `60` giây: đăng nhập `owner01` + `POST /api/v1/events` tạo nháp `[DRILL-nnn] <giờ UTC>` |
+
+### 7.3. Diễn biến (UTC)
+
+| Mốc | Sự kiện | Ghi chú |
+|---|---|---|
+| `14:06:21` | Backup trạng thái gốc của staging (S0) | Dùng để trả staging về như cũ sau diễn tập |
+| `14:06:24` → `14:06:36` | Nạp dữ liệu, kiểm `verify-qa-dataset.sql`, tạo `2.065` tệp ảnh | |
+| `14:07:10` | Bắt đầu ghi đánh dấu | `[DRILL-001]` → `201` |
+| `14:20:01` → `14:20:18` | Backup cron #1 `BACKUP_OK` | **`17,1` giây**, chép lần đầu `2.065` ảnh vào kho bản sao |
+| `14:30:01` → `14:30:14` | Backup cron #2 `BACKUP_OK` | **`13,3` giây**, ảnh mới `0` |
+| `14:37:26.0` | **Sự cố** — dừng backend | `[DRILL-030]` (`14:36:29`) là bản ghi cuối trước sự cố |
+| `14:37:26` → `14:37:37` | `restore.sh 20261230T143001Z --replace-live --yes-i-understand --evidence-volume …` | **`11` giây**: kiểm checksum bộ + kho bản sao `3` s, `pg_restore` `3` s, ảnh `4` s, hoán đổi DB `1` s |
+| `14:38:05.7` | Backend `readiness` `UP` | Spring khởi động ≈ `28` giây |
+| `14:38:30` | Ghi đánh dấu trả `201` trở lại | Lượt `14:37:29` không phục vụ được (đang khôi phục) |
+| `14:38:29` → `14:38:44` | Khôi phục nguội: `restore.sh … --target-db <mới> --evidence-dir <thư mục rỗng>` | **`14,8` giây**, chép `2.065/2.065` ảnh, khớp manifest — mô phỏng mất kho ảnh online |
+| `14:40:01` → `14:40:13` | Backup cron #3 trên DB đã khôi phục `BACKUP_OK` | `12,0` giây |
+| `14:42:23` → `14:42:56` | Dọn dẹp: khôi phục S0 (`--skip-evidence`, xem F5), xóa DB/ảnh/backup/cron diễn tập | Staging về đúng trạng thái trước diễn tập |
+
+Khôi phục `--replace-live` không xóa ảnh đang có nên ở bước sự cố `evidence_files_copied=0`; đường chép ảnh được kiểm riêng bằng lần khôi phục nguội ở trên. RAM đỉnh của mỗi lần `backup.sh`/`restore.sh` ≈ `52 MB`.
+
+### 7.4. Phát hiện
+
+| Mã | Phát hiện | Xử lý |
+|---|---|---|
+| **F3** (đo lại) | Trên VPS (volume Docker, Linux) một lần backup `12`–`17` giây và khôi phục nguội `14,8` giây cho `106 MB` ảnh — nhanh hơn lần 1 `5`–`10` lần. | Chưa cần tách lịch kiểm chứng ảnh ở quy mô này. |
+| **F5** | `restore.sh` dừng với "Ảnh ở đích không khớp manifest" khi khôi phục bộ backup **0 ảnh** vào thư mục/volume: `sha256sum -c` trên manifest rỗng báo `no checksum lines found`. Phát hiện trên VPS cùng ngày khi khôi phục bộ backup trạng thái gốc của staging (0 ảnh), trước lần 2. Khi lỗi, DB tạm `qnu_events_restoring_*` còn lại. | **Đã sửa trong PR này:** chỉ kiểm manifest khi khác rỗng (giống `verify_set_files`). Kiểm lại cục bộ: bản cũ tái hiện lỗi (`rc=1`); bản mới khôi phục bộ 0 ảnh (`rc=0`), bộ 1 ảnh vẫn kiểm checksum (`rc=0`), ảnh đích bị sửa vẫn bị chặn (`rc=1`). DB tạm còn sót khi lỗi: thêm `trap EXIT` xóa DB vừa khôi phục nếu script thoát lỗi **trước** bước hoán đổi (từ lúc hoán đổi trở đi giữ nguyên mọi DB để quay lui thủ công). Kiểm lại cục bộ: lỗi ảnh ở đích → DB tạm bị xóa, cả với `--replace-live` (DB đang chạy không đổi); khôi phục thành công → DB được giữ. |
+| **F6** | Staging chưa có cron backup và chưa có `BACKUP_ROOT`; cron dùng trong diễn tập là tạm thời và đã gỡ. | Cần cài cron `*/10` theo `backup.cron.example` (đã đổi sang `*/10` trong PR này) — phụ trách hạ tầng staging (A0). |
+| **F7** | Kho lưu trữ của job retention (`evidence_archive_staging_data`, `QE-203`) không nằm trong `backup.sh`/`restore.sh`. Lúc diễn tập kho này rỗng. | Ghi nhận; cần bổ sung trước khi bật `app.retention.enabled` (G9). |
+| **F8** | Cron coi `%` là xuống dòng; dòng cron có `%` không được escape sẽ chạy sai mà không ghi log (gặp ở cron tạm của diễn tập, không phải `backup.cron.example`). | Thêm lưu ý vào `backup.cron.example`. |
+
+### 7.5. Giới hạn của lần 2
+
+- Bản backup vẫn nằm trên chính VPS; **chưa diễn tập khôi phục từ bản sao ngoài máy chủ** (`A-BKP-05`).
+- Ảnh là tệp tổng hợp `~50 KB`; ảnh thật có thể tới `< 5 MB`/tệp nên thời gian chép/kiểm sẽ lớn hơn.
+- Sự cố mô phỏng là thay DB đang chạy (`--replace-live`), không xóa volume PostgreSQL; RTO chưa gồm thời gian phát hiện sự cố và quyết định khôi phục, cũng như cấp máy chủ mới khi mất hẳn VPS.
