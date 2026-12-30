@@ -78,6 +78,17 @@ if ! restore_dump_into "$TARGET_DB" < "$SET_DIR/db.dump"; then
   drop_db_if_exists "$TARGET_DB"
   die "pg_restore thất bại; đã xóa DB tạm '$TARGET_DB'."
 fi
+# Lỗi ở các bước kiểm sau (Flyway, bảng, ảnh) thì xóa DB vừa khôi phục, không để sót DB dở dang.
+# Bỏ đánh dấu ngay trước khi hoán đổi: từ đó mọi DB phải còn nguyên để quay lui thủ công.
+CLEANUP_DB="$TARGET_DB"
+cleanup_failed_restore() {
+  local rc=$?
+  if [ "$rc" -ne 0 ] && [ -n "$CLEANUP_DB" ]; then
+    drop_db_if_exists "$CLEANUP_DB" && log "Khôi phục thất bại; đã xóa DB tạm '$CLEANUP_DB'."
+  fi
+  exit "$rc"
+}
+trap cleanup_failed_restore EXIT
 COUNTS="$(check_restored_db "$TARGET_DB")"
 RESTORED_FLYWAY="$(pg_query "$FLYWAY_VERSION_SQL" "$TARGET_DB")"
 [ "$RESTORED_FLYWAY" = "$(info_get "$SET_DIR" flyway_version)" ] \
@@ -111,7 +122,10 @@ if [ "$SKIP_EVIDENCE" -eq 0 ]; then
         n=$((n + 1))
       fi
     done < /set/evidence.manifest
-    cd /dst && sha256sum -c -s /set/evidence.manifest || { echo "Ảnh ở đích không khớp manifest" >&2; exit 1; }
+    # Bộ backup 0 ảnh có manifest rỗng: sha256sum -c báo "no checksum lines found" nên bỏ qua (như verify_set_files).
+    if [ -s /set/evidence.manifest ]; then
+      cd /dst && sha256sum -c -s /set/evidence.manifest || { echo "Ảnh ở đích không khớp manifest" >&2; exit 1; }
+    fi
     echo "$n"' \
     -v "$(docker_host_path "$SET_DIR"):/set:ro" \
     -v "$(docker_host_path "$BACKUP_ROOT/evidence"):/mirror:ro" \
@@ -126,6 +140,7 @@ if [ "$SKIP_EVIDENCE" -eq 0 ]; then
 fi
 
 # ---------------------------------------------------------------- 4. (tùy chọn) hoán đổi DB đang chạy
+CLEANUP_DB=""
 if [ "$REPLACE_LIVE" -eq 1 ]; then
   OLD_DB="${LIVE_DB}_pre_restore_${STAMP,,}"
   log "Hoán đổi: '$LIVE_DB' -> '$OLD_DB', '$TARGET_DB' -> '$LIVE_DB'…"
