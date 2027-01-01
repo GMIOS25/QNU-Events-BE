@@ -96,6 +96,7 @@ class EvidenceReviewIT {
     private final List<UUID> createdEvidenceIds = new ArrayList<>();
     private final List<UUID> createdAssignmentIds = new ArrayList<>();
     private final List<UUID> createdUserIds = new ArrayList<>();
+    private final List<UUID> createdClassIds = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -143,6 +144,9 @@ class EvidenceReviewIT {
         for (UUID assignmentId : createdAssignmentIds) {
             jdbcTemplate.update("DELETE FROM bcs_class_assignment WHERE id = ?", assignmentId);
         }
+        for (UUID classId : createdClassIds) {
+            jdbcTemplate.update("DELETE FROM org_class WHERE id = ?", classId);
+        }
         for (UUID userId : createdUserIds) {
             jdbcTemplate.update("DELETE FROM auth_session WHERE user_id = ?", userId);
         }
@@ -150,6 +154,7 @@ class EvidenceReviewIT {
         createdAttendanceIds.clear();
         createdEventIds.clear();
         createdAssignmentIds.clear();
+        createdClassIds.clear();
         createdUserIds.clear();
     }
 
@@ -441,6 +446,95 @@ class EvidenceReviewIT {
         assertThat(finalEvidence.getReviewedAt()).isNotNull();
     }
 
+    @Test
+    @DisplayName("[QE-226] GET /api/v1/review/evidences/events hỗ trợ BCS thuần 0 lớp, loại lớp đã thu hồi, khử trùng và chặn rò chéo lớp")
+    void reviewEventOptionsEnforcePureBcsScopeDistinctAndOrdering() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        AppUser pureBcsNoClass = appUserRepository.saveAndFlush(new AppUser(
+                UUID.randomUUID(),
+                "bcs_pure_" + suffix,
+                passwordEncoder.encode(TEST_PASSWORD),
+                "BCS Thuần Không Lớp",
+                null,
+                null,
+                Set.of("CLASS_REPRESENTATIVE")
+        ));
+        createdUserIds.add(pureBcsNoClass.getId());
+        String pureBcsNoClassToken = login(pureBcsNoClass.getLoginId());
+
+        // BCS thuần 0 lớp -> 200 [] (không trả 403)
+        mockMvc.perform(get("/api/v1/review/evidences/events")
+                        .header("Authorization", "Bearer " + pureBcsNoClassToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        // Tạo 1 lớp rỗng và gán BCS thuần cho cả lớp rỗng lẫn K49CNTT1
+        UUID emptyClassId = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO org_class (id, code, name) VALUES (?, ?, ?)",
+                emptyClassId,
+                "QE226E" + suffix,
+                "Lớp rỗng QE-226"
+        );
+        createdClassIds.add(emptyClassId);
+
+        AppUser pureBcsTwoClasses = appUserRepository.saveAndFlush(new AppUser(
+                UUID.randomUUID(),
+                "bcs_two_" + suffix,
+                passwordEncoder.encode(TEST_PASSWORD),
+                "BCS Thuần Hai Lớp",
+                null,
+                null,
+                Set.of("CLASS_REPRESENTATIVE")
+        ));
+        createdUserIds.add(pureBcsTwoClasses.getId());
+        assignBcsToClass(pureBcsTwoClasses.getId(), emptyClassId, null);
+        assignBcsToClass(pureBcsTwoClasses.getId(), k49Class1Id, null);
+        String pureBcsTwoClassesToken = login(pureBcsTwoClasses.getLoginId());
+
+        Instant base = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MINUTES);
+        Event eventOlder = createPublishedEvent("Sự kiện cũ hơn", base.plus(1, ChronoUnit.HOURS));
+        Event eventTieB = createPublishedEvent("Sự kiện B cùng giờ", base.plus(2, ChronoUnit.HOURS));
+        Event eventTieA = createPublishedEvent("Sự kiện A cùng giờ", base.plus(2, ChronoUnit.HOURS));
+        Event eventClass2Only = createPublishedEvent("Sự kiện chỉ lớp 2", base.plus(3, ChronoUnit.HOURS));
+
+        // Nhiều minh chứng cùng lớp/cùng sự kiện -> chỉ trả 1 dòng distinct
+        createEvidence(eventOlder.getId(), sv1Id, sv1Id, false, "EVIDENCE", "PENDING");
+        createEvidence(eventOlder.getId(), sv2Id, sv2Id, false, "EVIDENCE", "ACCEPTED");
+        createEvidence(eventTieB.getId(), sv1Id, sv1Id, false, "EVIDENCE", "PENDING");
+        createEvidence(eventTieA.getId(), sv1Id, sv1Id, false, "EVIDENCE", "PENDING");
+        // Sự kiện chỉ có minh chứng của lớp 2 -> tuyệt đối không lọt vào danh sách BCS lớp 1
+        createEvidence(eventClass2Only.getId(), sv3Id, sv3Id, false, "EVIDENCE", "PENDING");
+
+        MvcResult result = mockMvc.perform(get("/api/v1/review/evidences/events")
+                        .header("Authorization", "Bearer " + pureBcsTwoClassesToken))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode options = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertThat(options).hasSize(3);
+        assertThat(options.get(0).get("id").asText()).isEqualTo(eventTieA.getId().toString());
+        assertThat(options.get(0).get("title").asText()).isEqualTo("Sự kiện A cùng giờ");
+        assertThat(options.get(1).get("id").asText()).isEqualTo(eventTieB.getId().toString());
+        assertThat(options.get(1).get("title").asText()).isEqualTo("Sự kiện B cùng giờ");
+        assertThat(options.get(2).get("id").asText()).isEqualTo(eventOlder.getId().toString());
+        assertThat(options.get(2).get("title").asText()).isEqualTo("Sự kiện cũ hơn");
+
+        // BCS đã thu hồi phân công -> 200 []
+        mockMvc.perform(get("/api/v1/review/evidences/events")
+                        .header("Authorization", "Bearer " + bcsRevokedToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        // Các vai trò không phải CLASS_REPRESENTATIVE -> 403
+        for (String nonBcsToken : List.of(sv1Token, ownerToken, adminToken)) {
+            mockMvc.perform(get("/api/v1/review/evidences/events")
+                            .header("Authorization", "Bearer " + nonBcsToken))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
     private AppUser createBcsUser(String loginId, String fullName, UUID classId) {
         AppUser user = new AppUser(
                 UUID.randomUUID(),
@@ -474,6 +568,10 @@ class EvidenceReviewIT {
     }
 
     private Event createPublishedEvent(String title) {
+        return createPublishedEvent(title, Instant.now().plus(1, ChronoUnit.HOURS));
+    }
+
+    private Event createPublishedEvent(String title, Instant startAt) {
         Instant now = Instant.now();
         Event event = new Event(
                 UUID.randomUUID(),
@@ -481,11 +579,11 @@ class EvidenceReviewIT {
                 title,
                 "Mô tả kiểm thử duyệt minh chứng QE-43",
                 "Hội trường A",
-                now.plus(1, ChronoUnit.HOURS),
-                now.plus(3, ChronoUnit.HOURS),
-                now.plus(30, ChronoUnit.MINUTES),
+                startAt,
+                startAt.plus(2, ChronoUnit.HOURS),
+                startAt.minus(30, ChronoUnit.MINUTES),
                 now.minus(15, ChronoUnit.MINUTES),
-                now.plus(2, ChronoUnit.HOURS),
+                startAt.plus(1, ChronoUnit.HOURS),
                 AttendanceMethod.EVIDENCE,
                 10,
                 3,

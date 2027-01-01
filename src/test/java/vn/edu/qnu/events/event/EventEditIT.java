@@ -144,8 +144,42 @@ class EventEditIT {
         assertThat(audits).hasSize(1);
         assertThat(audits.get(0)).containsEntry("outcome", "SUCCESS");
         Map<String, Object> details = detailsOf(audits.get(0));
-        assertThat(details.get("changedFields")).isEqualTo(List.of("title", "description", "quotaTotal"));
-        assertThat(details).containsEntry("quotaTotalFrom", 50).containsEntry("quotaTotalTo", 60);
+        assertThat(detailsOf(auditRows(event.getId(), "EVENT_UPDATE").get(0)).get("changedFields"))
+                .isEqualTo(List.of("title", "description", "quotaTotal"));
+        assertThat(detailsOf(auditRows(event.getId(), "EVENT_UPDATE").get(0)))
+                .containsEntry("quotaTotalFrom", 50).containsEntry("quotaTotalTo", 60);
+    }
+
+    @Test
+    @DisplayName("QE-226: sự kiện PUBLISHED có đăng ký gửi nguyên 4 trường REQ-EVT-003 và evidenceDeadline (kể cả khoảng trắng đầu/cuối ở participationConditions) khi đổi title/quotaTotal vẫn thành công")
+    void publishedEventWithLockedReqEvt003AndEvidenceDeadlineSucceedsWhenSentVerbatim() throws Exception {
+        Event event = publishedEvent("QE-226 sự kiện đủ metadata khóa", 50);
+        String conditionsWithWhitespace = "  Mang thẻ sinh viên\nCó mặt trước 15 phút  ";
+        Instant evidenceDeadline = event.getAttendanceCloseAt().plus(48, ChronoUnit.HOURS);
+        event.setBannerUrl("https://cdn.qnu.edu.vn/events/qe226-banner.png");
+        event.setOrganizerUnit("Khoa Công nghệ thông tin");
+        event.setParticipationConditions(conditionsWithWhitespace);
+        event.setParticipationFee("Miễn phí");
+        event.setEvidenceDeadline(evidenceDeadline);
+        event = eventRepository.saveAndFlush(event);
+        register(event.getId(), userId("sv001"), RegistrationStatus.REGISTERED, null, null);
+        setRegisteredCount(event.getId(), 1);
+
+        Map<String, Object> body = currentBody(event.getId());
+        body.put("title", "QE-226 tiêu đề đã cập nhật");
+        body.put("quotaTotal", 65);
+
+        updateEvent(event.getId(), body, ownerToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PUBLISHED"))
+                .andExpect(jsonPath("$.title").value("QE-226 tiêu đề đã cập nhật"))
+                .andExpect(jsonPath("$.quotaTotal").value(65))
+                .andExpect(jsonPath("$.bannerUrl").value("https://cdn.qnu.edu.vn/events/qe226-banner.png"))
+                .andExpect(jsonPath("$.organizerUnit").value("Khoa Công nghệ thông tin"))
+                .andExpect(jsonPath("$.participationConditions").value(conditionsWithWhitespace))
+                .andExpect(jsonPath("$.participationFee").value("Miễn phí"))
+                .andExpect(jsonPath("$.evidenceDeadline").value(evidenceDeadline.toString()))
+                .andExpect(jsonPath("$.version").value(event.getVersion() + 1));
     }
 
     @Test

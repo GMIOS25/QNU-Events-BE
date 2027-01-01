@@ -460,6 +460,63 @@ class EventParticipantsIT {
         assertThat(codes(page(list(event.getId()).param("attendance", "ACCEPTED")))).containsExactly("QE752", "QE751");
     }
 
+    @Test
+    @DisplayName("QE-226: trả cờ cảnh báo GPS cho EVENT_OWNER và ẩn tuyệt đối khỏi endpoint sinh viên (A-QE55-03)")
+    void exposesGpsSuspiciousFieldsToOwnerOnlyAndOmitsFromStudentEndpoints() throws Exception {
+        Event event = EventLifecycleTestSupport.newEvent(ownerId, "QE-226 sự kiện GPS", EventStatus.PUBLISHED,
+                START_AT.minus(2, ChronoUnit.HOURS), START_AT.minus(15, ChronoUnit.MINUTES), START_AT, Set.of(K49CNTT1));
+        event.setAttendanceMethod(AttendanceMethod.GPS);
+        event.setGpsLat(13.7589);
+        event.setGpsLng(109.2183);
+        event.setAllowedRadiusMeters(50);
+        event = eventRepository.saveAndFlush(event);
+        createdEventIds.add(event.getId());
+
+        UUID suspiciousStudent = student("Sinh viên GPS đáng ngờ", K49CNTT1, null);
+        UUID cleanGpsStudent = student("Sinh viên GPS bình thường", K49CNTT1, null);
+        UUID pendingStudent = student("Sinh viên chưa điểm danh", K49CNTT1, null);
+        register(event.getId(), suspiciousStudent, RegistrationStatus.REGISTERED, at(1), null);
+        register(event.getId(), cleanGpsStudent, RegistrationStatus.REGISTERED, at(2), null);
+        register(event.getId(), pendingStudent, RegistrationStatus.REGISTERED, at(3), null);
+
+        gpsAttendance(event.getId(), suspiciousStudent, "GPS", "ACCEPTED", at(5),
+                true, "LOW_GPS_ACCURACY", 12.5, 250.0);
+        gpsAttendance(event.getId(), cleanGpsStudent, "GPS", "ACCEPTED", at(6),
+                false, null, 8.2, 15.0);
+
+        Map<String, Map<String, Object>> rowsByCode = indexByCode(page(list(event.getId())));
+
+        assertThat(rowsByCode.get("QE751"))
+                .containsEntry("suspiciousFlag", true)
+                .containsEntry("suspiciousReason", "LOW_GPS_ACCURACY")
+                .containsEntry("checkinDistanceMeters", 12.5)
+                .containsEntry("gpsAccuracyMeters", 250.0);
+        assertThat(rowsByCode.get("QE752"))
+                .containsEntry("suspiciousFlag", false)
+                .containsEntry("checkinDistanceMeters", 8.2)
+                .containsEntry("gpsAccuracyMeters", 15.0)
+                .doesNotContainKey("suspiciousReason");
+        assertThat(rowsByCode.get("QE753"))
+                .doesNotContainKeys("suspiciousFlag", "suspiciousReason",
+                        "checkinDistanceMeters", "gpsAccuracyMeters");
+
+        String studentToken = "Bearer " + tokenFor(suspiciousStudent, "STUDENT");
+        String myAttendanceJson = mockMvc.perform(get("/api/v1/events/{id}/attendance/me", event.getId())
+                        .header(AUTHORIZATION, studentToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String myHistoryJson = mockMvc.perform(get("/api/v1/me/history")
+                        .header(AUTHORIZATION, studentToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        for (String leakedField : List.of("suspiciousFlag", "suspiciousReason",
+                "checkinDistanceMeters", "gpsAccuracyMeters")) {
+            assertThat(myAttendanceJson).doesNotContain(leakedField);
+            assertThat(myHistoryJson).doesNotContain(leakedField);
+        }
+    }
+
     // Hỗ trợ
 
     // Đăng nhập tài khoản demo, mật khẩu lấy từ cấu hình seed để test không chứa literal mật khẩu.
@@ -543,6 +600,39 @@ class EventParticipantsIT {
                 .param("method", method)
                 .param("status", status)
                 .param("recordedAt", Timestamp.from(recordedAt))
+                .update();
+    }
+
+    private void gpsAttendance(
+            UUID eventId,
+            UUID studentId,
+            String method,
+            String status,
+            Instant recordedAt,
+            boolean suspiciousFlag,
+            String suspiciousReason,
+            Double distanceMeters,
+            Double accuracyMeters
+    ) {
+        jdbcClient.sql("""
+                        INSERT INTO attendances (
+                            id, event_id, student_id, method, status, recorded_at, created_at,
+                            gps_lat, gps_lng, gps_accuracy, checkin_distance_meters, suspicious_flag, suspicious_reason
+                        ) VALUES (
+                            :id, :eventId, :studentId, :method, :status, :recordedAt, :recordedAt,
+                            13.7589, 109.2183, :accuracy, :distance, :suspiciousFlag, :suspiciousReason
+                        )
+                        """)
+                .param("id", UUID.randomUUID())
+                .param("eventId", eventId)
+                .param("studentId", studentId)
+                .param("method", method)
+                .param("status", status)
+                .param("recordedAt", Timestamp.from(recordedAt))
+                .param("accuracy", accuracyMeters)
+                .param("distance", distanceMeters)
+                .param("suspiciousFlag", suspiciousFlag)
+                .param("suspiciousReason", suspiciousReason)
                 .update();
     }
 

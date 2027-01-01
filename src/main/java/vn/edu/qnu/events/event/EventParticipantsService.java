@@ -38,7 +38,9 @@ public class EventParticipantsService {
             JOIN app_user u ON u.id = r.student_id
             LEFT JOIN org_class c ON c.id = u.class_id
             LEFT JOIN LATERAL (
-                SELECT a.status, a.method, a.recorded_at
+                SELECT a.status, a.method, a.recorded_at,
+                       a.suspicious_flag, a.suspicious_reason,
+                       a.checkin_distance_meters, a.gps_accuracy
                 FROM attendances a
                 WHERE a.event_id = :eventId AND a.student_id = r.student_id
                 ORDER BY (a.status = 'ACCEPTED') DESC, a.recorded_at DESC, a.created_at DESC, a.id DESC
@@ -50,7 +52,9 @@ public class EventParticipantsService {
     private static final String ROSTER_ROWS = """
             SELECT r.student_id, u.student_code, u.full_name, c.name AS class_name, r.status, r.pool_id, r.wait_order,
                    COALESCE(a.status, 'NOT_CHECKED_IN') AS attendance_status, a.method AS attendance_method,
-                   a.recorded_at AS attendance_at, r.created_at AS registered_at
+                   a.recorded_at AS attendance_at, r.created_at AS registered_at,
+                   a.suspicious_flag, a.suspicious_reason,
+                   a.checkin_distance_meters, a.gps_accuracy
             """;
 
     // Bộ đếm lấy từ cùng nguồn "lần đăng ký mới nhất" với danh sách nên luôn khớp totalElements của danh sách mặc định.
@@ -70,18 +74,32 @@ public class EventParticipantsService {
             ) s
             """;
 
-    private static final RowMapper<EventParticipantItem> ROW_MAPPER = (rs, rowNum) -> new EventParticipantItem(
-            rs.getObject("student_id", UUID.class),
-            rs.getString("student_code"),
-            rs.getString("full_name"),
-            rs.getString("class_name"),
-            RegistrationStatus.valueOf(rs.getString("status")),
-            rs.getObject("pool_id", UUID.class),
-            rs.getObject("wait_order", Long.class),
-            rs.getString("attendance_status"),
-            rs.getString("attendance_method"),
-            toInstant(rs.getTimestamp("attendance_at")),
-            toInstant(rs.getTimestamp("registered_at")));
+    private static final RowMapper<EventParticipantItem> ROW_MAPPER = (rs, rowNum) -> {
+        String attendanceMethod = rs.getString("attendance_method");
+        boolean isGps = "GPS".equals(attendanceMethod) || "OFFLINE_GPS".equals(attendanceMethod);
+        Boolean rawSuspicious = rs.getObject("suspicious_flag", Boolean.class);
+        // Chỉ trả thông tin cảnh báo GPS cho điểm danh GPS (hoặc khi có cờ nghi ngờ) để giữ gọn dòng QR/minh chứng.
+        Boolean suspiciousFlag = (isGps || Boolean.TRUE.equals(rawSuspicious)) ? rawSuspicious : null;
+        String suspiciousReason = suspiciousFlag != null ? rs.getString("suspicious_reason") : null;
+        Double checkinDistanceMeters = isGps ? rs.getObject("checkin_distance_meters", Double.class) : null;
+        Double gpsAccuracyMeters = isGps ? rs.getObject("gps_accuracy", Double.class) : null;
+        return new EventParticipantItem(
+                rs.getObject("student_id", UUID.class),
+                rs.getString("student_code"),
+                rs.getString("full_name"),
+                rs.getString("class_name"),
+                RegistrationStatus.valueOf(rs.getString("status")),
+                rs.getObject("pool_id", UUID.class),
+                rs.getObject("wait_order", Long.class),
+                rs.getString("attendance_status"),
+                attendanceMethod,
+                toInstant(rs.getTimestamp("attendance_at")),
+                toInstant(rs.getTimestamp("registered_at")),
+                suspiciousFlag,
+                suspiciousReason,
+                checkinDistanceMeters,
+                gpsAccuracyMeters);
+    };
 
     private final JdbcClient jdbcClient;
     private final EventRepository eventRepository;
