@@ -14,7 +14,7 @@ Hệ thống hỗ trợ **2 topo triển khai** dùng chung file gốc `deploy/s
 |---|---|---|
 | **Docker Engine + Compose v2** | Docker `>= 24`, Compose `>= v2.20` | Chạy `postgres`, `backend`, `frontend`, `caddy` (hoặc `qnu-events-edge` trên VPS Traefik) |
 | **PostgreSQL** | `postgres:17-alpine` (pin SHA256) | Chỉ kết nối qua mạng nội bộ Docker (`internal`), **cấm mở cổng `5432` ra Internet** |
-| **Frontend Container (`QE-227`)** | `nginxinc/nginx-unprivileged:1.28-alpine` (pin SHA256, non-root `uid 101`) | Lắng nghe cổng **`8080`**, healthcheck `http://127.0.0.1:8080/healthz`, Caddy proxy `reverse_proxy frontend:8080` |
+| **Frontend Container (`QE-227`)** | `nginxinc/nginx-unprivileged:1.30-alpine` (pin SHA256, `nginx>=1.30.9-r0`, non-root `uid 101`) | Lắng nghe cổng **`8080`**, healthcheck `http://127.0.0.1:8080/healthz`, Caddy proxy `reverse_proxy frontend:8080` |
 | **Java / Node (nếu build không dùng Docker)** | Java `21` (Temurin), Spring Boot `4.1.4`, Node `24` | Dùng khi chạy test tích hợp hoặc build thuần |
 | **Cổng Firewall công khai (`ufw`)** | `22/TCP`, `80/TCP`, `443/TCP` | Kiểm tra `ss -tlnp` trước khi bật `ufw`; không publish cổng nội bộ (`5432`, `8080`) ra `0.0.0.0` |
 
@@ -28,10 +28,10 @@ Hệ thống hỗ trợ **2 topo triển khai** dùng chung file gốc `deploy/s
    git clone --branch main https://github.com/GMIOS25/QNU-Events-BE.git
    git clone --branch main https://github.com/GMIOS25/QNU-Events-FE.git
    ```
-2. Tạo tệp biến môi trường `/opt/qnu-events/.env.staging` (nằm **ngoài git**, quyền `chmod 600`) từ mẫu [`deploy/staging/.env.staging.example`](../../deploy/staging/.env.staging.example):
+2. Tạo tệp biến môi trường `/opt/qnu-events/QNU-Events-BE/deploy/staging/.env.staging` (nằm **ngoài git**, quyền `chmod 600`) từ mẫu [`deploy/staging/.env.staging.example`](../../deploy/staging/.env.staging.example):
    ```bash
-   cp /opt/qnu-events/QNU-Events-BE/deploy/staging/.env.staging.example /opt/qnu-events/.env.staging
-   chmod 600 /opt/qnu-events/.env.staging
+   cp /opt/qnu-events/QNU-Events-BE/deploy/staging/.env.staging.example /opt/qnu-events/QNU-Events-BE/deploy/staging/.env.staging
+   chmod 600 /opt/qnu-events/QNU-Events-BE/deploy/staging/.env.staging
    ```
 3. Sinh các bí mật ngẫu nhiên tối thiểu `>= 32` byte (tuyệt đối không dùng lại giá trị dev hoặc giữ `CHANGE_ME` — backend sẽ **fail-fast** từ chối khởi động):
    ```bash
@@ -91,13 +91,13 @@ docker compose \
 ### 4.2. Topo Standalone Staging TLS (máy chủ riêng giữ cổng `80/443`)
 ```bash
 cd /opt/qnu-events/QNU-Events-BE/deploy/staging
-docker compose --env-file /opt/qnu-events/.env.staging -f compose.staging.yaml up -d --build
+docker compose --env-file /opt/qnu-events/QNU-Events-BE/deploy/staging/.env.staging -f compose.staging.yaml up -d --build
 ```
 
 Theo dõi khởi động và Flyway migrations (`V1__sprint1_core_schema.sql`, `V2__sprint2_core_extensions.sql`):
 ```bash
-docker compose -f deploy/staging/compose.staging.yaml -f deploy/vps/compose.vps-traefik.yaml --env-file /opt/qnu-events/.env.staging ps
-docker compose -f deploy/staging/compose.staging.yaml -f deploy/vps/compose.vps-traefik.yaml --env-file /opt/qnu-events/.env.staging logs -f backend qnu-events-edge
+docker compose -f deploy/staging/compose.staging.yaml -f deploy/vps/compose.vps-traefik.yaml --env-file /opt/qnu-events/QNU-Events-BE/deploy/staging/.env.staging ps
+docker compose -f deploy/staging/compose.staging.yaml -f deploy/vps/compose.vps-traefik.yaml --env-file /opt/qnu-events/QNU-Events-BE/deploy/staging/.env.staging logs -f backend qnu-events-edge
 ```
 
 ### 4.3. Checklist Smoke Test sau Triển khai
@@ -124,7 +124,7 @@ docker compose -f deploy/staging/compose.staging.yaml -f deploy/vps/compose.vps-
   cd /opt/qnu-events/QNU-Events-BE
   COMPOSE_FILE=deploy/staging/compose.staging.yaml \
   COMPOSE_EXTRA_FILES=deploy/vps/compose.vps-traefik.yaml \
-  COMPOSE_ENV_FILE=/opt/qnu-events/.env.staging \
+  COMPOSE_ENV_FILE=/opt/qnu-events/QNU-Events-BE/deploy/staging/.env.staging \
   EVIDENCE_VOLUME=qnu-events-staging_evidence_staging_data \
   EVIDENCE_ARCHIVE_VOLUME=qnu-events-staging_evidence_archive_staging_data \
   BACKUP_ROOT=/var/backups/qnu-events \
