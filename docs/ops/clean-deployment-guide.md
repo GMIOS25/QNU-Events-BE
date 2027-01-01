@@ -74,18 +74,19 @@ Trước khi dựng container trên máy chủ hoặc khi cắt phát hành `dev
 ## 4. Khởi chạy Stack & Kiểm tra Sức khỏe
 
 ### 4.1. Topo Live VPS dùng chung Traefik (`qnuevents.cuog-hub.me`)
-Sử dụng cặp cấu hình đã kiểm soát phiên bản **`deploy/vps/compose.vps-traefik.yaml`** và **`deploy/vps/Caddyfile.vps`**:
+Sử dụng cặp cấu hình đã kiểm soát phiên bản **`deploy/vps/compose.vps-traefik.yaml`** và **`deploy/vps/Caddyfile.vps`** (tệp env thật trên VPS `160.250.247.19` đặt tại `/opt/qnu-events/QNU-Events-BE/deploy/staging/.env.staging`, quyền `600 root:root`):
 
 ```bash
 cd /opt/qnu-events/QNU-Events-BE
 docker compose \
   -f deploy/staging/compose.staging.yaml \
   -f deploy/vps/compose.vps-traefik.yaml \
-  --env-file /opt/qnu-events/.env.staging \
+  --env-file /opt/qnu-events/QNU-Events-BE/deploy/staging/.env.staging \
   up -d --build postgres backend frontend qnu-events-edge
 ```
 
-*(Lưu ý: không chạy service `caddy` của file gốc vì `soa-traefik` đã giữ cổng `80/443`; trên máy chủ dùng chung **không reboot VPS** và không chạm tới stack khác trên `soa-net`.)*
+> [!IMPORTANT]
+> **Bắt buộc chỉ định tường minh danh sách service `postgres backend frontend qnu-events-edge` (hoặc thêm `--scale caddy=0`):** Do file gốc `deploy/staging/compose.staging.yaml` khai báo service `caddy` gắn cổng `80:80` và `443:443`, nếu chạy `up -d --build` không lọc service thì Docker Compose sẽ cố dựng container `caddy` độc lập và đụng cổng `:80` mà `soa-traefik` đang nắm giữ. Trên máy chủ dùng chung **không reboot VPS** và không chỉnh sửa stack khác trên `soa-net`.
 
 ### 4.2. Topo Standalone Staging TLS (máy chủ riêng giữ cổng `80/443`)
 ```bash
@@ -111,6 +112,7 @@ docker compose -f deploy/staging/compose.staging.yaml -f deploy/vps/compose.vps-
    ```bash
    LIVE_READONLY=1 LIVE_BASE_URL=https://qnuevents.cuog-hub.me npm run e2e:live
    ```
+   *(Lưu ý: bài test kiểm tra không có bất kỳ lỗi console trình duyệt nào — cần đăng ký `https://qnuevents.cuog-hub.me` trong **Authorized JavaScript origins** của Google Cloud Console (`Q-AUTH-03`) để tránh cảnh báo `[GSI_LOGGER]: The given origin is not allowed for the given client ID.` trên `/login`.)*
 5. **Cấp tài khoản quản trị đầu tiên & Google OAuth (`QE-74`):** Tạo tài khoản `SYSTEM_ADMIN` qua quy trình bảo mật (không bật `SEED_DEMO_DATA`), import danh mục/sinh viên qua `/admin/imports`, và kiểm thử đăng nhập Google với email `@st.qnu.edu.vn` / `@qnu.edu.vn` (email Gmail cá nhân bị chặn `403 OAUTH_DOMAIN_NOT_ALLOWED`).
 
 ---

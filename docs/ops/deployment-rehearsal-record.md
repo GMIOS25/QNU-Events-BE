@@ -38,9 +38,35 @@
 
 ---
 
-## 4. Hạng mục Chờ Máy chủ Staging Công cộng (`R12` — Open External Dependencies)
+## 4. Triển khai Live VPS Cutover & Kiểm chứng Thực tế (`01/01/2027` — `QE-228`)
 
-Các bước sau chỉ thực thi được khi dự án được cấp VPS/VM Linux có IP công cộng, tên miền DNS thật và chứng thư Google Cloud Console (`Q-AUTH-03`):
-1. Chạy `docker compose --env-file .env.staging -f compose.staging.yaml up -d` trên host đích với DNS `STAGING_DOMAIN` thật để Caddy tự động cấp chứng chỉ TLS Let's Encrypt.
-2. Nhập `GOOGLE_CLIENT_ID` thật vào `.env.staging` và kiểm tra luồng One-Tap/GIS Google trên trình duyệt qua HTTPS.
-3. Thực hiện 5 bước Smoke Test tại §4 của [`clean-deployment-guide.md`](clean-deployment-guide.md).
+- **Cặp phát hành:** `QNU-Events-BE` `main @ 21980d1` (Release PR [`#172`](https://github.com/GMIOS25/QNU-Events-BE/pull/172), hợp nhất `#166`–`#171`) + `QNU-Events-FE` `main @ 9c20bbf` (Release PR [`#80`](https://github.com/GMIOS25/QNU-Events-FE/pull/80), hợp nhất `#78`–`#79`).
+- **Máy chủ đích:** VPS Ubuntu 24.04.1 (`160.250.247.19`, tên miền **`https://qnuevents.cuog-hub.me`** sau reverse proxy dùng chung `soa-traefik`; **KHÔNG reboot VPS**, `uptime 2 days, 3:01`, stack `soa-market` giữ nguyên **`18/18` healthy**).
+
+| Hạng mục cắt chuyển VPS (`01/01/2027`) | Kết quả quan sát thực tế (`R1`, không in bí mật `R7`) |
+|---|---|
+| **Chuyển cấu hình VPS vào git (`deploy/vps/*`)** | Sao lưu bản legacy `/opt/qnu-events/{compose.vps-traefik.yaml,Caddyfile.vps}` → `/opt/qnu-events/legacy-backup-20270101/`; fast-forward BE `5e2a7df → 21980d1` & FE `d79ee68 → 9c20bbf`; tệp env thật tại `/opt/qnu-events/QNU-Events-BE/deploy/staging/.env.staging` (`600 root:root`). |
+| **Lưu ý vận hành dịch vụ Compose sau `soa-traefik`** | `compose.staging.yaml` có khai báo service `caddy` (`80:80`, `443:443`) nên lệnh `up -d --build` không chỉ định service đã thử bật `qnu-events-staging-caddy-1` và fail bind `:80` (cổng do `soa-traefik` giữ, không ảnh hưởng). Đã dọn container dừng `qnu-events-staging-caddy-1` và 2 volume rỗng `caddy_{data,config}`; quy trình chuẩn cập nhật chỉ định tường minh **`postgres backend frontend qnu-events-edge`** (hoặc `--scale caddy=0`). |
+| **Sức khỏe container & FE non-root `:8080`** | `4/4` container `qnu-events-staging` đạt `Up (healthy)`, `restarts = 0`. `frontend` chạy non-root `uid=101(nginx) gid=101(nginx)` trên cổng `8080` (`http://127.0.0.1:8080/healthz` → `ok`). Dung lượng đĩa `/`: `9.8G / 22G` (`48%`). |
+| **Live HTTPS & Security Headers** | `https://qnuevents.cuog-hub.me/actuator/health/readiness` → `200 {"status":"UP"}`; `/` → `HTTP/2 200` đầy đủ `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, CSP bao gồm `https://fonts.googleapis.com` & `https://fonts.gstatic.com`; `/api/v1/auth/me` → `401`; `http://qnuevents.cuog-hub.me/` → `301 https://qnuevents.cuog-hub.me/`. |
+| **Cron `*/10` 2-store, Logrotate & Diễn tập Lần 3** | Cài crontab `root` `*/10 * * * *` 2-store (`evidence` + `evidence-archive`) + `/etc/logrotate.d/qnu-events-backup` (`logrotate -d` OK, `/var/log/qnu-events/` quyền `700`). Backup thực tế `20270101T130449Z` (`4s`, `db_dump_bytes = 1.089.654`) + restore không phá hủy `qnu_events_drill_20270101` (`8s`, `25/25` bảng, `SHA256SUMS` 2-store đạt; chi tiết tại [`restore-drill-record.md`](restore-drill-record.md) §8). |
+| **Bật `APP_RETENTION_ENABLED=true` (`G9`)** | Cập nhật cờ trong `.env.staging`, recreate riêng `backend` (`up -d --no-deps backend`), `Started QnuEventsApplication in 22.627 seconds`, `healthy`, `restarts = 0`, `0` lỗi retention trong 60 dòng log cuối. |
+| **Bật tường lửa `ufw` an toàn** | Pre-flight `ss -tlnp` xác nhận chỉ `22`, `80`, `443` lắng nghe ngoài loopback (`soa-*` chỉ `127.0.0.1`). Bật nguyên tử `allow 22/tcp, 80/tcp, 443/tcp`, `default deny incoming`, `default allow outgoing`, `default deny routed`. Xác minh ngay bằng phiên SSH mới (`SSH_AFTER_UFW_OK`, không reboot), `curl.exe` ngoài Internet (`readiness 200 UP`, `/ 200`, `/auth/me 401`, `HTTP 301`) và `soa-market` `18/18 healthy`. |
+
+### 4.1. Kết quả Live Smoke E2E Read-only (`LIVE_READONLY=1`, `01/01/2027`)
+
+Thực thi từ máy Windows cục bộ trên `QNU-Events-FE` `origin/main` (`9c20bbf`, giữ nguyên bản `e2e-live/smoke.live.spec.ts`, không tắt/giảm assertion theo `R1`/`R2`):
+
+```bash
+LIVE_READONLY=1 LIVE_BASE_URL=https://qnuevents.cuog-hub.me npm run e2e:live
+```
+
+- **Kết quả nguyên bản:** `1 failed, 4 skipped` (`4` ca full-mode skip theo đúng chế độ `LIVE_READONLY=1`; thời lượng `5.4s`).
+- **Hạng mục ĐẠT (`PASS`):**
+  - `GET /actuator/health/readiness` → `200 {"status":"UP"}`; `GET /api/v1/auth/me` (unauth) → `401`.
+  - `GET /login` → `200` đầy đủ `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Strict-Transport-Security`, `Content-Security-Policy`; form đăng nhập render đủ (`QNU Events`, `loginId`, `password`, `Đăng nhập`), `pageErrors = []`, `serverErrors (5xx) = []`.
+  - **Lỗi CSP Google Fonts đã được giải quyết hoàn toàn (`0` lỗi CSP)** sau BE PR `#171`.
+- **Điểm mở hạ tầng bên ngoài còn giữ (`Q-AUTH-03`, `A-BKP-05`, `X02`):**
+  1. **`Q-AUTH-03` (Google Cloud Console):** `assertHealthyTelemetry` bắt chính xác 2 lỗi console từ dịch vụ Google Identity Services bên ngoài trên `/login`: `Failed to load resource: the server responded with a status of 400 () (https://accounts.google.com/gsi/button?...)` và `[GSI_LOGGER]: The given origin is not allowed for the given client ID.` — cần chủ tài khoản Google Cloud Console thêm `https://qnuevents.cuog-hub.me` vào **Authorized JavaScript origins** của OAuth2 Web Client ID (không phải lỗi mã nguồn hay CSP).
+  2. **`X02` (SMTP ngoài hệ thống):** `SmtpEmailSender` đã sẵn sàng trong BE (`QE-225`, PR `#168`); VPS giữ mặc định `APP_MAIL_PROVIDER=file` cho đến khi người vận hành tự nạp thông tin SMTP thật vào `.env.staging`.
+  3. **`A-BKP-05` (Off-host backup bên thứ 3):** Hook `BACKUP_OFFHOST_HOOK` đã sẵn sàng trong `scripts/ops/backup.sh` (`QE-223`, PR `#169`), chờ cấp đích lưu trữ độc lập ngoài VPS.
