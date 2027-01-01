@@ -39,7 +39,7 @@ Script **không ghi** vào CSDL ứng dụng (chỉ đọc). Cột `attendance_e
 
 ## 3. Lịch chạy & xoay vòng
 
-- Cron mỗi `15` phút ([`backup.cron.example`](../../scripts/ops/backup.cron.example)) → RPO tối đa ≈ `15` phút + thời gian một lần chạy (diễn tập `20/12/2026`: `75`–`91` giây ⇒ ≈ `16,5` phút, vượt mục tiêu; đề xuất chạy mỗi `10` phút — `A-BKP-07`, chờ duyệt).
+- Cron mỗi `10` phút ([`backup.cron.example`](../../scripts/ops/backup.cron.example), `A-BKP-07`) → RPO tối đa ≈ `10` phút + thời gian một lần chạy (diễn tập VPS `30/12/2026`: `12`–`17` giây ⇒ ≈ `10` phút `17` giây; xem [biên bản](restore-drill-record.md) §7).
 - Khóa `BACKUP_ROOT/.lock` chặn hai phiên chạy chồng; khóa của phiên đã chết được tự gỡ.
 - Xoay vòng: xóa bộ trong `sets/` cũ hơn `KEEP_DAYS` (mặc định `7`) nhưng luôn giữ ít nhất `MIN_KEEP_SETS` (mặc định `3`) bộ mới nhất. Kho `evidence/` không bị xóa.
 - Dung lượng: số bộ giữ lại ≈ `KEEP_DAYS × 96`; mỗi bộ ≈ kích thước `db.dump` (dev hiện ≈ `0,8 MB`) + manifest. Theo dõi `df` trên ổ chứa `BACKUP_ROOT`.

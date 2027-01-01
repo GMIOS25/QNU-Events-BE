@@ -26,7 +26,7 @@ STAMP="$(utc_stamp)"
 mkdir -p "$BACKUP_ROOT/sets" "$BACKUP_ROOT/evidence"
 chmod 700 "$BACKUP_ROOT" 2>/dev/null || true
 
-# ---------------------------------------------------------------- khóa chống chạy chồng (cron 15 phút)
+# ---------------------------------------------------------------- khóa chống chạy chồng (cron 10 phút)
 LOCK_DIR="$BACKUP_ROOT/.lock"
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
   old_pid="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
