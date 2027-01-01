@@ -1,0 +1,33 @@
+# Overlay VPS dung chung soa-traefik (sanitized, khong chua bi mat).
+# Cach dung:
+#   docker compose -f deploy/staging/compose.staging.yaml -f deploy/vps/compose.vps-traefik.yaml --env-file /opt/qnu-events/.env.staging up -d --build
+# Luu y: duong dan tuong doi trong overlay duoc Compose giai theo thu muc file compose goc (deploy/staging/).
+services:
+  backend:
+    mem_limit: 1280m
+
+  qnu-events-edge:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    container_name: qnu-events-edge
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    volumes:
+      - ../vps/Caddyfile.vps:/etc/caddy/Caddyfile:ro
+    networks:
+      - internal
+      - soa-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+networks:
+  soa-net:
+    external: true
+    name: soa-net
