@@ -28,5 +28,13 @@ public record EventParticipantItem(
         String attendanceMethod,
         @JsonInclude(JsonInclude.Include.NON_NULL)
         Instant attendanceAt,
-        Instant registeredAt
+        Instant registeredAt,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        Boolean suspiciousFlag,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        String suspiciousReason,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        Double checkinDistanceMeters,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        Double gpsAccuracyMeters
 ) {}

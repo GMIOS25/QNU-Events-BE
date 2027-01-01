@@ -189,6 +189,11 @@ Quản trị tài khoản cho các endpoint `/api/v1/admin/users/**` (`QE-35`, `
       attendanceMethod?: "DYNAMIC_QR" | "GPS" | "EVIDENCE" | "PROXY_EVIDENCE" | "OFFLINE_QR" | "OFFLINE_GPS"; // vắng mặt khi chưa điểm danh
       attendanceAt?: string;  // vắng mặt khi chưa điểm danh
       registeredAt: string;
+      // Chỉ có ở endpoint EVENT_OWNER khi điểm danh GPS/OFFLINE_GPS (hoặc có cờ nghi ngờ); ẩn tuyệt đối khỏi endpoint STUDENT (A-QE55-03, QE-226):
+      suspiciousFlag?: boolean;
+      suspiciousReason?: string;
+      checkinDistanceMeters?: number;
+      gpsAccuracyMeters?: number;
     }
 
     interface ParticipantCounters {
@@ -266,9 +271,10 @@ interface NotificationPageResponse {
 | `GET` | `/api/v1/events/{id}/registrations/me` | `STUDENT` | — | `200 { id, status, poolId?, waitOrder?, waitPosition?, waitingAt?, registeredAt }` | `403 FORBIDDEN`, `404 NOT_FOUND` |
 | `DELETE` | `/api/v1/events/{id}/registrations/me` | `STUDENT` | Header tùy chọn: `Idempotency-Key` (`1–100` ký tự) | `200 { id, status: "CANCELLED" }` | `400 VALIDATION_FAILED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 ALREADY_CHECKED_IN`, `409 VERSION_CONFLICT` *(khi `NO_SHOW` hoặc đang có điểm danh `PENDING`)*, `409 CANCELLATION_CUTOFF_PASSED` *(khi `REGISTERED` và `now >= startAt - 12h`)* |
 | `GET` | `/api/v1/me/restrictions` | `STUDENT` | — | `200 StudentRestrictionDto[]` | `401 UNAUTHENTICATED`, `403 FORBIDDEN` *(trả bản ghi `ACTIVE`/`PAUSED` của chính SV theo `Clock` server, sắp `ACTIVE` trước `PAUSED`, `bannedUntil DESC`, không có trả `[]`)* |
+| `GET` | `/api/v1/owner/restrictions` | `EVENT_OWNER` *(chủ `sourceEventId`)* | Query: `status?` (`ACTIVE_OR_PAUSED` mặc định \| `ALL` \| `ACTIVE` \| `PAUSED` \| `LIFTED` \| `EXPIRED`), `q?` (tìm `student_code`, `full_name`, `events.title`, escape wildcard `\`, `%`, `_`), `page?` (mặc định `0`), `size?` (mặc định `20`, tối đa `100`) | `200 Page<OwnerRestrictionItem>` | `400 VALIDATION_FAILED` *(sai `status`)*, `401 UNAUTHENTICATED`, `403 FORBIDDEN` *(sai vai trò)*; chỉ trả chế tài thuộc sự kiện `events.owner_id = currentUser.userId()` (`QE-226`). |
 | `POST` | `/api/v1/restrictions/{id}/lift` | `EVENT_OWNER` *(chủ `sourceEventId`)* | `{ reason: string }` *(bắt buộc `1–500` ký tự sau `trim`)* | `200 StudentRestrictionDto` | `400 VALIDATION_FAILED`, `403 FORBIDDEN` *(sai vai trò, hoặc sai chủ sở hữu `sourceEventId`; kiểm trước khi kiểm `reason` — `A-QE14-03`)*, `404 NOT_FOUND` *(chế tài không tồn tại)*, `409 VERSION_CONFLICT` *(khi chế tài đã `LIFTED` hoặc `EXPIRED`)* |
 
-### `StudentRestrictionDto` (`QE-14`)
+### `StudentRestrictionDto` & `OwnerRestrictionItem` (`QE-14`, `QE-226`)
 
 ```typescript
 interface StudentRestrictionDto {
@@ -282,6 +288,23 @@ interface StudentRestrictionDto {
   liftedBy?: string | null;
   liftedReason?: string | null;
   liftedAt?: string | null;
+  createdAt: string;
+}
+
+interface OwnerRestrictionItem {
+  id: string;
+  studentId: string;
+  studentCode: string | null;
+  studentFullName: string;
+  className: string | null;
+  sourceEventId: string;
+  sourceEventTitle: string;
+  bannedUntil: string;
+  status: "ACTIVE" | "PAUSED" | "LIFTED" | "EXPIRED";
+  pausedByAppealId: string | null;
+  liftedBy: string | null;
+  liftedReason: string | null;
+  liftedAt: string | null;
   createdAt: string;
 }
 ```
@@ -298,14 +321,20 @@ interface StudentRestrictionDto {
 | `POST` | `/api/v1/events/{id}/attendance/evidence` | `STUDENT` | `multipart/form-data`: `file` (JPEG/PNG magic bytes `< 5MB`) + `Idempotency-Key` | `201/200 { attendanceId, evidenceId, status: "PENDING" }` | Cho phép trong `[attendanceOpenAt, COALESCE(evidenceDeadline, attendanceCloseAt + 24h)]`. Lỗi file trả `422 INVALID_EVIDENCE_FILE` (`counted=false`, không trừ 3 lượt tự động). |
 | `POST` | `/api/v1/events/{id}/attendance/proxy` | `STUDENT` | `multipart/form-data`: `targetStudentId` (hoặc `studentCode`), `file` + `Idempotency-Key` *(không hỗ trợ `reason` ở `V2`; gửi `reason` không rỗng trả `400 VALIDATION_FAILED`)* | `201/200 { attendanceId, evidenceId, status: "PENDING", isProxy: true }` | Bắt buộc người nộp `REGISTERED` trước khi tra MSSV; `submittedBy != targetStudentId`; mục tiêu không tồn tại / ngoài phạm vi `REGISTERED` sự kiện trả thống nhất `404 NOT_FOUND`; luôn tạo trạng thái `PENDING` chờ BCS duyệt. |
 | `GET` | `/api/v1/review/evidences` | `CLASS_REPRESENTATIVE` | Query: `eventId?`, `status?`, `page`, `size` | `200 Page<EvidenceReviewItem>` | Lọc theo `bcs_class_assignment WHERE revoked_at IS NULL`. |
+| `GET` | `/api/v1/review/evidences/events` | `CLASS_REPRESENTATIVE` | — | `200 ReviewEventOption[]` | Danh sách sự kiện distinct có minh chứng của SV thuộc lớp đang được gán cho BCS hiện tại (`bcs_class_assignment WHERE revoked_at IS NULL`), sắp `start_at DESC, title ASC` (`QE-226`). |
 | `GET` | `/api/v1/review/evidences/{id}/file` | `CLASS_REPRESENTATIVE` / `CVHT` / `EVENT_OWNER` / `STUDENT` *(chính chủ)* | — | `200` stream ảnh gốc (`image/jpeg`/`image/png`, `Content-Disposition: inline`) + `Cache-Control: private, no-store` | Không bao giờ trả public filesystem path hay URL công khai. Phạm vi xem theo `A-EVD-01`/`A-EVD-03`; ngoài phạm vi, không tồn tại, đã xóa hoặc mất tệp → `404` (`A-EVD-02`); `SYSTEM_ADMIN` → `403`. Người xử lý xem thì ghi audit `EVIDENCE_FILE_VIEWED` (`A-EVD-04`). |
 | `POST` | `/api/v1/review/evidences/{id}/approve` | `CLASS_REPRESENTATIVE` | `{ note?: string }` | `200 EvidenceReviewItem` (`ACCEPTED`) | Khóa đồng thời; đã duyệt/từ chối trả `409 VERSION_CONFLICT`. |
 | `POST` | `/api/v1/review/evidences/{id}/reject` | `CLASS_REPRESENTATIVE` | `{ reason: string }` | `200 EvidenceReviewItem` (`REJECTED`) | `reason` bắt buộc (`1–255` ký tự); ghi `reviewed_at` làm mốc `T0` cho Appeal. |
 | `POST` | `/api/v1/events/{id}/attendance/offline-sync` | `STUDENT` | Batch item (`multipart` hoặc JSON + ref file): `{ items: [{ clientAttemptId, payloadSha256, method: "OFFLINE_QR"\|"OFFLINE_GPS"\|"EVIDENCE", capturedAt, token?, latitude?, longitude?, accuracyMeters? }] }` + `Idempotency-Key` | `200 { results: [{ clientAttemptId, outcome, attendanceStatus, reasonCode?, isOfflineLateSync }] }` | **Đường dẫn duy nhất** cho Sprint 3 Offline Sync. Quá `attendanceCloseAt + 24h` trả `422 OFFLINE_SYNC_WINDOW_EXPIRED`. Kiểm tra HMAC QR + Haversine hoàn toàn trên server. |
 
-### `EvidenceReviewItem` (`QE-43`, `A-QE43-01`)
+### `EvidenceReviewItem` & `ReviewEventOption` (`QE-43`, `A-QE43-01`, `QE-226`)
 
 ```typescript
+interface ReviewEventOption {
+  id: string;
+  title: string;
+}
+
 interface EvidenceReviewItem {
   id: string;                        // attendance_evidences.id
   attendanceId: string;              // attendances.id

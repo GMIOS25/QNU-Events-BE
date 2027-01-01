@@ -2,6 +2,9 @@ package vn.edu.qnu.events.registration;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,13 +14,16 @@ import vn.edu.qnu.events.common.ApiException;
 import vn.edu.qnu.events.common.CurrentUser;
 import vn.edu.qnu.events.common.CurrentUserProvider;
 import vn.edu.qnu.events.common.ErrorCode;
+import vn.edu.qnu.events.registration.StudentRestrictionStore.OwnerRestrictionRecord;
 import vn.edu.qnu.events.registration.StudentRestrictionStore.RestrictionRecord;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -28,6 +34,17 @@ import java.util.UUID;
 public class StudentRestrictionService {
 
     static final int MAX_LIFT_REASON_LENGTH = 500;
+    static final int DEFAULT_PAGE_SIZE = 20;
+    static final int MAX_PAGE_SIZE = 100;
+    static final String DEFAULT_STATUS_FILTER = "ACTIVE_OR_PAUSED";
+    private static final Set<String> ALLOWED_STATUS_FILTERS = Set.of(
+            "ACTIVE_OR_PAUSED",
+            "ALL",
+            "ACTIVE",
+            "PAUSED",
+            "LIFTED",
+            "EXPIRED"
+    );
     static final String ACTION_RESTRICTION_LIFT = "RESTRICTION_LIFT";
     static final String TARGET_TYPE_RESTRICTION = "STUDENT_RESTRICTION";
     private static final String ACTOR_ROLE = "EVENT_OWNER";
@@ -68,6 +85,23 @@ public class StudentRestrictionService {
                 .map(record -> toDto(record, now))
                 .filter(dto -> "ACTIVE".equals(dto.status()) || "PAUSED".equals(dto.status()))
                 .toList();
+    }
+
+    /**
+     * Trả về trang danh sách chế tài thuộc các sự kiện do {@code EVENT_OWNER} hiện tại sở hữu
+     * ({@code GET /api/v1/owner/restrictions}, {@code QE-226}).
+     */
+    @Transactional(readOnly = true)
+    public Page<OwnerRestrictionItem> listForOwner(String rawStatus, String q, Pageable pageable) {
+        CurrentUser currentUser = CurrentUserProvider.require();
+        if (!currentUser.hasRole(ACTOR_ROLE)) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+        String statusFilter = normalizeOwnerStatusFilter(rawStatus);
+        Pageable effectivePageable = sanitizePageable(pageable);
+        Instant now = Instant.now(clock);
+        return store.findByOwnerScope(currentUser.userId(), statusFilter, q, now, effectivePageable)
+                .map(record -> toOwnerItem(record, now));
     }
 
     public StudentRestrictionDto lift(UUID restrictionId, LiftRestrictionRequest request, String traceId) {
@@ -215,6 +249,63 @@ public class StudentRestrictionService {
         auditDetails.put("before", snapshotOf(locked, currentStatus));
         auditDetails.put("after", snapshotOf(after, "LIFTED"));
         return LiftOutcome.lifted(toDto(after, now), auditDetails);
+    }
+
+    private static OwnerRestrictionItem toOwnerItem(OwnerRestrictionRecord record, Instant now) {
+        String status = StudentRestrictionDto.resolveStatus(
+                record.bannedUntil(),
+                record.pausedByAppealId(),
+                record.liftedAt(),
+                now
+        );
+        return new OwnerRestrictionItem(
+                record.id(),
+                record.studentId(),
+                record.studentCode(),
+                record.studentFullName(),
+                record.className(),
+                record.sourceEventId(),
+                record.sourceEventTitle(),
+                record.bannedUntil(),
+                status,
+                record.pausedByAppealId(),
+                record.liftedBy(),
+                record.liftedReason(),
+                record.liftedAt(),
+                record.createdAt()
+        );
+    }
+
+    private static String normalizeOwnerStatusFilter(String rawStatus) {
+        if (rawStatus == null || rawStatus.isBlank()) {
+            return DEFAULT_STATUS_FILTER;
+        }
+        String normalized = rawStatus.trim().toUpperCase(Locale.ROOT);
+        if (!ALLOWED_STATUS_FILTERS.contains(normalized)) {
+            throw new ApiException(
+                    ErrorCode.VALIDATION_FAILED,
+                    "Trạng thái lọc chế tài không hợp lệ.",
+                    Map.of("fields", Map.of(
+                            "status",
+                            "Trạng thái phải là ACTIVE_OR_PAUSED, ALL, ACTIVE, PAUSED, LIFTED hoặc EXPIRED."
+                    ))
+            );
+        }
+        return normalized;
+    }
+
+    private static Pageable sanitizePageable(Pageable pageable) {
+        if (pageable == null || pageable.isUnpaged()) {
+            return PageRequest.of(0, DEFAULT_PAGE_SIZE);
+        }
+        int page = Math.max(0, pageable.getPageNumber());
+        int size = pageable.getPageSize();
+        if (size <= 0) {
+            size = DEFAULT_PAGE_SIZE;
+        } else if (size > MAX_PAGE_SIZE) {
+            size = MAX_PAGE_SIZE;
+        }
+        return PageRequest.of(page, size);
     }
 
     private static StudentRestrictionDto toDto(RestrictionRecord record, Instant now) {

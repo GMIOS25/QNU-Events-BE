@@ -149,6 +149,30 @@ public class EvidenceReviewRepository {
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 
+    public List<ReviewEventOption> findEventOptionsByBcsScope(UUID bcsUserId) {
+        String sql = """
+                SELECT DISTINCT e.id, e.title, e.start_at
+                FROM attendance_evidences ae
+                JOIN events e    ON e.id = ae.event_id
+                JOIN app_user st ON st.id = ae.student_id
+                WHERE st.class_id IN (
+                    SELECT bca.class_id
+                    FROM bcs_class_assignment bca
+                    WHERE bca.user_id = ?
+                      AND bca.revoked_at IS NULL
+                )
+                ORDER BY e.start_at DESC, e.title ASC
+                """;
+        return jdbcTemplate.query(
+                sql,
+                (rs, rowNum) -> new ReviewEventOption(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("title")
+                ),
+                bcsUserId
+        );
+    }
+
     public boolean hasActiveBcsAssignment(UUID bcsUserId, UUID classId) {
         if (bcsUserId == null || classId == null) {
             return false;
