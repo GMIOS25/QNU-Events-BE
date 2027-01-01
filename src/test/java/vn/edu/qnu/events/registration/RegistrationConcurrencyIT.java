@@ -1894,4 +1894,55 @@ class RegistrationConcurrencyIT {
         assertThat(queryPromotedAudits(event.getId())).isEmpty();
         assertThat(queryNotifyWaitlistOutboxRows(event.getId())).isEmpty();
     }
+
+    @Test
+    @DisplayName("Review Focus #1 (QE-224): Multi-pool quotaTotal=5 < sum(pool.capacity)=8 với 12 SV đồng thời -> zero drift")
+    void pooledQuotaTotalLessThanSumOfPoolCapacitiesHasZeroDrift() throws Exception {
+        Event event = createPublishedEvent("QE-224 Pooled QuotaTotal < Sum(Capacity)", 5, Set.of(k49Class1Id, k49Class2Id));
+        UUID poolClass1 = insertPool(event.getId(), "LOP", "K49CNTT1", 4, 1, false, false, null);
+        UUID poolAll = insertPool(event.getId(), "ALL", "ALL", 4, 2, false, false, null);
+
+        List<StudentIdentity> class1Racers = createStudents("rf1_c1", k49Class1Id, 6);
+        List<StudentIdentity> class2Racers = createStudents("rf1_c2", k49Class2Id, 6);
+        List<StudentIdentity> interleaved = new ArrayList<>(12);
+        for (int i = 0; i < 6; i++) {
+            interleaved.add(class1Racers.get(i));
+            interleaved.add(class2Racers.get(i));
+        }
+
+        List<AttemptOutcome> outcomes = runConcurrentRegistrations(event.getId(), interleaved, null, 12);
+
+        assertThat(outcomes).hasSize(12);
+        assertThat(outcomes).allSatisfy(o -> {
+            assertThat(o.httpStatus()).isEqualTo(201);
+            assertThat(o.alreadyRegistered()).isFalse();
+            assertThat(o.errorCode()).isNull();
+        });
+
+        List<AttemptOutcome> registered = outcomes.stream()
+                .filter(o -> "REGISTERED".equals(o.status()))
+                .toList();
+        List<AttemptOutcome> waitlisted = outcomes.stream()
+                .filter(o -> "WAITING_LIST".equals(o.status()))
+                .toList();
+
+        assertThat(registered).hasSize(5);
+        assertThat(waitlisted).hasSize(7);
+        assertThat(waitlisted.stream().map(AttemptOutcome::waitOrder).toList())
+                .containsExactlyInAnyOrderElementsOf(LongStream.rangeClosed(1, 7).boxed().toList());
+
+        int poolAllUsed = queryPoolUsed(poolAll);
+        int poolClass1Used = queryPoolUsed(poolClass1);
+        int poolAllRegistered = queryRegistrationCountByStatusAndPool(event.getId(), "REGISTERED", poolAll);
+        int poolClass1Registered = queryRegistrationCountByStatusAndPool(event.getId(), "REGISTERED", poolClass1);
+
+        assertThat(queryEventRegisteredCount(event.getId())).isEqualTo(5);
+        assertThat(poolAllUsed + poolClass1Used).isEqualTo(5);
+        assertThat(poolAllRegistered + poolClass1Registered).isEqualTo(5);
+        assertThat(poolAllUsed).isEqualTo(poolAllRegistered).isLessThanOrEqualTo(4);
+        assertThat(poolClass1Used).isEqualTo(poolClass1Registered).isLessThanOrEqualTo(4);
+        assertThat(queryRegistrationCountByStatusAndPool(event.getId(), "WAITING_LIST", poolAll)
+                + queryRegistrationCountByStatusAndPool(event.getId(), "WAITING_LIST", poolClass1)).isEqualTo(7);
+        assertThat(queryEventNextWaitOrder(event.getId())).isEqualTo(7L);
+    }
 }
