@@ -155,7 +155,7 @@ class EventEditIT {
     void publishedEventWithLockedReqEvt003AndEvidenceDeadlineSucceedsWhenSentVerbatim() throws Exception {
         Event event = publishedEvent("QE-226 sự kiện đủ metadata khóa", 50);
         String conditionsWithWhitespace = "  Mang thẻ sinh viên\nCó mặt trước 15 phút  ";
-        Instant evidenceDeadline = event.getAttendanceCloseAt().plus(48, ChronoUnit.HOURS);
+        Instant evidenceDeadline = event.getAttendanceCloseAt().plus(48, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MICROS);
         event.setBannerUrl("https://cdn.qnu.edu.vn/events/qe226-banner.png");
         event.setOrganizerUnit("Khoa Công nghệ thông tin");
         event.setParticipationConditions(conditionsWithWhitespace);

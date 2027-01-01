@@ -472,7 +472,7 @@ class EvidenceReviewIT {
         // Tạo 1 lớp rỗng và gán BCS thuần cho cả lớp rỗng lẫn K49CNTT1
         UUID emptyClassId = UUID.randomUUID();
         jdbcTemplate.update(
-                "INSERT INTO org_class (id, code, name) VALUES (?, ?, ?)",
+                "INSERT INTO org_class (id, code, name, faculty_name, cohort_year) VALUES (?, ?, ?, 'Khoa CNTT', 49)",
                 emptyClassId,
                 "QE226E" + suffix,
                 "Lớp rỗng QE-226"

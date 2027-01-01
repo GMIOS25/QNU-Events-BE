@@ -500,7 +500,10 @@ class EventParticipantsIT {
                 .doesNotContainKeys("suspiciousFlag", "suspiciousReason",
                         "checkinDistanceMeters", "gpsAccuracyMeters");
 
-        String studentToken = "Bearer " + tokenFor(suspiciousStudent, "STUDENT");
+        AuthSession studentSession = authSessionRepository.saveAndFlush(
+                new AuthSession(null, suspiciousStudent, Instant.now(), Instant.now().plus(1, ChronoUnit.DAYS)));
+        String studentToken = "Bearer " + jwtService.createToken(
+                suspiciousStudent, studentSession.getId(), List.of("STUDENT"), K49CNTT1, studentSession.getExpiresAt());
         String myAttendanceJson = mockMvc.perform(get("/api/v1/events/{id}/attendance/me", event.getId())
                         .header(AUTHORIZATION, studentToken))
                 .andExpect(status().isOk())
