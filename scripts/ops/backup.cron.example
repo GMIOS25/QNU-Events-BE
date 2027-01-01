@@ -1,8 +1,14 @@
-# QE-48 / QE-205 — ví dụ crontab trên máy chủ staging (crontab -e của user vận hành, KHÔNG phải root).
-# Chạy mỗi 10 phút (A-BKP-07) để đạt RPO <= 15 phút: diễn tập VPS 30/12/2026 đo 12–17 giây/lần ⇒ RPO xấu nhất ≈ 10 phút 17 giây. Mã thoát khác 0 => không có bộ backup hợp lệ => cần cảnh báo.
-# Đường dẫn giả định repo ở /opt/qnu-events/QNU-Events-BE; sửa cho đúng máy chủ.
-# Lưu ý: crontab coi ký tự % là xuống dòng; nếu thêm lệnh có % (vd. date +%F, time -f) phải viết \%.
+# QE-48 / QE-205 / QE-223 — ví dụ crontab 2-store trên máy chủ staging/VPS.
+# Chạy mỗi 10 phút (A-BKP-07) để đạt RPO <= 15 phút: diễn tập VPS 30/12/2026 đo 12–17 giây/lần ⇒ RPO xấu nhất ≈ 10 phút 17 giây.
+# Đường dẫn giả định repo ở /opt/qnu-events/QNU-Events-BE và env file ở /opt/qnu-events/.env.staging; sửa cho đúng máy chủ.
+#
+# Lưu ý quyền chạy (root vs user vận hành):
+#   - Khuyến nghị chạy bằng user vận hành nằm trong nhóm docker (không dùng root) khi user đó đọc được .env.staging.
+#   - Trên VPS dùng chung có /opt/qnu-events/.env.staging quyền 0600 thuộc root (và volume Docker chỉ root/nhóm docker đọc được),
+#     có thể cài vào crontab của root kèm thư mục log /var/log/qnu-events/ quyền 700 và logrotate.
+#   - Tùy chọn off-host: thêm BACKUP_OFFHOST_HOOK=/usr/local/bin/qnu-offhost.sh BACKUP_OFFHOST_STRICT=0 (hoặc 1 nếu muốn cảnh báo mã thoát ≠ 0).
+#   - Lưu ý: crontab coi ký tự % là xuống dòng; nếu thêm lệnh có % (vd. date +%F) phải viết \%.
 SHELL=/bin/bash
 QE_REPO=/opt/qnu-events/QNU-Events-BE
 
-*/10 * * * * cd "$QE_REPO" && COMPOSE_FILE=deploy/staging/compose.staging.yaml COMPOSE_ENV_FILE=deploy/staging/.env.staging EVIDENCE_VOLUME=qnu-events-staging_evidence_staging_data BACKUP_ROOT=/var/backups/qnu-events KEEP_DAYS=7 scripts/ops/backup.sh >> /var/log/qnu-events/backup.log 2>&1 || logger -t qnu-events-backup "BACKUP FAILED - xem /var/log/qnu-events/backup.log"
+*/10 * * * * cd "$QE_REPO" && COMPOSE_FILE=deploy/staging/compose.staging.yaml COMPOSE_EXTRA_FILES=deploy/vps/compose.vps-traefik.yaml COMPOSE_ENV_FILE=/opt/qnu-events/.env.staging EVIDENCE_VOLUME=qnu-events-staging_evidence_staging_data EVIDENCE_ARCHIVE_VOLUME=qnu-events-staging_evidence_archive_staging_data BACKUP_ROOT=/var/backups/qnu-events KEEP_DAYS=7 scripts/ops/backup.sh >> /var/log/qnu-events/backup.log 2>&1 || logger -t qnu-events-backup "BACKUP FAILED - xem /var/log/qnu-events/backup.log"
