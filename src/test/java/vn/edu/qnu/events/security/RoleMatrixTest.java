@@ -171,6 +171,7 @@ class RoleMatrixTest {
             Endpoint.roles(GET, "/api/v1/me/history", STUDENT),
             // evidence
             Endpoint.roles(GET, "/api/v1/review/evidences", CLASS_REPRESENTATIVE),
+            Endpoint.roles(GET, "/api/v1/review/evidences/events", CLASS_REPRESENTATIVE),
             Endpoint.roles(POST, "/api/v1/review/evidences/{id}/approve", CLASS_REPRESENTATIVE),
             Endpoint.roles(POST, "/api/v1/review/evidences/{id}/reject", CLASS_REPRESENTATIVE),
             Endpoint.roles(GET, "/api/v1/review/evidences/{id}/file", STUDENT, CLASS_REPRESENTATIVE, CVHT, EVENT_OWNER),
@@ -182,8 +183,9 @@ class RoleMatrixTest {
             Endpoint.roles(POST, "/api/v1/advisor/appeals/{id}/decide", CVHT),
             Endpoint.roles(GET, "/api/v1/owner/appeals", EVENT_OWNER),
             Endpoint.roles(POST, "/api/v1/owner/appeals/{id}/decide", EVENT_OWNER),
-            // restriction (QE-14)
+            // restriction (QE-14, QE-226)
             Endpoint.roles(GET, "/api/v1/me/restrictions", STUDENT),
+            Endpoint.roles(GET, "/api/v1/owner/restrictions", EVENT_OWNER),
             Endpoint.roles(POST, "/api/v1/restrictions/{id}/lift", EVENT_OWNER)
     );
 

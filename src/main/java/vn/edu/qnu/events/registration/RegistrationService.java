@@ -19,9 +19,12 @@ import vn.edu.qnu.events.outbox.OutboxPublisher;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.ActiveRestrictionSummary;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPoolRow;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPreconditionSnapshot;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.InLockContext;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.LockedEventForCancelSnapshot;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.LockedEventSnapshot;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.PreconditionContext;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.RegistrationRow;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.WaitlistInsertResult;
 import vn.edu.qnu.events.registration.RegistrationIdempotencyCache.Operation;
 
 import java.time.Clock;
@@ -96,13 +99,14 @@ public class RegistrationService {
             throw rejectAndAudit(eventId, studentId, ErrorCode.FORBIDDEN, normalizedKey, effectiveTraceId);
         }
 
-        EventPreconditionSnapshot eventSnapshot = allocationStore.findEventPreconditionSnapshot(eventId)
+        Instant preCheckNow = Instant.now(clock);
+        PreconditionContext precondition = allocationStore
+                .findPreconditionContext(eventId, studentId, student.getClassId(), preCheckNow)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
-        if (eventSnapshot.status() != EventStatus.PUBLISHED) {
+        if (precondition.status() != EventStatus.PUBLISHED) {
             throw rejectAndAudit(eventId, studentId, ErrorCode.EVENT_NOT_PUBLISHED, normalizedKey, effectiveTraceId);
         }
-        Instant preCheckNow = Instant.now(clock);
-        if (eventSnapshot.registrationClosedEarly() || preCheckNow.isAfter(eventSnapshot.registrationDeadline())) {
+        if (precondition.registrationClosedEarly() || preCheckNow.isAfter(precondition.registrationDeadline())) {
             throw rejectAndAudit(eventId, studentId, ErrorCode.REGISTRATION_CLOSED, normalizedKey, effectiveTraceId);
         }
 
@@ -133,10 +137,30 @@ public class RegistrationService {
             return toReplayResponse(activeRow.get());
         }
 
+        if (precondition.activeRestriction() != null) {
+            throw rejectAndAudit(
+                    eventId,
+                    studentId,
+                    ErrorCode.STUDENT_PENALIZED,
+                    normalizedKey,
+                    effectiveTraceId,
+                    restrictionDetails(precondition.activeRestriction())
+            );
+        }
+        if (student.getClassId() == null || !precondition.inAudience()) {
+            throw rejectAndAudit(eventId, studentId, ErrorCode.NOT_IN_AUDIENCE, normalizedKey, effectiveTraceId);
+        }
+
+        EventPoolMatcher.StudentScopeProfile preloadedProfile = null;
+        if (precondition.hasPools()) {
+            preloadedProfile = allocationStore.findStudentScopeProfile(studentId, student.getClassId()).orElse(null);
+        }
+        EventPoolMatcher.StudentScopeProfile scopeProfileForTx = preloadedProfile;
+
         // Chạy toàn bộ thao tác DB ghi trong TransactionTemplate riêng để giải phóng connection #1
         // TRƯỚC khi gọi auditService.record (REQUIRES_NEW), tránh nghẽn HikariCP pool (A-QE8-01).
         RegisterOutcome outcome = transactionTemplate.execute(status ->
-                executeRegisterTransaction(eventId, student, normalizedKey)
+                executeRegisterTransaction(eventId, student, normalizedKey, scopeProfileForTx)
         );
 
         if (outcome == null) {
@@ -158,8 +182,15 @@ public class RegistrationService {
         return outcome.response();
     }
 
-    private RegisterOutcome executeRegisterTransaction(UUID eventId, AppUser student, String normalizedKey) {
+    private RegisterOutcome executeRegisterTransaction(
+            UUID eventId,
+            AppUser student,
+            String normalizedKey,
+            EventPoolMatcher.StudentScopeProfile preloadedProfile
+    ) {
         UUID studentId = student.getId();
+        // Acquire exclusive row lock on events first (single lock path), then read auxiliary tables
+        // in a separate statement so PostgreSQL Read Committed takes a fresh post-lock snapshot (no EPQ stale reads).
         LockedEventSnapshot event = allocationStore.lockEventForRegistration(eventId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
 
@@ -183,30 +214,34 @@ public class RegistrationService {
             }
         }
 
-        Optional<RegistrationRow> active = allocationStore.lockActiveRegistration(eventId, studentId);
-        if (active.isPresent()) {
-            return RegisterOutcome.replay(toReplayResponse(active.get()));
+        InLockContext context = allocationStore.findInLockContext(eventId, studentId, student.getClassId(), now);
+
+        if (context.activeRegistration() != null) {
+            return RegisterOutcome.replay(toReplayResponse(context.activeRegistration()));
         }
 
-        Optional<ActiveRestrictionSummary> activeRestriction = allocationStore.findActiveRestriction(studentId, now);
-        if (activeRestriction.isPresent()) {
-            ActiveRestrictionSummary restriction = activeRestriction.get();
-            Map<String, Object> restrictionDetails = new LinkedHashMap<>();
-            restrictionDetails.put("restrictionId", restriction.restrictionId().toString());
-            restrictionDetails.put("sourceEventId", restriction.sourceEventId().toString());
-            restrictionDetails.put("bannedUntil", restriction.bannedUntil().toString());
-            return rejected(eventId, ErrorCode.STUDENT_PENALIZED, normalizedKey, restrictionDetails);
+        if (context.activeRestriction() != null) {
+            return rejected(
+                    eventId,
+                    ErrorCode.STUDENT_PENALIZED,
+                    normalizedKey,
+                    restrictionDetails(context.activeRestriction())
+            );
         }
 
-        if (student.getClassId() == null || !allocationStore.isClassInEventAudience(eventId, student.getClassId())) {
+        if (student.getClassId() == null || !context.inAudience()) {
             return rejected(eventId, ErrorCode.NOT_IN_AUDIENCE, normalizedKey);
+        }
+
+        if (!context.hasPools()) {
+            return allocateWithoutPools(event, studentId, now, normalizedKey);
         }
 
         List<EventPoolRow> pools = allocationStore.lockEventPools(eventId);
         if (pools.isEmpty()) {
             return allocateWithoutPools(event, studentId, now, normalizedKey);
         }
-        return allocateWithPools(event, studentId, student.getClassId(), pools, now, normalizedKey);
+        return allocateWithPools(event, studentId, student.getClassId(), pools, preloadedProfile, now, normalizedKey);
     }
 
     private RegisterOutcome allocateWithoutPools(
@@ -219,17 +254,7 @@ public class RegistrationService {
         UUID newRegistrationId = UUID.randomUUID();
 
         if (event.registeredCount() < event.quotaTotal()
-                && allocationStore.incrementEventRegisteredCount(eventId) == 1) {
-            allocationStore.insertRegistration(
-                    newRegistrationId,
-                    eventId,
-                    studentId,
-                    RegistrationStatus.REGISTERED,
-                    null,
-                    null,
-                    null,
-                    now
-            );
+                && allocationStore.claimSeatWithoutPoolAtomic(eventId, newRegistrationId, studentId, now)) {
             RegistrationResponse response = new RegistrationResponse(
                     newRegistrationId,
                     RegistrationStatus.REGISTERED.name(),
@@ -238,30 +263,27 @@ public class RegistrationService {
                     null,
                     false
             );
-            return RegisterOutcome.created(response, successAudit(newRegistrationId, eventId, RegistrationStatus.REGISTERED, null, null, normalizedKey));
+            return RegisterOutcome.created(
+                    response,
+                    successAudit(newRegistrationId, eventId, RegistrationStatus.REGISTERED, null, null, normalizedKey)
+            );
         }
 
-        long waitOrder = allocationStore.allocateNextWaitOrder(eventId);
-        allocationStore.insertRegistration(
-                newRegistrationId,
-                eventId,
-                studentId,
-                RegistrationStatus.WAITING_LIST,
-                null,
-                now,
-                waitOrder,
-                now
+        WaitlistInsertResult waitlist = allocationStore.enqueueWaitlistWithoutPoolAtomic(
+                eventId, newRegistrationId, studentId, now
         );
-        int waitPosition = allocationStore.computeWaitPosition(eventId, null, waitOrder);
         RegistrationResponse response = new RegistrationResponse(
                 newRegistrationId,
                 RegistrationStatus.WAITING_LIST.name(),
                 null,
-                waitOrder,
-                waitPosition,
+                waitlist.waitOrder(),
+                waitlist.waitPosition(),
                 false
         );
-        return RegisterOutcome.created(response, successAudit(newRegistrationId, eventId, RegistrationStatus.WAITING_LIST, null, waitOrder, normalizedKey));
+        return RegisterOutcome.created(
+                response,
+                successAudit(newRegistrationId, eventId, RegistrationStatus.WAITING_LIST, null, waitlist.waitOrder(), normalizedKey)
+        );
     }
 
     private RegisterOutcome allocateWithPools(
@@ -269,18 +291,23 @@ public class RegistrationService {
             UUID studentId,
             UUID classId,
             List<EventPoolRow> pools,
+            EventPoolMatcher.StudentScopeProfile preloadedProfile,
             Instant now,
             String normalizedKey
     ) {
         UUID eventId = event.id();
-        Optional<EventPoolMatcher.StudentScopeProfile> profileOpt = allocationStore.findStudentScopeProfile(studentId, classId);
-        if (profileOpt.isEmpty()) {
-            return rejected(eventId, ErrorCode.NOT_IN_AUDIENCE, normalizedKey);
+        EventPoolMatcher.StudentScopeProfile profile = preloadedProfile;
+        if (profile == null) {
+            Optional<EventPoolMatcher.StudentScopeProfile> profileOpt = allocationStore.findStudentScopeProfile(studentId, classId);
+            if (profileOpt.isEmpty()) {
+                return rejected(eventId, ErrorCode.NOT_IN_AUDIENCE, normalizedKey);
+            }
+            profile = profileOpt.get();
         }
 
-        EventPoolMatcher.StudentScopeProfile profile = profileOpt.get();
+        EventPoolMatcher.StudentScopeProfile resolvedProfile = profile;
         List<EventPoolRow> matchingPools = pools.stream()
-                .filter(pool -> EventPoolMatcher.matches(pool, profile))
+                .filter(pool -> EventPoolMatcher.matches(pool, resolvedProfile))
                 .toList();
 
         if (matchingPools.isEmpty()) {
@@ -300,35 +327,20 @@ public class RegistrationService {
             boolean available = !reserved && pool.used() < pool.capacity();
 
             if (available) {
-                if (allocationStore.incrementPoolUsed(pool.id()) == 1) {
-                    if (allocationStore.incrementEventRegisteredCount(eventId) == 1) {
-                        UUID newRegistrationId = UUID.randomUUID();
-                        allocationStore.insertRegistration(
-                                newRegistrationId,
-                                eventId,
-                                studentId,
-                                RegistrationStatus.REGISTERED,
-                                pool.id(),
-                                null,
-                                null,
-                                now
-                        );
-                        RegistrationResponse response = new RegistrationResponse(
-                                newRegistrationId,
-                                RegistrationStatus.REGISTERED.name(),
-                                pool.id(),
-                                null,
-                                null,
-                                false
-                        );
-                        return RegisterOutcome.created(
-                                response,
-                                successAudit(newRegistrationId, eventId, RegistrationStatus.REGISTERED, pool.id(), null, normalizedKey)
-                        );
-                    }
-                    // Rule A5 / C4 defensive guard: release claimed pool seat if event quota_total increment fails
-                    allocationStore.decrementPoolUsed(pool.id());
-                    break;
+                UUID newRegistrationId = UUID.randomUUID();
+                if (allocationStore.claimSeatWithPoolAtomic(eventId, pool.id(), newRegistrationId, studentId, now)) {
+                    RegistrationResponse response = new RegistrationResponse(
+                            newRegistrationId,
+                            RegistrationStatus.REGISTERED.name(),
+                            pool.id(),
+                            null,
+                            null,
+                            false
+                    );
+                    return RegisterOutcome.created(
+                            response,
+                            successAudit(newRegistrationId, eventId, RegistrationStatus.REGISTERED, pool.id(), null, normalizedKey)
+                    );
                 }
             }
 
@@ -340,29 +352,27 @@ public class RegistrationService {
         }
 
         UUID newRegistrationId = UUID.randomUUID();
-        long waitOrder = allocationStore.allocateNextWaitOrder(eventId);
-        allocationStore.insertRegistration(
-                newRegistrationId,
-                eventId,
-                studentId,
-                RegistrationStatus.WAITING_LIST,
-                targetWaitlistPool.id(),
-                now,
-                waitOrder,
-                now
+        WaitlistInsertResult waitlist = allocationStore.enqueueWaitlistWithPoolAtomic(
+                eventId, targetWaitlistPool.id(), newRegistrationId, studentId, now
         );
-        int waitPosition = allocationStore.computeWaitPosition(eventId, targetWaitlistPool.id(), waitOrder);
         RegistrationResponse response = new RegistrationResponse(
                 newRegistrationId,
                 RegistrationStatus.WAITING_LIST.name(),
                 targetWaitlistPool.id(),
-                waitOrder,
-                waitPosition,
+                waitlist.waitOrder(),
+                waitlist.waitPosition(),
                 false
         );
         return RegisterOutcome.created(
                 response,
-                successAudit(newRegistrationId, eventId, RegistrationStatus.WAITING_LIST, targetWaitlistPool.id(), waitOrder, normalizedKey)
+                successAudit(
+                        newRegistrationId,
+                        eventId,
+                        RegistrationStatus.WAITING_LIST,
+                        targetWaitlistPool.id(),
+                        waitlist.waitOrder(),
+                        normalizedKey
+                )
         );
     }
 
@@ -729,9 +739,28 @@ public class RegistrationService {
             String normalizedKey,
             String effectiveTraceId
     ) {
-        RegisterOutcome outcome = rejected(eventId, errorCode, normalizedKey);
+        return rejectAndAudit(eventId, studentId, errorCode, normalizedKey, effectiveTraceId, Map.of());
+    }
+
+    private ApiException rejectAndAudit(
+            UUID eventId,
+            UUID studentId,
+            ErrorCode errorCode,
+            String normalizedKey,
+            String effectiveTraceId,
+            Map<String, Object> errorDetails
+    ) {
+        RegisterOutcome outcome = rejected(eventId, errorCode, normalizedKey, errorDetails);
         recordAudit(studentId, outcome.audit(), effectiveTraceId);
         return outcome.error();
+    }
+
+    private static Map<String, Object> restrictionDetails(ActiveRestrictionSummary restriction) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("restrictionId", restriction.restrictionId().toString());
+        details.put("sourceEventId", restriction.sourceEventId().toString());
+        details.put("bannedUntil", restriction.bannedUntil().toString());
+        return details;
     }
 
     private void recordAudit(UUID studentId, AuditPayload audit, String effectiveTraceId) {

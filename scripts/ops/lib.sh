@@ -10,16 +10,24 @@ REPO_ROOT="$(cd "$OPS_DIR/../.." && pwd)"
 
 # ---------------------------------------------------------------- cấu hình (ghi đè bằng biến môi trường)
 COMPOSE_FILE="${COMPOSE_FILE:-$REPO_ROOT/compose.yaml}"
+COMPOSE_EXTRA_FILES="${COMPOSE_EXTRA_FILES:-}"
+COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-}"
 COMPOSE_ENV_FILE="${COMPOSE_ENV_FILE:-}"
 PG_SERVICE="${PG_SERVICE:-postgres}"
-# Nguồn ảnh minh chứng: thư mục trên máy (dev) HOẶC tên volume Docker (staging). Đặt đúng một trong hai.
+# Nguồn ảnh minh chứng online: thư mục trên máy (dev) HOẶC tên volume Docker (staging). Đặt đúng một trong hai.
 EVIDENCE_DIR="${EVIDENCE_DIR:-}"
 EVIDENCE_VOLUME="${EVIDENCE_VOLUME:-}"
+# Nguồn ảnh minh chứng lưu trữ (archive, QE-47): tùy chọn, nhưng chỉ đặt đúng một trong hai.
+EVIDENCE_ARCHIVE_DIR="${EVIDENCE_ARCHIVE_DIR:-}"
+EVIDENCE_ARCHIVE_VOLUME="${EVIDENCE_ARCHIVE_VOLUME:-}"
 # Mặc định đặt ngoài repo để không lỡ commit dữ liệu cá nhân.
 BACKUP_ROOT="${BACKUP_ROOT:-$HOME/qnu-events-backups}"
 KEEP_DAYS="${KEEP_DAYS:-7}"
 MIN_KEEP_SETS="${MIN_KEEP_SETS:-3}"
 HELPER_IMAGE="${HELPER_IMAGE:-postgres:17-alpine}"
+# Hook sao lưu ngoài máy chủ chạy sau khi ghi BACKUP_OK (<set_dir> <backup_root>); rỗng = bỏ qua.
+BACKUP_OFFHOST_HOOK="${BACKUP_OFFHOST_HOOK:-}"
+BACKUP_OFFHOST_STRICT="${BACKUP_OFFHOST_STRICT:-0}"
 # Bảng nghiệp vụ bắt buộc phải có trong bản dump (kiểm chứng đọc lại).
 REQUIRED_TABLES="${REQUIRED_TABLES:-app_user events registrations attendances attendance_evidences appeals audit_logs flyway_schema_history}"
 
@@ -33,7 +41,16 @@ utc_stamp() { date -u +%Y%m%dT%H%M%SZ; }
 require_cmd() { command -v "$1" >/dev/null 2>&1 || die "Thiếu lệnh '$1' trên máy chạy script."; }
 
 compose() {
-  local args=(-f "$(docker_host_path "$COMPOSE_FILE")")
+  local args=() extra
+  local -a extras=()
+  [ -n "$COMPOSE_PROJECT_NAME" ] && args+=(-p "$COMPOSE_PROJECT_NAME")
+  args+=(-f "$(docker_host_path "$COMPOSE_FILE")")
+  if [ -n "$COMPOSE_EXTRA_FILES" ]; then
+    IFS=':' read -r -a extras <<< "$COMPOSE_EXTRA_FILES"
+    for extra in "${extras[@]}"; do
+      [ -n "$extra" ] && args+=(-f "$(docker_host_path "$extra")")
+    done
+  fi
   [ -n "$COMPOSE_ENV_FILE" ] && args+=(--env-file "$(docker_host_path "$COMPOSE_ENV_FILE")")
   docker compose "${args[@]}" "$@"
 }
@@ -54,21 +71,34 @@ docker_host_path() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi
 }
 
-# Tham số -v cho nguồn ảnh minh chứng.
-evidence_mount() {
-  local mode="$1"   # ro | rw
-  local target="$2"
-  if [ -n "$EVIDENCE_VOLUME" ] && [ -n "$EVIDENCE_DIR" ]; then
-    die "Chỉ đặt một trong EVIDENCE_DIR hoặc EVIDENCE_VOLUME."
-  elif [ -n "$EVIDENCE_VOLUME" ]; then
-    docker volume inspect "$EVIDENCE_VOLUME" >/dev/null 2>&1 || die "Không thấy volume '$EVIDENCE_VOLUME'."
-    printf '%s' "$EVIDENCE_VOLUME:$target:$mode"
-  elif [ -n "$EVIDENCE_DIR" ]; then
-    [ -d "$EVIDENCE_DIR" ] || die "Không thấy thư mục ảnh '$EVIDENCE_DIR'."
-    printf '%s' "$(docker_host_path "$(cd "$EVIDENCE_DIR" && pwd)"):$target:$mode"
+# Tham số -v cho một kho ảnh (online hoặc archive).
+_storage_mount() {
+  local label="$1" dir_var="$2" dir_val="$3" vol_var="$4" vol_val="$5" mode="$6" target="$7"
+  if [ -n "$vol_val" ] && [ -n "$dir_val" ]; then
+    die "Chỉ đặt một trong $dir_var hoặc $vol_var."
+  elif [ -n "$vol_val" ]; then
+    docker volume inspect "$vol_val" >/dev/null 2>&1 || die "Không thấy volume '$vol_val' ($label)."
+    printf '%s' "$vol_val:$target:$mode"
+  elif [ -n "$dir_val" ]; then
+    [ -d "$dir_val" ] || die "Không thấy thư mục $label '$dir_val'."
+    printf '%s' "$(docker_host_path "$(cd "$dir_val" && pwd)"):$target:$mode"
   else
-    die "Cần đặt EVIDENCE_DIR (dev) hoặc EVIDENCE_VOLUME (staging)."
+    die "Cần đặt $dir_var (dev) hoặc $vol_var (staging)."
   fi
+}
+
+# Tham số -v cho nguồn ảnh minh chứng online.
+evidence_mount() {
+  _storage_mount "ảnh" EVIDENCE_DIR "$EVIDENCE_DIR" EVIDENCE_VOLUME "$EVIDENCE_VOLUME" "$1" "$2"
+}
+
+# Tham số -v cho nguồn ảnh minh chứng lưu trữ (archive).
+evidence_archive_mount() {
+  _storage_mount "ảnh lưu trữ" EVIDENCE_ARCHIVE_DIR "$EVIDENCE_ARCHIVE_DIR" EVIDENCE_ARCHIVE_VOLUME "$EVIDENCE_ARCHIVE_VOLUME" "$1" "$2"
+}
+
+archive_source_configured() {
+  [ -n "$EVIDENCE_ARCHIVE_DIR" ] || [ -n "$EVIDENCE_ARCHIVE_VOLUME" ]
 }
 
 # Chạy script sh trong container phụ (busybox: tar, sha256sum, cp) với các mount cho trước.
@@ -85,6 +115,9 @@ FLYWAY_VERSION_SQL="SELECT COALESCE(max(version), '') FROM flyway_schema_history
 
 # Khóa storage_key của minh chứng còn bản online (deleted_at IS NULL).
 LIVE_EVIDENCE_KEYS_SQL="SELECT storage_key FROM attendance_evidences WHERE deleted_at IS NULL ORDER BY storage_key;"
+
+# Khóa storage_key của minh chứng đã chuyển sang kho lưu trữ (archived_at IS NOT NULL).
+ARCHIVED_EVIDENCE_KEYS_SQL="SELECT storage_key FROM attendance_evidences WHERE archived_at IS NOT NULL ORDER BY storage_key;"
 
 # Khôi phục bản dump (stdin) vào DB mới tên $1 trong cùng container.
 restore_dump_into() {
@@ -136,16 +169,29 @@ resolve_set_dir() {
 }
 
 # Kiểm tra checksum của bộ backup và của các file ảnh trong kho bản sao theo manifest.
+# Tương thích ngược: bộ 1-store cũ (không có evidence-archive.manifest) và manifest rỗng đều qua sạch.
 verify_set_files() {
   local set_dir="$1"
-  local set_mount mirror_mount
-  set_mount="$(docker_host_path "$set_dir"):/set:ro"
-  mirror_mount="$(docker_host_path "$BACKUP_ROOT/evidence"):/mirror:ro"
+  local -a mounts=(
+    -v "$(docker_host_path "$set_dir"):/set:ro"
+    -v "$(docker_host_path "$BACKUP_ROOT/evidence"):/mirror:ro"
+  )
+  if [ -s "$set_dir/evidence-archive.manifest" ]; then
+    [ -d "$BACKUP_ROOT/evidence-archive" ] || die "Thiếu kho bản sao ảnh lưu trữ '$BACKUP_ROOT/evidence-archive'."
+    mounts+=(-v "$(docker_host_path "$BACKUP_ROOT/evidence-archive"):/archive_mirror:ro")
+  fi
   helper 'set -e
     cd /set && sha256sum -c -s SHA256SUMS || { echo "SHA256SUMS của bộ backup không khớp" >&2; exit 1; }
     if [ -s /set/evidence.manifest ]; then
       cd /mirror && sha256sum -c -s /set/evidence.manifest || { echo "Ảnh trong kho bản sao không khớp manifest" >&2; exit 1; }
-    fi' -v "$set_mount" -v "$mirror_mount"
+    fi
+    if [ -s /set/evidence-archive.manifest ]; then
+      cd /archive_mirror && sha256sum -c -s /set/evidence-archive.manifest || { echo "Ảnh trong kho bản sao lưu trữ không khớp manifest" >&2; exit 1; }
+    fi' "${mounts[@]}"
 }
 
-info_get() { grep -m1 "^$2=" "$1/backup.info" | cut -d= -f2-; }
+info_get() {
+  local line
+  line="$(grep -m1 "^$2=" "$1/backup.info" || true)"
+  printf '%s' "${line#*=}"
+}

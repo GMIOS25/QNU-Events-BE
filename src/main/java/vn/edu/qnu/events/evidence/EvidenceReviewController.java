@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -36,6 +37,11 @@ public class EvidenceReviewController {
             @PageableDefault(size = EvidenceReviewService.DEFAULT_PAGE_SIZE) Pageable pageable
     ) {
         return evidenceReviewService.listForCurrentBcs(eventId, status, pageable);
+    }
+
+    @GetMapping("/events")
+    public List<ReviewEventOption> listReviewEvidenceEvents() {
+        return evidenceReviewService.listEventOptionsForCurrentBcs();
     }
 
     @PostMapping("/{id}/approve")

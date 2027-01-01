@@ -3,6 +3,7 @@ package vn.edu.qnu.events.mail;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -22,6 +23,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * Tệp chứa liên kết còn hiệu lực nên không được đưa vào repo hay chia sẻ.
  */
 @Component
+@ConditionalOnProperty(name = "app.mail.provider", havingValue = "file", matchIfMissing = true)
 public class FileEmailSender implements EmailSender {
 
     private static final Logger log = LoggerFactory.getLogger(FileEmailSender.class);
