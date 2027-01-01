@@ -86,6 +86,319 @@ class RegistrationAllocationStore {
     ) {
     }
 
+    record PreconditionContext(
+            UUID id,
+            EventStatus status,
+            Instant registrationDeadline,
+            boolean registrationClosedEarly,
+            boolean inAudience,
+            boolean hasPools,
+            ActiveRestrictionSummary activeRestriction
+    ) {
+    }
+
+    record InLockContext(
+            boolean inAudience,
+            boolean hasPools,
+            RegistrationRow activeRegistration,
+            ActiveRestrictionSummary activeRestriction
+    ) {
+    }
+
+    record WaitlistInsertResult(
+            long waitOrder,
+            int waitPosition
+    ) {
+    }
+
+    Optional<PreconditionContext> findPreconditionContext(UUID eventId, UUID studentId, UUID classId, Instant now) {
+        String sql = """
+                SELECT e.id,
+                       e.status,
+                       e.registration_deadline,
+                       e.registration_closed_early,
+                       CASE WHEN CAST(:classId AS uuid) IS NOT NULL THEN EXISTS (
+                           SELECT 1
+                           FROM event_audience ea
+                           WHERE ea.event_id = e.id
+                             AND ea.class_id = :classId
+                       ) ELSE false END AS in_audience,
+                       EXISTS (
+                           SELECT 1
+                           FROM event_pools ep
+                           WHERE ep.event_id = e.id
+                       ) AS has_pools,
+                       sr.id AS restriction_id,
+                       sr.source_event_id AS restriction_source_event_id,
+                       sr.banned_until AS restriction_banned_until
+                FROM events e
+                LEFT JOIN LATERAL (
+                    SELECT s.id, s.source_event_id, s.banned_until
+                    FROM student_restrictions s
+                    WHERE s.student_id = :studentId
+                      AND s.lifted_at IS NULL
+                      AND s.paused_by_appeal_id IS NULL
+                      AND s.banned_until > :now
+                    ORDER BY s.banned_until DESC, s.created_at DESC, s.id DESC
+                    LIMIT 1
+                ) sr ON true
+                WHERE e.id = :eventId
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("eventId", eventId, Types.OTHER)
+                .addValue("studentId", studentId, Types.OTHER)
+                .addValue("classId", classId, Types.OTHER)
+                .addValue("now", Timestamp.from(now), Types.TIMESTAMP);
+        List<PreconditionContext> rows = jdbcTemplate.query(
+                sql,
+                params,
+                (rs, rowNum) -> new PreconditionContext(
+                        rs.getObject("id", UUID.class),
+                        EventStatus.valueOf(rs.getString("status")),
+                        toInstant(rs.getTimestamp("registration_deadline")),
+                        rs.getBoolean("registration_closed_early"),
+                        rs.getBoolean("in_audience"),
+                        rs.getBoolean("has_pools"),
+                        mapOptionalRestriction(rs)
+                )
+        );
+        return rows.stream().findFirst();
+    }
+
+    /**
+     * Reads audience, pool existence, active registration, and active restriction in a fresh
+     * PostgreSQL Read Committed snapshot. Must be called as a separate statement AFTER
+     * {@link #lockEventForRegistration(UUID)} so EvalPlanQual (EPQ) on {@code FOR UPDATE}
+     * cannot serve stale {@code LEFT JOIN LATERAL} / {@code EXISTS} results from before a lock wait.
+     */
+    InLockContext findInLockContext(UUID eventId, UUID studentId, UUID classId, Instant now) {
+        String sql = """
+                SELECT CASE WHEN CAST(:classId AS uuid) IS NOT NULL THEN EXISTS (
+                           SELECT 1
+                           FROM event_audience ea
+                           WHERE ea.event_id = :eventId
+                             AND ea.class_id = :classId
+                       ) ELSE false END AS in_audience,
+                       EXISTS (
+                           SELECT 1
+                           FROM event_pools ep
+                           WHERE ep.event_id = :eventId
+                       ) AS has_pools,
+                       ar.id AS active_reg_id,
+                       ar.event_id AS active_reg_event_id,
+                       ar.student_id AS active_reg_student_id,
+                       ar.status AS active_reg_status,
+                       ar.pool_id AS active_reg_pool_id,
+                       ar.waiting_at AS active_reg_waiting_at,
+                       ar.wait_order AS active_reg_wait_order,
+                       ar.created_at AS active_reg_created_at,
+                       sr.id AS restriction_id,
+                       sr.source_event_id AS restriction_source_event_id,
+                       sr.banned_until AS restriction_banned_until
+                FROM (SELECT 1) AS _one
+                LEFT JOIN LATERAL (
+                    SELECT r.id, r.event_id, r.student_id, r.status, r.pool_id,
+                           r.waiting_at, r.wait_order, r.created_at
+                    FROM registrations r
+                    WHERE r.event_id = :eventId
+                      AND r.student_id = :studentId
+                      AND r.status IN ('REGISTERED', 'WAITING_LIST')
+                    LIMIT 1
+                ) ar ON true
+                LEFT JOIN LATERAL (
+                    SELECT s.id, s.source_event_id, s.banned_until
+                    FROM student_restrictions s
+                    WHERE s.student_id = :studentId
+                      AND s.lifted_at IS NULL
+                      AND s.paused_by_appeal_id IS NULL
+                      AND s.banned_until > :now
+                    ORDER BY s.banned_until DESC, s.created_at DESC, s.id DESC
+                    LIMIT 1
+                ) sr ON true
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("eventId", eventId, Types.OTHER)
+                .addValue("studentId", studentId, Types.OTHER)
+                .addValue("classId", classId, Types.OTHER)
+                .addValue("now", Timestamp.from(now), Types.TIMESTAMP);
+        List<InLockContext> rows = jdbcTemplate.query(
+                sql,
+                params,
+                (rs, rowNum) -> new InLockContext(
+                        rs.getBoolean("in_audience"),
+                        rs.getBoolean("has_pools"),
+                        mapOptionalActiveRegistration(rs),
+                        mapOptionalRestriction(rs)
+                )
+        );
+        if (rows.isEmpty()) {
+            throw new IllegalStateException("Failed to load in-lock registration context for event " + eventId);
+        }
+        return rows.get(0);
+    }
+
+    boolean claimSeatWithoutPoolAtomic(UUID eventId, UUID registrationId, UUID studentId, Instant now) {
+        String sql = """
+                WITH updated_event AS (
+                    UPDATE events
+                    SET registered_count = registered_count + 1
+                    WHERE id = :eventId
+                      AND registered_count < quota_total
+                    RETURNING id
+                ),
+                inserted AS (
+                    INSERT INTO registrations (
+                        id, event_id, student_id, status, pool_id, waiting_at, wait_order, created_at, updated_at
+                    )
+                    SELECT :registrationId, ue.id, :studentId, 'REGISTERED', NULL, NULL, NULL, :now, :now
+                    FROM updated_event ue
+                    RETURNING id
+                )
+                SELECT id FROM inserted
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("eventId", eventId, Types.OTHER)
+                .addValue("registrationId", registrationId, Types.OTHER)
+                .addValue("studentId", studentId, Types.OTHER)
+                .addValue("now", Timestamp.from(now), Types.TIMESTAMP);
+        List<UUID> inserted = jdbcTemplate.query(sql, params, (rs, rowNum) -> rs.getObject("id", UUID.class));
+        return !inserted.isEmpty();
+    }
+
+    WaitlistInsertResult enqueueWaitlistWithoutPoolAtomic(UUID eventId, UUID registrationId, UUID studentId, Instant now) {
+        String sql = """
+                WITH updated_event AS (
+                    UPDATE events
+                    SET next_wait_order = next_wait_order + 1
+                    WHERE id = :eventId
+                    RETURNING id, next_wait_order
+                ),
+                inserted AS (
+                    INSERT INTO registrations (
+                        id, event_id, student_id, status, pool_id, waiting_at, wait_order, created_at, updated_at
+                    )
+                    SELECT :registrationId, ue.id, :studentId, 'WAITING_LIST', NULL, :now, ue.next_wait_order, :now, :now
+                    FROM updated_event ue
+                    RETURNING wait_order
+                )
+                SELECT i.wait_order,
+                       (SELECT COUNT(*)::int + 1
+                        FROM registrations r
+                        WHERE r.event_id = :eventId
+                          AND r.pool_id IS NULL
+                          AND r.status = 'WAITING_LIST'
+                          AND r.wait_order < i.wait_order) AS wait_position
+                FROM inserted i
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("eventId", eventId, Types.OTHER)
+                .addValue("registrationId", registrationId, Types.OTHER)
+                .addValue("studentId", studentId, Types.OTHER)
+                .addValue("now", Timestamp.from(now), Types.TIMESTAMP);
+        List<WaitlistInsertResult> rows = jdbcTemplate.query(
+                sql,
+                params,
+                (rs, rowNum) -> new WaitlistInsertResult(rs.getLong("wait_order"), rs.getInt("wait_position"))
+        );
+        if (rows.isEmpty()) {
+            throw new IllegalStateException("Failed to enqueue waitlist registration for event " + eventId);
+        }
+        return rows.get(0);
+    }
+
+    boolean claimSeatWithPoolAtomic(UUID eventId, UUID poolId, UUID registrationId, UUID studentId, Instant now) {
+        String sql = """
+                WITH updated_event AS (
+                    UPDATE events
+                    SET registered_count = registered_count + 1
+                    WHERE id = :eventId
+                      AND registered_count < quota_total
+                      AND EXISTS (
+                          SELECT 1
+                          FROM event_pools
+                          WHERE id = :poolId
+                            AND event_id = :eventId
+                            AND used < capacity
+                      )
+                    RETURNING id
+                ),
+                updated_pool AS (
+                    UPDATE event_pools ep
+                    SET used = ep.used + 1
+                    FROM updated_event ue
+                    WHERE ep.id = :poolId
+                      AND ep.event_id = ue.id
+                      AND ep.used < ep.capacity
+                    RETURNING ep.id AS pool_id, ue.id AS event_id
+                ),
+                inserted AS (
+                    INSERT INTO registrations (
+                        id, event_id, student_id, status, pool_id, waiting_at, wait_order, created_at, updated_at
+                    )
+                    SELECT :registrationId, up.event_id, :studentId, 'REGISTERED', up.pool_id, NULL, NULL, :now, :now
+                    FROM updated_pool up
+                    RETURNING id
+                )
+                SELECT id FROM inserted
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("eventId", eventId, Types.OTHER)
+                .addValue("poolId", poolId, Types.OTHER)
+                .addValue("registrationId", registrationId, Types.OTHER)
+                .addValue("studentId", studentId, Types.OTHER)
+                .addValue("now", Timestamp.from(now), Types.TIMESTAMP);
+        List<UUID> inserted = jdbcTemplate.query(sql, params, (rs, rowNum) -> rs.getObject("id", UUID.class));
+        return !inserted.isEmpty();
+    }
+
+    WaitlistInsertResult enqueueWaitlistWithPoolAtomic(
+            UUID eventId,
+            UUID poolId,
+            UUID registrationId,
+            UUID studentId,
+            Instant now
+    ) {
+        String sql = """
+                WITH updated_event AS (
+                    UPDATE events
+                    SET next_wait_order = next_wait_order + 1
+                    WHERE id = :eventId
+                    RETURNING id, next_wait_order
+                ),
+                inserted AS (
+                    INSERT INTO registrations (
+                        id, event_id, student_id, status, pool_id, waiting_at, wait_order, created_at, updated_at
+                    )
+                    SELECT :registrationId, ue.id, :studentId, 'WAITING_LIST', :poolId, :now, ue.next_wait_order, :now, :now
+                    FROM updated_event ue
+                    RETURNING wait_order
+                )
+                SELECT i.wait_order,
+                       (SELECT COUNT(*)::int + 1
+                        FROM registrations r
+                        WHERE r.event_id = :eventId
+                          AND r.pool_id = :poolId
+                          AND r.status = 'WAITING_LIST'
+                          AND r.wait_order < i.wait_order) AS wait_position
+                FROM inserted i
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("eventId", eventId, Types.OTHER)
+                .addValue("poolId", poolId, Types.OTHER)
+                .addValue("registrationId", registrationId, Types.OTHER)
+                .addValue("studentId", studentId, Types.OTHER)
+                .addValue("now", Timestamp.from(now), Types.TIMESTAMP);
+        List<WaitlistInsertResult> rows = jdbcTemplate.query(
+                sql,
+                params,
+                (rs, rowNum) -> new WaitlistInsertResult(rs.getLong("wait_order"), rs.getInt("wait_position"))
+        );
+        if (rows.isEmpty()) {
+            throw new IllegalStateException("Failed to enqueue pooled waitlist registration for event " + eventId);
+        }
+        return rows.get(0);
+    }
+
     Optional<EventPreconditionSnapshot> findEventPreconditionSnapshot(UUID eventId) {
         String sql = """
                 SELECT id, status, registration_deadline, registration_closed_early
@@ -605,6 +918,35 @@ class RegistrationAllocationStore {
                 toInstant(rs.getTimestamp("waiting_at")),
                 getNullableLong(rs, "wait_order"),
                 toInstant(rs.getTimestamp("created_at"))
+        );
+    }
+
+    private static ActiveRestrictionSummary mapOptionalRestriction(java.sql.ResultSet rs) throws java.sql.SQLException {
+        UUID restrictionId = rs.getObject("restriction_id", UUID.class);
+        if (restrictionId == null) {
+            return null;
+        }
+        return new ActiveRestrictionSummary(
+                restrictionId,
+                rs.getObject("restriction_source_event_id", UUID.class),
+                toInstant(rs.getTimestamp("restriction_banned_until"))
+        );
+    }
+
+    private static RegistrationRow mapOptionalActiveRegistration(java.sql.ResultSet rs) throws java.sql.SQLException {
+        UUID activeRegId = rs.getObject("active_reg_id", UUID.class);
+        if (activeRegId == null) {
+            return null;
+        }
+        return new RegistrationRow(
+                activeRegId,
+                rs.getObject("active_reg_event_id", UUID.class),
+                rs.getObject("active_reg_student_id", UUID.class),
+                RegistrationStatus.valueOf(rs.getString("active_reg_status")),
+                rs.getObject("active_reg_pool_id", UUID.class),
+                toInstant(rs.getTimestamp("active_reg_waiting_at")),
+                getNullableLong(rs, "active_reg_wait_order"),
+                toInstant(rs.getTimestamp("active_reg_created_at"))
         );
     }
 

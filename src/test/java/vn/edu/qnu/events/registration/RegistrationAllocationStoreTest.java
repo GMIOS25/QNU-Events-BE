@@ -11,10 +11,14 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 import vn.edu.qnu.events.event.EventStatus;
 import vn.edu.qnu.events.registration.EventPoolMatcher.StudentScopeProfile;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.ActiveRestrictionSummary;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPoolRow;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPreconditionSnapshot;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.InLockContext;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.LockedEventForCancelSnapshot;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.PreconditionContext;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.RegistrationRow;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.WaitlistInsertResult;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -421,6 +425,147 @@ class RegistrationAllocationStoreTest {
                 .contains("pool_id IS NULL")
                 .doesNotContain("NOT IN")
                 .containsIgnoringCase("FOR UPDATE SKIP LOCKED");
+    }
+
+    @Test
+    void findPreconditionContextReadsWithoutForUpdateAndMapsRestrictionStrictly() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID classId = UUID.randomUUID();
+        UUID restrictionId = UUID.randomUUID();
+        UUID sourceEventId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-12-10T09:00:00Z");
+        Instant deadline = Instant.parse("2026-12-10T10:00:00Z");
+        Instant bannedUntil = Instant.parse("2026-12-17T09:00:00Z");
+
+        ResultSet rs = createPgStrictResultSet();
+        when(rs.getObject("id", UUID.class)).thenReturn(eventId);
+        when(rs.getString("status")).thenReturn("PUBLISHED");
+        when(rs.getTimestamp("registration_deadline")).thenReturn(Timestamp.from(deadline));
+        when(rs.getBoolean("registration_closed_early")).thenReturn(false);
+        when(rs.getBoolean("in_audience")).thenReturn(true);
+        when(rs.getBoolean("has_pools")).thenReturn(true);
+        when(rs.getObject("restriction_id", UUID.class)).thenReturn(restrictionId);
+        when(rs.getObject("restriction_source_event_id", UUID.class)).thenReturn(sourceEventId);
+        when(rs.getTimestamp("restriction_banned_until")).thenReturn(Timestamp.from(bannedUntil));
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        when(jdbcTemplate.query(sqlCaptor.capture(), any(SqlParameterSource.class), any(RowMapper.class)))
+                .thenAnswer(invocation -> {
+                    @SuppressWarnings("unchecked")
+                    RowMapper<Object> rowMapper = (RowMapper<Object>) invocation.getArgument(2);
+                    return List.of(rowMapper.mapRow(rs, 0));
+                });
+
+        Optional<PreconditionContext> found = store.findPreconditionContext(eventId, studentId, classId, now);
+        assertThat(found).contains(new PreconditionContext(
+                eventId,
+                EventStatus.PUBLISHED,
+                deadline,
+                false,
+                true,
+                true,
+                new ActiveRestrictionSummary(restrictionId, sourceEventId, bannedUntil)
+        ));
+        assertThat(sqlCaptor.getValue())
+                .doesNotContainIgnoringCase("FOR UPDATE")
+                .contains("CAST(:classId AS uuid)")
+                .contains("event_audience")
+                .contains("event_pools")
+                .contains("student_restrictions");
+        verify(rs, never()).getObject(anyString(), eq(Number.class));
+    }
+
+    @Test
+    void findInLockContextReadsFreshSnapshotWithoutForUpdateAndMapsNullableJoinsStrictly() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID regId = UUID.randomUUID();
+        UUID poolId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-12-10T09:00:00Z");
+        Instant createdAt = Instant.parse("2026-12-10T08:00:00Z");
+
+        ResultSet rs = createPgStrictResultSet();
+        when(rs.getBoolean("in_audience")).thenReturn(true);
+        when(rs.getBoolean("has_pools")).thenReturn(false);
+        when(rs.getObject("active_reg_id", UUID.class)).thenReturn(regId);
+        when(rs.getObject("active_reg_event_id", UUID.class)).thenReturn(eventId);
+        when(rs.getObject("active_reg_student_id", UUID.class)).thenReturn(studentId);
+        when(rs.getString("active_reg_status")).thenReturn("REGISTERED");
+        when(rs.getObject("active_reg_pool_id", UUID.class)).thenReturn(poolId);
+        when(rs.getTimestamp("active_reg_waiting_at")).thenReturn(null);
+        when(rs.getLong("active_reg_wait_order")).thenReturn(0L);
+        when(rs.getTimestamp("active_reg_created_at")).thenReturn(Timestamp.from(createdAt));
+        when(rs.getObject("restriction_id", UUID.class)).thenReturn(null);
+        when(rs.wasNull()).thenReturn(true);
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        when(jdbcTemplate.query(sqlCaptor.capture(), any(SqlParameterSource.class), any(RowMapper.class)))
+                .thenAnswer(invocation -> {
+                    @SuppressWarnings("unchecked")
+                    RowMapper<Object> rowMapper = (RowMapper<Object>) invocation.getArgument(2);
+                    return List.of(rowMapper.mapRow(rs, 0));
+                });
+
+        InLockContext found = store.findInLockContext(eventId, studentId, null, now);
+        assertThat(found).isEqualTo(new InLockContext(
+                true,
+                false,
+                new RegistrationRow(regId, eventId, studentId, RegistrationStatus.REGISTERED, poolId, null, null, createdAt),
+                null
+        ));
+        assertThat(sqlCaptor.getValue())
+                .doesNotContainIgnoringCase("FOR UPDATE")
+                .containsIgnoringCase("LEFT JOIN LATERAL")
+                .contains("CAST(:classId AS uuid)");
+        verify(rs, never()).getObject(anyString(), eq(Number.class));
+    }
+
+    @Test
+    void atomicClaimAndWaitlistCtesGuardBothQuotaAndPoolCapacity() {
+        UUID eventId = UUID.randomUUID();
+        UUID poolId = UUID.randomUUID();
+        UUID regId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-12-10T09:00:00Z");
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+
+        when(jdbcTemplate.query(sqlCaptor.capture(), any(SqlParameterSource.class), any(RowMapper.class)))
+                .thenReturn(List.of(regId));
+        assertThat(store.claimSeatWithoutPoolAtomic(eventId, regId, studentId, now)).isTrue();
+        assertThat(sqlCaptor.getValue())
+                .contains("registered_count < quota_total")
+                .contains("INSERT INTO registrations")
+                .doesNotContain("event_pools");
+
+        when(jdbcTemplate.query(sqlCaptor.capture(), any(SqlParameterSource.class), any(RowMapper.class)))
+                .thenReturn(List.of());
+        assertThat(store.claimSeatWithPoolAtomic(eventId, poolId, regId, studentId, now)).isFalse();
+        assertThat(sqlCaptor.getValue())
+                .contains("registered_count < quota_total")
+                .contains("used < capacity")
+                .contains("FROM updated_event ue")
+                .contains("FROM updated_pool up")
+                .contains("INSERT INTO registrations");
+
+        when(jdbcTemplate.query(sqlCaptor.capture(), any(SqlParameterSource.class), any(RowMapper.class)))
+                .thenReturn(List.of(new WaitlistInsertResult(3L, 2)));
+        assertThat(store.enqueueWaitlistWithoutPoolAtomic(eventId, regId, studentId, now))
+                .isEqualTo(new WaitlistInsertResult(3L, 2));
+        assertThat(sqlCaptor.getValue())
+                .contains("next_wait_order = next_wait_order + 1")
+                .contains("r.pool_id IS NULL")
+                .contains("r.wait_order < i.wait_order");
+
+        when(jdbcTemplate.query(sqlCaptor.capture(), any(SqlParameterSource.class), any(RowMapper.class)))
+                .thenReturn(List.of(new WaitlistInsertResult(4L, 1)));
+        assertThat(store.enqueueWaitlistWithPoolAtomic(eventId, poolId, regId, studentId, now))
+                .isEqualTo(new WaitlistInsertResult(4L, 1));
+        assertThat(sqlCaptor.getValue())
+                .contains("next_wait_order = next_wait_order + 1")
+                .contains("r.pool_id = :poolId")
+                .contains("r.wait_order < i.wait_order");
     }
 
     private static ResultSet createPgStrictResultSet() throws SQLException {

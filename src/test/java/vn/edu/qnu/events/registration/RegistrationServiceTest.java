@@ -24,9 +24,12 @@ import vn.edu.qnu.events.registration.EventPoolMatcher.StudentScopeProfile;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.ActiveRestrictionSummary;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPoolRow;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.EventPreconditionSnapshot;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.InLockContext;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.LockedEventForCancelSnapshot;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.LockedEventSnapshot;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.PreconditionContext;
 import vn.edu.qnu.events.registration.RegistrationAllocationStore.RegistrationRow;
+import vn.edu.qnu.events.registration.RegistrationAllocationStore.WaitlistInsertResult;
 import vn.edu.qnu.events.registration.RegistrationIdempotencyCache.Operation;
 
 import java.time.Clock;
@@ -140,10 +143,16 @@ class RegistrationServiceTest {
         when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
                 new EventPreconditionSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false)
         ));
+        when(allocationStore.findPreconditionContext(eventId, studentId, classId, now)).thenReturn(Optional.of(
+                new PreconditionContext(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, true, false, null)
+        ));
         when(allocationStore.findActiveRegistration(eventId, studentId)).thenReturn(Optional.empty());
         when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
                 new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, 10, 0, 0)
         ));
+        when(allocationStore.findInLockContext(eventId, studentId, classId, now)).thenReturn(
+                new InLockContext(true, false, null, null)
+        );
         when(allocationStore.lockActiveRegistration(eventId, studentId)).thenReturn(Optional.empty());
         when(allocationStore.findActiveRestriction(studentId, now)).thenReturn(Optional.empty());
         when(allocationStore.hasActiveRestriction(studentId, now)).thenReturn(false);
@@ -162,9 +171,10 @@ class RegistrationServiceTest {
     }
 
     @Test
-    @DisplayName("Đăng ký 0-pool thành công: Audit ghi SAU KHI transaction DB đã commit với requestId")
+    @DisplayName("Đăng ký 0-pool thành công: bỏ qua lockEventPools và ghi Audit SAU KHI transaction DB đã commit với requestId")
     void registerCommitsDbTransactionBeforeCallingAudit() {
-        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        when(allocationStore.claimSeatWithoutPoolAtomic(eq(eventId), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(true);
 
         RegistrationResponse res = registrationService.register(eventId, null, "trace-123");
 
@@ -173,6 +183,8 @@ class RegistrationServiceTest {
         assertThat(res.waitOrder()).isNull();
         assertThat(res.waitPosition()).isNull();
         assertThat(res.alreadyRegistered()).isFalse();
+        verify(allocationStore, never()).lockEventPools(any());
+        verify(allocationStore, never()).findStudentScopeProfile(any(), any());
         assertThat(lifecycleEvents).containsExactly(
                 "TX_BEGIN", "TX_COMMIT", "AUDIT:REGISTRATION_CREATE:SUCCESS:null:trace-123"
         );
@@ -184,8 +196,8 @@ class RegistrationServiceTest {
         when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
                 new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, 1, 1, 0)
         ));
-        when(allocationStore.allocateNextWaitOrder(eventId)).thenReturn(1L);
-        when(allocationStore.computeWaitPosition(eventId, null, 1L)).thenReturn(1);
+        when(allocationStore.enqueueWaitlistWithoutPoolAtomic(eq(eventId), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(new WaitlistInsertResult(1L, 1));
 
         RegistrationResponse res = registrationService.register(eventId, null, "trace-wait");
 
@@ -194,6 +206,7 @@ class RegistrationServiceTest {
         assertThat(res.waitOrder()).isEqualTo(1L);
         assertThat(res.waitPosition()).isEqualTo(1);
         assertThat(res.alreadyRegistered()).isFalse();
+        verify(allocationStore, never()).lockEventPools(any());
         assertThat(lifecycleEvents).containsExactly(
                 "TX_BEGIN", "TX_COMMIT", "AUDIT:REGISTRATION_CREATE:SUCCESS:null:trace-wait"
         );
@@ -202,37 +215,42 @@ class RegistrationServiceTest {
     @Test
     @DisplayName("BUG-02: Mọi nhánh từ chối ghi action=REGISTRATION_REJECTED, outcome=REJECTED và requestId=traceId")
     void bug02AllRejectionBranchesRecordRegistrationRejectedAndTraceId() {
-        // 1. EVENT_NOT_PUBLISHED
-        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
-                new EventPreconditionSnapshot(eventId, EventStatus.DRAFT, now.plusSeconds(3600), false)
+        // 1. EVENT_NOT_PUBLISHED (pre-lock)
+        when(allocationStore.findPreconditionContext(eventId, studentId, classId, now)).thenReturn(Optional.of(
+                new PreconditionContext(eventId, EventStatus.DRAFT, now.plusSeconds(3600), false, true, false, null)
         ));
         assertPreLockRejectedAudit(ErrorCode.EVENT_NOT_PUBLISHED, "trace-draft");
 
-        // 2. REGISTRATION_CLOSED (quá hạn)
-        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
-                new EventPreconditionSnapshot(eventId, EventStatus.PUBLISHED, now.minusSeconds(1), false)
+        // 2. REGISTRATION_CLOSED (quá hạn, pre-lock)
+        when(allocationStore.findPreconditionContext(eventId, studentId, classId, now)).thenReturn(Optional.of(
+                new PreconditionContext(eventId, EventStatus.PUBLISHED, now.minusSeconds(1), false, true, false, null)
         ));
         assertPreLockRejectedAudit(ErrorCode.REGISTRATION_CLOSED, "trace-deadline");
 
-        // 3. REGISTRATION_CLOSED (registration_closed_early = true)
-        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
-                new EventPreconditionSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), true)
+        // 3. REGISTRATION_CLOSED (registration_closed_early = true, pre-lock)
+        when(allocationStore.findPreconditionContext(eventId, studentId, classId, now)).thenReturn(Optional.of(
+                new PreconditionContext(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), true, true, false, null)
         ));
         assertPreLockRejectedAudit(ErrorCode.REGISTRATION_CLOSED, "trace-early");
 
-        // 4. STUDENT_PENALIZED
-        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
-                new EventPreconditionSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false)
-        ));
-        when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
-                new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, 10, 0, 0)
-        ));
+        // 4a. STUDENT_PENALIZED (pre-lock short-circuits before FOR UPDATE OF e)
         UUID restrictionId = UUID.randomUUID();
         UUID sourceEventId = UUID.randomUUID();
         Instant bannedUntil = now.plus(Duration.ofDays(7));
-        when(allocationStore.findActiveRestriction(studentId, now)).thenReturn(Optional.of(
-                new ActiveRestrictionSummary(restrictionId, sourceEventId, bannedUntil)
+        ActiveRestrictionSummary restrictionSummary = new ActiveRestrictionSummary(restrictionId, sourceEventId, bannedUntil);
+        when(allocationStore.findPreconditionContext(eventId, studentId, classId, now)).thenReturn(Optional.of(
+                new PreconditionContext(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, true, false, restrictionSummary)
         ));
+        assertPreLockRejectedAudit(ErrorCode.STUDENT_PENALIZED, "trace-penalized-pre");
+        verify(allocationStore, never()).lockEventForRegistration(any());
+
+        // 4b. STUDENT_PENALIZED (in-lock re-check catches race after pre-lock)
+        when(allocationStore.findPreconditionContext(eventId, studentId, classId, now)).thenReturn(Optional.of(
+                new PreconditionContext(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, true, false, null)
+        ));
+        when(allocationStore.findInLockContext(eventId, studentId, classId, now)).thenReturn(
+                new InLockContext(true, false, null, restrictionSummary)
+        );
         lifecycleEvents.clear();
         assertThatThrownBy(() -> registrationService.register(eventId, null, "trace-penalized"))
                 .isInstanceOf(ApiException.class)
@@ -256,15 +274,30 @@ class RegistrationServiceTest {
                         && bannedUntil.toString().equals(details.get("bannedUntil"))),
                 eq("trace-penalized")
         );
-        when(allocationStore.findActiveRestriction(studentId, now)).thenReturn(Optional.empty());
 
-        // 5. NOT_IN_AUDIENCE (event_audience)
-        when(allocationStore.isClassInEventAudience(eventId, classId)).thenReturn(false);
+        // 5a. NOT_IN_AUDIENCE (pre-lock event_audience)
+        when(allocationStore.findPreconditionContext(eventId, studentId, classId, now)).thenReturn(Optional.of(
+                new PreconditionContext(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, false, false, null)
+        ));
+        assertPreLockRejectedAudit(ErrorCode.NOT_IN_AUDIENCE, "trace-audience-pre");
+
+        // 5b. NOT_IN_AUDIENCE (in-lock event_audience re-check)
+        when(allocationStore.findPreconditionContext(eventId, studentId, classId, now)).thenReturn(Optional.of(
+                new PreconditionContext(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, true, false, null)
+        ));
+        when(allocationStore.findInLockContext(eventId, studentId, classId, now)).thenReturn(
+                new InLockContext(false, false, null, null)
+        );
         assertRejectedAudit(ErrorCode.NOT_IN_AUDIENCE, "trace-audience");
-        when(allocationStore.isClassInEventAudience(eventId, classId)).thenReturn(true);
 
         // 6. NOT_IN_AUDIENCE (không khớp pool nào)
         UUID otherPoolId = UUID.randomUUID();
+        when(allocationStore.findPreconditionContext(eventId, studentId, classId, now)).thenReturn(Optional.of(
+                new PreconditionContext(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, true, true, null)
+        ));
+        when(allocationStore.findInLockContext(eventId, studentId, classId, now)).thenReturn(
+                new InLockContext(true, true, null, null)
+        );
         when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
                 new EventPoolRow(otherPoolId, eventId, "LOP", "K49CNTT2", 5, 0, 1, false, false, null)
         ));
@@ -306,55 +339,68 @@ class RegistrationServiceTest {
         );
     }
 
+    private void stubPooledContext() {
+        when(allocationStore.findPreconditionContext(eventId, studentId, classId, now)).thenReturn(Optional.of(
+                new PreconditionContext(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, true, true, null)
+        ));
+        when(allocationStore.findInLockContext(eventId, studentId, classId, now)).thenReturn(
+                new InLockContext(true, true, null, null)
+        );
+    }
+
     @Test
-    @DisplayName("Rule A1: Chọn pool khớp có priority nhỏ nhất còn chỗ và gắn poolId")
+    @DisplayName("Rule A1: Chọn pool khớp có priority nhỏ nhất còn chỗ và gắn poolId (preload profile đúng 1 lần trước lock)")
     void poolAllocationRuleA1PriorityAsc() {
+        stubPooledContext();
         UUID p1 = UUID.randomUUID();
         UUID p2 = UUID.randomUUID();
         when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
                 new EventPoolRow(p1, eventId, "LOP", "K49CNTT1", 5, 2, 1, false, true, null),
                 new EventPoolRow(p2, eventId, "ALL", "ALL", 5, 0, 2, true, false, null)
         ));
-        when(allocationStore.incrementPoolUsed(p1)).thenReturn(1);
-        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        when(allocationStore.claimSeatWithPoolAtomic(eq(eventId), eq(p1), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(true);
 
         RegistrationResponse res = registrationService.register(eventId, null, "t-a1");
 
         assertThat(res.status()).isEqualTo("REGISTERED");
         assertThat(res.poolId()).isEqualTo(p1);
-        verify(allocationStore, never()).incrementPoolUsed(p2);
+        verify(allocationStore, times(1)).findStudentScopeProfile(studentId, classId);
+        verify(allocationStore, never()).claimSeatWithPoolAtomic(eq(eventId), eq(p2), any(), any(), any());
     }
 
     @Test
     @DisplayName("Rule A2: Pool đầy + allowOverflow=true -> mượn chỗ pool khớp kế tiếp")
     void poolAllocationRuleA2OverflowToNextPool() {
+        stubPooledContext();
         UUID p3 = UUID.randomUUID();
         UUID p4 = UUID.randomUUID();
         when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
                 new EventPoolRow(p3, eventId, "KHOA", "CNTT", 20, 20, 3, true, false, null),
                 new EventPoolRow(p4, eventId, "ALL", "ALL", 10, 1, 4, true, false, null)
         ));
-        when(allocationStore.incrementPoolUsed(p4)).thenReturn(1);
-        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        when(allocationStore.claimSeatWithPoolAtomic(eq(eventId), eq(p4), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(true);
 
         RegistrationResponse res = registrationService.register(eventId, null, "t-a2");
 
         assertThat(res.status()).isEqualTo("REGISTERED");
         assertThat(res.poolId()).isEqualTo(p4);
-        verify(allocationStore, never()).incrementPoolUsed(p3);
+        verify(allocationStore, never()).claimSeatWithPoolAtomic(eq(eventId), eq(p3), any(), any(), any());
     }
 
     @Test
     @DisplayName("Rule A3: Pool đầy + allowOverflow=false (mandatory) -> DỪNG, vào WAITING_LIST đúng pool đó")
     void poolAllocationRuleA3MandatoryStopsWithoutOverflow() {
+        stubPooledContext();
         UUID p1 = UUID.randomUUID();
         UUID p4 = UUID.randomUUID();
         when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
                 new EventPoolRow(p1, eventId, "LOP", "K49CNTT1", 40, 40, 1, false, true, null),
                 new EventPoolRow(p4, eventId, "ALL", "ALL", 10, 0, 4, true, false, null)
         ));
-        when(allocationStore.allocateNextWaitOrder(eventId)).thenReturn(7L);
-        when(allocationStore.computeWaitPosition(eventId, p1, 7L)).thenReturn(2);
+        when(allocationStore.enqueueWaitlistWithPoolAtomic(eq(eventId), eq(p1), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(new WaitlistInsertResult(7L, 2));
 
         RegistrationResponse res = registrationService.register(eventId, null, "t-a3");
 
@@ -362,20 +408,21 @@ class RegistrationServiceTest {
         assertThat(res.poolId()).isEqualTo(p1);
         assertThat(res.waitOrder()).isEqualTo(7L);
         assertThat(res.waitPosition()).isEqualTo(2);
-        verify(allocationStore, never()).incrementPoolUsed(any());
+        verify(allocationStore, never()).claimSeatWithPoolAtomic(any(), any(), any(), any(), any());
     }
 
     @Test
     @DisplayName("Rule A4: Hết mọi pool overflow -> vào WAITING_LIST của pool ưu tiên cao nhất khớp scope")
     void poolAllocationRuleA4AllOverflowExhaustedGoesToFirstMatchingPool() {
+        stubPooledContext();
         UUID p3 = UUID.randomUUID();
         UUID p4 = UUID.randomUUID();
         when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
                 new EventPoolRow(p3, eventId, "KHOA", "CNTT", 20, 20, 3, true, false, null),
                 new EventPoolRow(p4, eventId, "ALL", "ALL", 10, 10, 4, true, false, null)
         ));
-        when(allocationStore.allocateNextWaitOrder(eventId)).thenReturn(3L);
-        when(allocationStore.computeWaitPosition(eventId, p3, 3L)).thenReturn(1);
+        when(allocationStore.enqueueWaitlistWithPoolAtomic(eq(eventId), eq(p3), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(new WaitlistInsertResult(3L, 1));
 
         RegistrationResponse res = registrationService.register(eventId, null, "t-a4");
 
@@ -388,38 +435,49 @@ class RegistrationServiceTest {
     @DisplayName("Rule A5: Pool còn chỗ nhưng quota_total đã đầy -> WAITING_LIST (không trả 409)")
     void poolAllocationRuleA5QuotaTotalFullGoesToWaitlist() {
         UUID p1 = UUID.randomUUID();
+        when(allocationStore.findPreconditionContext(eventId, studentId, classId, now)).thenReturn(Optional.of(
+                new PreconditionContext(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, true, true, null)
+        ));
         when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
                 new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, 10, 10, 2)
         ));
+        when(allocationStore.findInLockContext(eventId, studentId, classId, now)).thenReturn(
+                new InLockContext(true, true, null, null)
+        );
         when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
                 new EventPoolRow(p1, eventId, "LOP", "K49CNTT1", 20, 5, 1, false, true, null)
         ));
-        when(allocationStore.allocateNextWaitOrder(eventId)).thenReturn(3L);
-        when(allocationStore.computeWaitPosition(eventId, p1, 3L)).thenReturn(3);
+        when(allocationStore.enqueueWaitlistWithPoolAtomic(eq(eventId), eq(p1), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(new WaitlistInsertResult(3L, 3));
 
         RegistrationResponse res = registrationService.register(eventId, null, "t-a5");
 
         assertThat(res.status()).isEqualTo("WAITING_LIST");
         assertThat(res.poolId()).isEqualTo(p1);
         assertThat(res.waitOrder()).isEqualTo(3L);
-        verify(allocationStore, never()).incrementPoolUsed(any());
+        verify(allocationStore, never()).claimSeatWithPoolAtomic(any(), any(), any(), any(), any());
     }
 
     @Test
-    @DisplayName("Rule A5/C4: Khi incrementPoolUsed=1 nhưng incrementEventRegisteredCount=0 -> bù trừ decrementPoolUsed và vào WAITING_LIST")
+    @DisplayName("Rule A5/C4: Khi claimSeatWithPoolAtomic trả false (quota_total/pool đầy nguyên tử) -> vào WAITING_LIST không gọi decrementPoolUsed")
     void poolAllocationRuleA5CompensatesPoolUsedWhenQuotaIncrementFails() {
         UUID p1 = UUID.randomUUID();
+        when(allocationStore.findPreconditionContext(eventId, studentId, classId, now)).thenReturn(Optional.of(
+                new PreconditionContext(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, true, true, null)
+        ));
         when(allocationStore.lockEventForRegistration(eventId)).thenReturn(Optional.of(
                 new LockedEventSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, 10, 9, 2)
         ));
+        when(allocationStore.findInLockContext(eventId, studentId, classId, now)).thenReturn(
+                new InLockContext(true, true, null, null)
+        );
         when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
                 new EventPoolRow(p1, eventId, "LOP", "K49CNTT1", 20, 5, 1, false, true, null)
         ));
-        when(allocationStore.incrementPoolUsed(p1)).thenReturn(1);
-        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(0);
-        when(allocationStore.decrementPoolUsed(p1)).thenReturn(1);
-        when(allocationStore.allocateNextWaitOrder(eventId)).thenReturn(3L);
-        when(allocationStore.computeWaitPosition(eventId, p1, 3L)).thenReturn(1);
+        when(allocationStore.claimSeatWithPoolAtomic(eq(eventId), eq(p1), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(false);
+        when(allocationStore.enqueueWaitlistWithPoolAtomic(eq(eventId), eq(p1), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(new WaitlistInsertResult(3L, 1));
 
         RegistrationResponse res = registrationService.register(eventId, null, "t-c4-guard");
 
@@ -428,12 +486,13 @@ class RegistrationServiceTest {
         assertThat(res.waitOrder()).isEqualTo(3L);
         assertThat(res.waitPosition()).isEqualTo(1);
         assertThat(res.alreadyRegistered()).isFalse();
-        verify(allocationStore).decrementPoolUsed(p1);
+        verify(allocationStore, never()).decrementPoolUsed(any());
     }
 
     @Test
     @DisplayName("Rule A6: reserved_until > now không cấp suất (overflow nếu allowOverflow, không thì WAITING_LIST); >= reserved_until thì cấp")
     void poolAllocationRuleA6ReservedUntil() {
+        stubPooledContext();
         UUID p1 = UUID.randomUUID();
         UUID p2 = UUID.randomUUID();
         Instant futureReserve = now.plusSeconds(600);
@@ -443,8 +502,8 @@ class RegistrationServiceTest {
                 new EventPoolRow(p1, eventId, "LOP", "K49CNTT1", 10, 0, 1, false, false, futureReserve),
                 new EventPoolRow(p2, eventId, "ALL", "ALL", 10, 0, 2, true, false, null)
         ));
-        when(allocationStore.allocateNextWaitOrder(eventId)).thenReturn(1L);
-        when(allocationStore.computeWaitPosition(eventId, p1, 1L)).thenReturn(1);
+        when(allocationStore.enqueueWaitlistWithPoolAtomic(eq(eventId), eq(p1), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(new WaitlistInsertResult(1L, 1));
 
         RegistrationResponse res1 = registrationService.register(eventId, null, "t-a6-1");
         assertThat(res1.status()).isEqualTo("WAITING_LIST");
@@ -455,8 +514,8 @@ class RegistrationServiceTest {
                 new EventPoolRow(p1, eventId, "LOP", "K49CNTT1", 10, 0, 1, true, false, futureReserve),
                 new EventPoolRow(p2, eventId, "ALL", "ALL", 10, 0, 2, true, false, null)
         ));
-        when(allocationStore.incrementPoolUsed(p2)).thenReturn(1);
-        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        when(allocationStore.claimSeatWithPoolAtomic(eq(eventId), eq(p2), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(true);
 
         RegistrationResponse res2 = registrationService.register(eventId, null, "t-a6-2");
         assertThat(res2.status()).isEqualTo("REGISTERED");
@@ -466,7 +525,8 @@ class RegistrationServiceTest {
         when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
                 new EventPoolRow(p1, eventId, "LOP", "K49CNTT1", 10, 0, 1, false, false, now)
         ));
-        when(allocationStore.incrementPoolUsed(p1)).thenReturn(1);
+        when(allocationStore.claimSeatWithPoolAtomic(eq(eventId), eq(p1), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(true);
 
         RegistrationResponse res3 = registrationService.register(eventId, null, "t-a6-3");
         assertThat(res3.status()).isEqualTo("REGISTERED");
@@ -500,7 +560,8 @@ class RegistrationServiceTest {
                 .extracting(e -> ((ApiException) e).getErrorCode())
                 .isEqualTo(ErrorCode.VALIDATION_FAILED);
 
-        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        when(allocationStore.claimSeatWithoutPoolAtomic(eq(eventId), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(true);
         RegistrationResponse first = registrationService.register(eventId, "idem-key-1", "t-1");
         assertThat(first.alreadyRegistered()).isFalse();
 
@@ -529,6 +590,7 @@ class RegistrationServiceTest {
         assertThat(replay.id()).isEqualTo(cancelledId);
         assertThat(replay.status()).isEqualTo("CANCELLED");
         assertThat(replay.alreadyRegistered()).isTrue();
+        verify(allocationStore, never()).claimSeatWithoutPoolAtomic(any(), any(), any(), any());
         verify(allocationStore, never()).insertRegistration(any(), any(), any(), any(), any(), any(), anyLong(), any());
         verify(auditService, never()).record(any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
@@ -537,7 +599,8 @@ class RegistrationServiceTest {
     @DisplayName("Warm cache replay luôn đọc mới từ DB cho mọi trạng thái (CANCELLED, NO_SHOW, WAITING_LIST, promoted) và không mở write TX")
     void warmCacheReplayRefreshesStatusFromDatabaseWithoutWriteTransaction() {
         UUID poolId = UUID.randomUUID();
-        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        when(allocationStore.claimSeatWithoutPoolAtomic(eq(eventId), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(true);
         RegistrationResponse first = registrationService.register(eventId, "idem-warm-refresh", "t-init");
         UUID regId = first.id();
 
@@ -592,7 +655,8 @@ class RegistrationServiceTest {
     @Test
     @DisplayName("Warm cache replay: nếu dòng DB không còn tồn tại thì evict cache key và rơi xuống luồng đăng ký")
     void warmCacheReplayEvictsMissingRowAndFallsThrough() {
-        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        when(allocationStore.claimSeatWithoutPoolAtomic(eq(eventId), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(true);
         RegistrationResponse first = registrationService.register(eventId, "idem-evict", "t-1");
 
         when(allocationStore.findRegistrationById(first.id())).thenReturn(Optional.empty());
@@ -608,7 +672,8 @@ class RegistrationServiceTest {
     @Test
     @DisplayName("Warm cache replay kiểm tra đầy đủ precondition giống cold path (ACTIVE, PUBLISHED, closedEarly, deadline)")
     void warmCacheReplayEnforcesIdenticalPreconditionsAsColdPath() {
-        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        when(allocationStore.claimSeatWithoutPoolAtomic(eq(eventId), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(true);
         RegistrationResponse first = registrationService.register(eventId, "idem-precond", "t-1");
         when(allocationStore.findRegistrationById(first.id())).thenReturn(Optional.of(
                 new RegistrationRow(first.id(), eventId, studentId, RegistrationStatus.REGISTERED, null, null, null, now)
@@ -620,20 +685,20 @@ class RegistrationServiceTest {
         activeStudent.setStatus(UserStatus.ACTIVE);
 
         // 2. Event CANCELLED -> 409 EVENT_NOT_PUBLISHED
-        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
-                new EventPreconditionSnapshot(eventId, EventStatus.CANCELLED, now.plusSeconds(3600), false)
+        when(allocationStore.findPreconditionContext(eventId, studentId, classId, now)).thenReturn(Optional.of(
+                new PreconditionContext(eventId, EventStatus.CANCELLED, now.plusSeconds(3600), false, true, false, null)
         ));
         assertPreLockRejectedAuditOnKey("idem-precond", ErrorCode.EVENT_NOT_PUBLISHED, "t-cancelled");
 
         // 3. registrationClosedEarly -> 409 REGISTRATION_CLOSED
-        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
-                new EventPreconditionSnapshot(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), true)
+        when(allocationStore.findPreconditionContext(eventId, studentId, classId, now)).thenReturn(Optional.of(
+                new PreconditionContext(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), true, true, false, null)
         ));
         assertPreLockRejectedAuditOnKey("idem-precond", ErrorCode.REGISTRATION_CLOSED, "t-closed-early");
 
         // 4. Past deadline -> 409 REGISTRATION_CLOSED
-        when(allocationStore.findEventPreconditionSnapshot(eventId)).thenReturn(Optional.of(
-                new EventPreconditionSnapshot(eventId, EventStatus.PUBLISHED, now.minusSeconds(1), false)
+        when(allocationStore.findPreconditionContext(eventId, studentId, classId, now)).thenReturn(Optional.of(
+                new PreconditionContext(eventId, EventStatus.PUBLISHED, now.minusSeconds(1), false, true, false, null)
         ));
         assertPreLockRejectedAuditOnKey("idem-precond", ErrorCode.REGISTRATION_CLOSED, "t-past-deadline");
 
@@ -666,7 +731,7 @@ class RegistrationServiceTest {
         assertThat(auditReplay.id()).isEqualTo(auditRegId);
         assertThat(auditReplay.alreadyRegistered()).isTrue();
         assertThat(lifecycleEvents).isEmpty();
-        verify(allocationStore, never()).lockEventForRegistration(eventId);
+        verify(allocationStore, never()).lockEventForRegistration(any());
 
         UUID activeId = UUID.randomUUID();
         when(allocationStore.findActiveRegistration(eventId, studentId)).thenReturn(Optional.of(
@@ -677,33 +742,36 @@ class RegistrationServiceTest {
         assertThat(activeReplay.id()).isEqualTo(activeId);
         assertThat(activeReplay.alreadyRegistered()).isTrue();
         assertThat(lifecycleEvents).isEmpty();
-        verify(allocationStore, never()).lockEventForRegistration(eventId);
+        verify(allocationStore, never()).lockEventForRegistration(any());
     }
 
     @Test
-    @DisplayName("allocateWithPools: khi incrementPoolUsed=0 và allowOverflow=true -> tiếp tục overflow sang pool kế tiếp")
+    @DisplayName("allocateWithPools: khi claimSeatWithPoolAtomic trả false và allowOverflow=true -> tiếp tục overflow sang pool kế tiếp")
     void allocateWithPoolsOverflowsWhenIncrementPoolUsedReturnsZeroAndAllowOverflowTrue() {
+        stubPooledContext();
         UUID p1 = UUID.randomUUID();
         UUID p2 = UUID.randomUUID();
         when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
                 new EventPoolRow(p1, eventId, "KHOA", "CNTT", 1, 0, 1, true, false, null),
                 new EventPoolRow(p2, eventId, "ALL", "ALL", 5, 0, 2, true, false, null)
         ));
-        when(allocationStore.incrementPoolUsed(p1)).thenReturn(0);
-        when(allocationStore.incrementPoolUsed(p2)).thenReturn(1);
-        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        when(allocationStore.claimSeatWithPoolAtomic(eq(eventId), eq(p1), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(false);
+        when(allocationStore.claimSeatWithPoolAtomic(eq(eventId), eq(p2), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(true);
 
         RegistrationResponse res = registrationService.register(eventId, null, "t-race-overflow");
 
         assertThat(res.status()).isEqualTo("REGISTERED");
         assertThat(res.poolId()).isEqualTo(p2);
-        verify(allocationStore).incrementPoolUsed(p1);
-        verify(allocationStore).incrementPoolUsed(p2);
+        verify(allocationStore).claimSeatWithPoolAtomic(eq(eventId), eq(p1), any(UUID.class), eq(studentId), eq(now));
+        verify(allocationStore).claimSeatWithPoolAtomic(eq(eventId), eq(p2), any(UUID.class), eq(studentId), eq(now));
     }
 
     @Test
-    @DisplayName("allocateWithPools: khi incrementPoolUsed=0 và allowOverflow=false -> gán đúng targetWaitlistPool, không nhảy sang pool sau")
+    @DisplayName("allocateWithPools: khi claimSeatWithPoolAtomic trả false và allowOverflow=false -> gán đúng targetWaitlistPool, không nhảy sang pool sau")
     void allocateWithPoolsAssignsNoOverflowPoolToWaitlistWhenIncrementPoolUsedReturnsZero() {
+        stubPooledContext();
         UUID p0 = UUID.randomUUID();
         UUID p1 = UUID.randomUUID();
         UUID p2 = UUID.randomUUID();
@@ -712,9 +780,10 @@ class RegistrationServiceTest {
                 new EventPoolRow(p1, eventId, "LOP", "K49CNTT1", 1, 0, 2, false, false, null),
                 new EventPoolRow(p2, eventId, "ALL", "ALL", 5, 0, 3, true, false, null)
         ));
-        when(allocationStore.incrementPoolUsed(p1)).thenReturn(0);
-        when(allocationStore.allocateNextWaitOrder(eventId)).thenReturn(4L);
-        when(allocationStore.computeWaitPosition(eventId, p1, 4L)).thenReturn(1);
+        when(allocationStore.claimSeatWithPoolAtomic(eq(eventId), eq(p1), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(false);
+        when(allocationStore.enqueueWaitlistWithPoolAtomic(eq(eventId), eq(p1), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(new WaitlistInsertResult(4L, 1));
 
         RegistrationResponse res = registrationService.register(eventId, null, "t-race-no-overflow");
 
@@ -722,14 +791,38 @@ class RegistrationServiceTest {
         assertThat(res.poolId()).isEqualTo(p1);
         assertThat(res.waitOrder()).isEqualTo(4L);
         assertThat(res.waitPosition()).isEqualTo(1);
-        verify(allocationStore).incrementPoolUsed(p1);
-        verify(allocationStore, never()).incrementPoolUsed(p2);
+        verify(allocationStore).claimSeatWithPoolAtomic(eq(eventId), eq(p1), any(UUID.class), eq(studentId), eq(now));
+        verify(allocationStore, never()).claimSeatWithPoolAtomic(eq(eventId), eq(p2), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Fallback in-lock StudentScopeProfile khi pool được thêm giữa pre-lock và FOR UPDATE OF e")
+    void registerFallsBackToInLockStudentScopeProfileWhenPoolAppearsAfterPreCheck() {
+        when(allocationStore.findPreconditionContext(eventId, studentId, classId, now)).thenReturn(Optional.of(
+                new PreconditionContext(eventId, EventStatus.PUBLISHED, now.plusSeconds(3600), false, true, false, null)
+        ));
+        when(allocationStore.findInLockContext(eventId, studentId, classId, now)).thenReturn(
+                new InLockContext(true, true, null, null)
+        );
+        UUID p1 = UUID.randomUUID();
+        when(allocationStore.lockEventPools(eventId)).thenReturn(List.of(
+                new EventPoolRow(p1, eventId, "ALL", "ALL", 5, 0, 1, false, false, null)
+        ));
+        when(allocationStore.claimSeatWithPoolAtomic(eq(eventId), eq(p1), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(true);
+
+        RegistrationResponse res = registrationService.register(eventId, null, "t-pool-race");
+
+        assertThat(res.status()).isEqualTo("REGISTERED");
+        assertThat(res.poolId()).isEqualTo(p1);
+        verify(allocationStore, times(1)).findStudentScopeProfile(studentId, classId);
     }
 
     @Test
     @DisplayName("Lỗi ghi audit sau commit không làm fail kết quả đăng ký đã commit")
     void registerReturnsCommittedResponseWhenPostCommitAuditThrows() {
-        when(allocationStore.incrementEventRegisteredCount(eventId)).thenReturn(1);
+        when(allocationStore.claimSeatWithoutPoolAtomic(eq(eventId), any(UUID.class), eq(studentId), eq(now)))
+                .thenReturn(true);
         doThrow(new RuntimeException("audit storage unavailable"))
                 .when(auditService)
                 .record(any(), any(), any(), any(), any(), any(), any(), any(), any());
