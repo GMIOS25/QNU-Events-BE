@@ -12,21 +12,31 @@
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
         X-Content-Type-Options "nosniff"
         X-Frame-Options "DENY"
-        Referrer-Policy "no-referrer"
         -Server
     }
 
     handle /api/* {
+        header {
+            Referrer-Policy "no-referrer"
+            defer
+        }
         reverse_proxy backend:8080
     }
 
     handle /actuator/health* {
+        header {
+            Referrer-Policy "no-referrer"
+            defer
+        }
         reverse_proxy backend:8080
     }
 
     handle {
-        header Content-Security-Policy "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://accounts.google.com/gsi/; frame-src 'self' https://accounts.google.com/gsi/; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
-        header Referrer-Policy "strict-origin-when-cross-origin"
+        header {
+            Content-Security-Policy "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://accounts.google.com/gsi/; frame-src 'self' https://accounts.google.com/gsi/; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+            Referrer-Policy "strict-origin-when-cross-origin"
+            defer
+        }
         reverse_proxy frontend:8080
     }
 }
