@@ -1,6 +1,6 @@
 # Biên bản Diễn tập Khôi phục — RPO/RTO (`QE-48` / `QE-206`)
 
-> **Lần 1 — diễn tập cục bộ, `20/12/2026`** (§1–§6). **Lần 2 — VPS staging, `30/12/2026`** (§7).
+> **Lần 1 — diễn tập cục bộ, `20/12/2026`** (§1–§6). **Lần 2 — VPS staging, `30/12/2026`** (§7). **Lần 3 — VPS live 2-store backup & non-destructive restore drill, `01/01/2027`** (§8).
 > Mục tiêu `NFR-QUAL-004`: **RPO ≤ 15 phút**, **RTO ≤ 4 giờ**. Quy trình theo [`backup-restore-runbook.md`](backup-restore-runbook.md).
 > Mọi mốc giờ là UTC, lấy từ log của chính các lệnh trong lần chạy (`R1`).
 
@@ -150,3 +150,34 @@ Khôi phục `--replace-live` không xóa ảnh đang có nên ở bước sự 
 - Bản backup vẫn nằm trên chính VPS; **chưa diễn tập khôi phục từ bản sao ngoài máy chủ** (`A-BKP-05`).
 - Ảnh là tệp tổng hợp `~50 KB`; ảnh thật có thể tới `< 5 MB`/tệp nên thời gian chép/kiểm sẽ lớn hơn.
 - Sự cố mô phỏng là thay DB đang chạy (`--replace-live`), không xóa volume PostgreSQL; RTO chưa gồm thời gian phát hiện sự cố và quyết định khôi phục, cũng như cấp máy chủ mới khi mất hẳn VPS.
+
+---
+
+## 8. Lần 3 — VPS live 2-store backup & non-destructive restore drill (`01/01/2027`, `QE-223` / `QE-228`)
+
+### 8.1. Kết quả
+
+| Chỉ số | Mục tiêu | Đo được (lần 3, VPS live 2-store) | Đánh giá |
+|---|---|---|---|
+| **Bộ sao lưu 2-store (`backup.sh`)** | Ghi `BACKUP_OK` + kiểm `SHA256SUMS` cho DB, `evidence`, `evidence-archive` | Bộ `20270101T130449Z` (`2027-01-01T13:04:49Z` → `13:04:53Z`, **`4` giây**, `BACKUP_OK=2027-01-01T13:04:53Z`) | ✅ Đạt |
+| **Kích thước dump & phiên bản lược đồ** | Hợp lệ, `flyway_version = 2` | `db_dump_bytes = 1.089.654` byte · `flyway_version = 2` | ✅ Đạt |
+| **Khôi phục không phá hủy (`restore.sh`)** | `<= 4` giờ, không đụng DB live | `2027-01-01T13:04:59Z` vào `qnu_events_drill_20270101`: **`elapsed_seconds = 8` giây**, `flyway_version = 2`, **`25/25` bảng** khớp | ✅ Đạt |
+| **RPO xấu nhất với cron `*/10` thực tế (`F6`)** | `<= 15` phút | `10` phút + thời gian backup (`4` giây hiện tại; `12`–`17` giây với `106 MB` ảnh ở Lần 2) ≈ **`10 phút 4–17 giây`** | ✅ Đạt (**Đóng `F6`**) |
+| **Toàn vẹn 2 kho minh chứng (`F7`)** | `evidence.manifest` & `evidence-archive.manifest` trong `SHA256SUMS` | `evidence_files = 0` (`newly_copied = 0`, `missing = 0`), `evidence_archive_files = 0` (`newly_copied = 0`, `missing = 0`); `SHA256SUMS` xác minh `100%` | ✅ Đạt (**Đóng `F7`**) |
+
+### 8.2. Bằng chứng kỹ thuật & Kiểm đếm bảng (`R1`)
+
+- **Môi trường thực thi:** VPS Ubuntu 24.04.1 (`160.250.247.19`, `https://qnuevents.cuog-hub.me`, **không reboot**), BE `main @ 21980d1`, FE `main @ 9c20bbf`, cấu hình kiểm soát phiên bản `deploy/staging/compose.staging.yaml` + `deploy/vps/compose.vps-traefik.yaml` (`COMPOSE_ENV_FILE=/opt/qnu-events/QNU-Events-BE/deploy/staging/.env.staging`, quyền `600 root:root`).
+- **Checksum `SHA256SUMS` bộ `20270101T130449Z`:**
+  - `db.dump`: `d53d6ea6ca1c6b5e703ab0cbb654472b2d378b82898b08d279fd4f3ee051926f`
+  - `evidence.manifest`: `e3b0c442...b855` *(manifest rỗng hợp lệ, xác minh sạch theo bản vá `F5`)*
+  - `evidence-archive.manifest`: `e3b0c442...b855` *(manifest rỗng hợp lệ, bổ sung theo `QE-223`)*
+- **Số dòng khôi phục vào `qnu_events_drill_20270101` (`25/25` bảng, `flyway_version = 2`):**
+  - `app_user = 6.281`, `student_profile = 6.279`, `user_role = 6.281`, `org_class = 362`, `intake_program = 202`, `org_specialization = 106`, `org_department = 52`, `audit_logs = 31`, `auth_session = 11`, `activity_category = 8`, `flyway_schema_history = 2`, và `14` bảng vận hành còn lại = `0`.
+- **Dọn dẹp hậu diễn tập:** Xóa DB tạm `qnu_events_drill_20270101` (xác nhận máy chủ chỉ còn `postgres` và `qnu_events`), xóa `/var/backups/qnu-events/restores`; giữ nguyên bộ sao lưu trước đó (`20261231T074111Z`) và stack dùng chung `soa-market` (`18/18` healthy).
+
+### 8.3. Đóng phát hiện `F6`, `F7`, `G9` & Giới hạn còn giữ (`A-BKP-05`)
+
+- **`F6` ĐÃ ĐÓNG:** Cài đặt vĩnh viễn crontab của `root` chạy mỗi `10` phút (`*/10 * * * *`, `SHELL=/bin/bash`) gọi `scripts/ops/backup.sh` 2-store (`COMPOSE_EXTRA_FILES=deploy/vps/compose.vps-traefik.yaml`, `COMPOSE_ENV_FILE=/opt/qnu-events/QNU-Events-BE/deploy/staging/.env.staging`, `EVIDENCE_VOLUME=qnu-events-staging_evidence_staging_data`, `EVIDENCE_ARCHIVE_VOLUME=qnu-events-staging_evidence_archive_staging_data`, `BACKUP_ROOT=/var/backups/qnu-events`, `KEEP_DAYS=7`), ghi log về `/var/log/qnu-events/backup.log` (thư mục quyền `700`) kèm `/etc/logrotate.d/qnu-events-backup` (`daily`, `rotate 7`, `compress`, `delaycompress`, `missingok`, `notifempty`, `copytruncate`; `logrotate -d` OK).
+- **`F7` & `G9` ĐÃ ĐÓNG:** Sau khi diễn tập khôi phục 2-store thành công, đã bật `APP_RETENTION_ENABLED=true` trong `.env.staging`, recreate riêng container `backend` (`healthy`, `restarts = 0`, `0` lỗi retention trong 60 dòng log cuối).
+- **Giới hạn `A-BKP-05` (ghi nhận trung thực):** Hook sao lưu ngoài máy chủ `BACKUP_OFFHOST_HOOK` (+ `BACKUP_OFFHOST_STRICT=0|1`) đã hoàn thiện trong mã nguồn (`QE-223`, BE PR `#169`), nhưng đích lưu trữ ngoài máy chủ bên thứ 3 (S3/R2/VPS phụ) **tạm hoãn (deferred)** ngoài phạm vi Sprint 4 cho tới khi cấp tài nguyên lưu trữ độc lập ngoài VPS.

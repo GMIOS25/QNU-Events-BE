@@ -312,3 +312,29 @@ cd D:\QNU-EVENT\QNU-Events-BE
   - `06-p3-student-import-load_20261220_164218/index.html`
   - `07-p3-attendance-export-load_20261220_164242/index.html`
 - **Raw CSV, SLA JSON, DB Verify & Telemetry (`target/jmeter/results/`):** Các tệp cùng tiền tố timestamp `*_sla.json`, `*_db_verify.json`, `p1_login_warmup_20261220_163049.json`, `p1_prereg_*_20261220_*.json`, `telemetry_*_summary.json` và `*.csv` gốc giữ nguyên 100% mẫu.
+
+---
+
+## 9. Phụ lục Sprint 4 (`01/01/2027`) — Đóng Cổng Phát hành `G6` cho Plan `02` (`QE-224`, PR `#170`)
+
+> **Mục tiêu:** Giải quyết duy nhất vi phạm SLA còn lại từ đợt đo Sprint 3 (`Plan 02` Quota Burst `p95 = 2.002 ms > 2.000 ms`) mà **không sửa kịch bản JMeter** (`02-registration-quota-burst.jmx` giữ nguyên bản `100%` — `R2`), **không tạo Flyway `V3`** (`R6`) và giữ **1 đường khóa duy nhất `events FOR UPDATE`** bảo toàn tuyệt đối `0` overbooking.  
+> **Jira & PR:** `QE-224` · BE PR [`#170`](https://github.com/GMIOS25/QNU-Events-BE/pull/170) (commit `33ae572`, merge `fc45b3c`, CI run [`53126966425`](https://github.com/GMIOS25/QNU-Events-BE/actions/runs/53126966425): `verify` PASS `562s` với `625/625` ITs trên `PostgreSQL 17` sạch, `docker-build` PASS `94s`).
+
+### 9.1. Tóm tắt Tối ưu Vùng găng (`RegistrationService` & `RegistrationAllocationStore`)
+1. **Đọc tiền điều kiện trước khóa (`findPreconditionContext` + preload `StudentScopeProfile`):** Kiểm tra trạng thái sự kiện, `EXISTS event_audience`, `EXISTS event_pools`, `LEFT JOIN LATERAL` chế tài đang hiệu lực và nạp trước hồ sơ phạm vi SV (khi `hasPools = true`, có fallback trong khóa) trước khi vào giao dịch giữ khóa.
+2. **Giữ 1 đường khóa `events FOR UPDATE` + tránh lỗi EPQ (`findInLockContext`):** Khóa `events FOR UPDATE` và tách `findInLockContext` không khóa ngay sau đó để có snapshot Read Committed mới (tránh hiện tượng EvalPlanQual đọc cũ trên `LEFT JOIN LATERAL`/`EXISTS`), bỏ qua `lockEventPools()` khi `!hasPools`.
+3. **PostgreSQL writable CTE nguyên tử (`claimSeatWithPoolAtomic`, `claimSeatWithoutPoolAtomic`, `enqueueWaitlistWithPoolAtomic`, `enqueueWaitlistWithoutPoolAtomic`):** Gộp cập nhật `events`, `event_pools` và chèn `registrations` vào **1 round-trip** nguyên tử, kiểm tra đồng thời `registered_count < quota_total` và `used < capacity` nên giảm tổng số round-trip dưới khóa từ **`9 → 4`** (nhánh có pool) và **`8 → 3`** (nhánh không pool), đồng thời khóa cứng bất biến qua `RegistrationConcurrencyIT.pooledQuotaTotalLessThanSumOfPoolCapacitiesHasZeroDrift()`.
+
+### 9.2. Kết quả Đo lại Thực tế Plan `02` Nguyên bản (`01/01/2027`, `R1`)
+
+- **Kịch bản:** `02-registration-quota-burst.jmx` **không chỉnh sửa** (`N = 50` VU đồng loạt qua `SyncTimer`, `10` suất, `event_pools` `ALL`, JAR build mới `-Xms512m -Xmx2048m`, bộ dữ liệu QA `3.113` SV / `41.963` bản ghi).
+- **Minh bạch môi trường đo (`R1`):** Thực thi trên máy Windows 11 CPU **`Intel(R) Core(TM) 5 210H`** + **`PostgreSQL 16.4`** (WSL2 Docker) — khác phần cứng so với máy nền `20/12/2026` (`i5-12450H` + `PostgreSQL 17.11`). Mẫu đối chứng `01 - POST /api/v1/auth/login` (`BCrypt(12)`) trên cùng đợt chạy cho thấy tốc độ xử lý CPU tương đương rất sát (`avg = 284,6 ms` so với mốc `274,7 ms` ngày `20/12/2026`), khẳng định mức giảm độ trễ `2,82×` ở `p95` xuất phát từ tối ưu vùng găng SQL. Toàn bộ suite tích hợp (`625/625`) của commit `33ae572` đồng thời đã được xác minh xanh trên `PostgreSQL 17` sạch trong CI run `53126966425`.
+
+| API Label (`02-registration-quota-burst.jmx`) | N | RPS | Min (ms) | Avg (ms) | p50 (ms) | p90 (ms) | p95 (ms) | p99 (ms) | Max (ms) | Tech% | B4xx | Kết luận |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `01 - POST /api/v1/auth/login (Burst Student)` | 50 | 9,66 | 270 | 284,6 | 284 | 292 | **295** | **299** | 299 | 0% | 0 | **PASS** *(baseline avg `274,7 ms`)* |
+| `02 - POST /api/v1/events/{id}/registrations (BURST)` | 50 | 50,00 | **355** | **526,9** | **512** | **689** | **`709`** | **`721`** | **721** | **0%** | **0** | **PASS** *(baseline `2.002 ms`, nhanh hơn `2,82×`)* |
+
+- **Đối chiếu bất biến PostgreSQL sau tải (`0` vi phạm):**
+  - `quota_total = 10` · `registered_count = 10` · `pool_used_sum = 10` · `reg_rows = 10` · `wl_rows = 40` · `next_wait_order = 40` · `unique_wait = 40` · `assertionFailures = 0` (**`0` overbooking**, FIFO `wait_order` chính xác, **`0` pool drift**).
+- **Trạng thái cổng `G6` / `NFR-PERF-002` sau Sprint 4:** **`PASS` (Đã đóng tại `QE-224` — `p95 = 709 ms << 2.000 ms`, `p99 = 721 ms << 5.000 ms`, `Tech% = 0%`).**
