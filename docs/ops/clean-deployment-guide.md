@@ -46,8 +46,8 @@ Hệ thống hỗ trợ **2 topo triển khai** dùng chung file gốc `deploy/s
    - `APP_AUTH_CLIENT_BASE_URL=https://<STAGING_DOMAIN>`: địa chỉ frontend gốc để sinh liên kết kích hoạt tài khoản và đặt lại mật khẩu (bắt buộc khai báo, tránh rơi về `http://localhost:5173`).
    - `GOOGLE_CLIENT_ID`: OAuth2 Web Client ID cấu hình trên Google Cloud Console (`Q-AUTH-03`) với Authorized JavaScript Origin = `https://<STAGING_DOMAIN>`.
    - **Cấu hình gửi Email (`APP_MAIL_PROVIDER=file|smtp`, `QE-225` / `X02`):**
-     - Mặc định giữ **`APP_MAIL_PROVIDER=file`** (`FileEmailSender`, ghi `.eml` nội bộ, an toàn khi chưa cấp tài khoản SMTP thật).
-     - Khi sẵn sàng gửi email ra ngoài, nạp credentials thật vào `.env.staging` (`APP_MAIL_FROM`, `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT=587`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD`, `SPRING_MAIL_SMTP_AUTH=true`, `SPRING_MAIL_STARTTLS_ENABLE=true`) và đổi **`APP_MAIL_PROVIDER=smtp`** (`SmtpEmailSender` fail-fast nếu `APP_MAIL_FROM` hoặc `SPRING_MAIL_HOST` trống/chứa `CHANGE_ME`, và tuyệt đối không ghi nội dung/token ra log).
+     - Mặc định trong repo là `APP_MAIL_PROVIDER=file` (`FileEmailSender`, ghi `.eml` nội bộ cho môi trường dev).
+     - **Trên VPS live `qnuevents.cuog-hub.me` (`01/01/2027`):** Đã kích hoạt **`APP_MAIL_PROVIDER=smtp`** qua **Resend** (`APP_MAIL_FROM=no-reply@qnuevents.cuog-hub.me`, `SPRING_MAIL_HOST=smtp.resend.com`, `SPRING_MAIL_PORT=587`, `SPRING_MAIL_USERNAME=resend`, `SPRING_MAIL_SMTP_AUTH=true`, `SPRING_MAIL_STARTTLS_ENABLE=true`; tên miền `qnuevents.cuog-hub.me` đã `Verified` tại `ap-northeast-1` với 4 bản ghi DNS trên Namecheap; API key Sending-only lưu riêng trong `.env.staging` quyền `600 root:root`, không in/commit bí mật `R7`).
    - Kiểm tra cờ bảo mật Production/Staging:
      - `SEED_DEMO_DATA=false` *(bắt buộc tắt seed mật khẩu mẫu)*
      - `AUTH_COOKIE_SECURE=true` *(bắt buộc `Secure` qua HTTPS)*
@@ -104,7 +104,7 @@ docker compose -f deploy/staging/compose.staging.yaml -f deploy/vps/compose.vps-
 1. **TLS & Healthcheck:**
    - `curl -fsS https://<STAGING_DOMAIN>/actuator/health/readiness` trả `200` `{"status":"UP"}`.
    - `curl -I http://<STAGING_DOMAIN>/` chuyển hướng sang `https://` (**`301`** sau `soa-traefik` trên VPS live, hoặc **`308`** ở topo Standalone Caddy).
-2. **Bảo mật Header & CSP:** Xác nhận response chứa `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, và `Content-Security-Policy` trên trang HTML cho phép Google GIS (`https://accounts.google.com/gsi/*`) cùng Google Fonts (`https://fonts.googleapis.com`, `https://fonts.gstatic.com`).
+2. **Bảo mật Header & CSP:** Xác nhận response chứa `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, **`Referrer-Policy: no-referrer` trên `/api/*` & `/actuator/*`** và **`Referrer-Policy: strict-origin-when-cross-origin` trên route HTML SPA** (chỉ gửi origin để Google Identity Services xác thực Authorized JavaScript origin, không lộ path/query/token), cùng `Content-Security-Policy` cho phép Google GIS (`https://accounts.google.com/gsi/*`) và Google Fonts (`https://fonts.googleapis.com`, `https://fonts.gstatic.com`).
 3. **Private Docs & Cô lập cổng DB:**
    - Khi `SPRINGDOC_API_DOCS_ENABLED=false`, `Caddyfile` / `Caddyfile.vps` chỉ chuyển `/api/*` và `/actuator/health*` vào `backend:8080`, còn `/v3/api-docs` rơi vào nhánh SPA `frontend:8080` và trả **`200 text/html`** (`index.html`, **không** trả `application/json` OpenAPI spec hay Swagger UI; gọi trực tiếp `backend:8080/v3/api-docs` trong mạng nội bộ bị chặn `401`).
    - Kiểm tra `ss -tlnp` xác nhận cổng `5432` (PostgreSQL) và `8080` (backend/frontend/edge) **không** lắng nghe trên giao diện mạng công khai.
